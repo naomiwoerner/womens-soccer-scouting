@@ -350,9 +350,9 @@ def _read_report(raw: str) -> dict:
     }
 
 
-def _ask_for_report(message: str) -> tuple[dict, str]:
+def _ask_for_report(message: str, timeout: float | None = None) -> tuple[dict, str]:
     """Return (sections, raw reply) for one request, retrying once if the JSON is unusable."""
-    raw = call_llm(SYSTEM_PROMPT, message)
+    raw = call_llm(SYSTEM_PROMPT, message, timeout=timeout)
     try:
         return _read_report(raw), raw
     except _InvalidReport as problem:
@@ -360,7 +360,7 @@ def _ask_for_report(message: str) -> tuple[dict, str]:
             f"{message}\n\nYour previous reply:\n{raw}\n\n"
             f"It could not be used: {problem}\nReply again with corrected JSON only."
         )
-        raw = call_llm(SYSTEM_PROMPT, retry)
+        raw = call_llm(SYSTEM_PROMPT, retry, timeout=timeout)
         return _read_report(raw), raw
 
 
@@ -378,7 +378,11 @@ def _fact_check_feedback(message: str, raw: str, grounding: GroundingResult) -> 
 
 
 def generate_report(
-    conn: sqlite3.Connection, request_text: str | None, fit_result: FitResult, player_id: int
+    conn: sqlite3.Connection,
+    request_text: str | None,
+    fit_result: FitResult,
+    player_id: int,
+    timeout: float | None = None,
 ) -> ScoutingReport:
     """Return a scouting report for one shortlisted player, fact-checked against its fact sheet.
 
@@ -389,7 +393,8 @@ def generate_report(
     fails, the model regenerates it once with the problems fed back. If the
     second draft also fails, a reply is still unusable, or the model cannot be
     reached, offline_report writes the report and the notes say why. The
-    first draft's check is kept as first_grounding either way.
+    first draft's check is kept as first_grounding either way. timeout is
+    passed to each model call (default: src.llm's).
     """
     fact_sheet = build_fact_sheet(conn, fit_result, player_id)
     notes = []
@@ -403,13 +408,13 @@ def generate_report(
     try:
         provider, model = active_model()
         message = _user_message(request, fact_sheet)
-        sections, raw = _ask_for_report(message)
+        sections, raw = _ask_for_report(message, timeout)
         draft = ScoutingReport(sections, "llm", provider, model, fact_sheet, notes, request)
         first = check_grounding(draft)
         if first.status != "failed":
             return replace(draft, grounding=first, first_grounding=first)
 
-        raw = call_llm(SYSTEM_PROMPT, _fact_check_feedback(message, raw, first))
+        raw = call_llm(SYSTEM_PROMPT, _fact_check_feedback(message, raw, first), timeout=timeout)
         draft = replace(draft, sections=_read_report(raw))
         second = check_grounding(draft)
         if second.status != "failed":

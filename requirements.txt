@@ -4,3 +4,4 @@ pyarrow
 plotly
 anthropic
 google-genai
+streamlit>=1.67

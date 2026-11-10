@@ -1,0 +1,297 @@
+"""Tactical-Fit Finder: describe a player, adjust the profile, get a shortlist and a report.
+
+Layout only; the decisions live in src/fit_finder.py and src/pitch.py.
+"""
+
+import logging
+
+import plotly.graph_objects as go
+import streamlit as st
+
+from app.shared import get_connection, model_status, parse, reliability_tiers
+from src.fit import (
+    ALLOWED_METRICS,
+    GROUP_LABELS,
+    MAX_WEIGHTED_METRICS,
+    METRIC_NAMES,
+    OUTFIELD_GROUPS,
+    RequirementError,
+    fit_scores,
+)
+from src.fit_finder import (
+    EXAMPLE_REQUESTS,
+    MINUTES_RANGE,
+    MINUTES_STEP,
+    NEW_METRIC_WEIGHT,
+    OFFLINE_PREFIX,
+    SHORTLIST_SIZE,
+    SLIDER_MAX,
+    SLIDER_MIN,
+    breakdown,
+    empty_shortlist_message,
+    format_teams,
+    grounding_badge,
+    low_reliability_note,
+    report_source_label,
+    request_for_report,
+    requirement_from_controls,
+    shortlist_table,
+    slider_weights,
+    weight_shares,
+    write_report,
+)
+from src.pitch import group_from_selection, pitch_figure
+
+logger = logging.getLogger(__name__)
+SERIES_COLORS = ("#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300")
+SECTION_TITLES = {
+    "summary": "Summary",
+    "strengths": "Strengths",
+    "weaknesses": "Weaknesses",
+    "playing_style": "Playing style",
+    "fit_for_profile": "Fit for the profile",
+    "caveats": "Caveats",
+}
+state = st.session_state
+
+
+def _request_search(text: str | None = None) -> None:
+    """Button callback: optionally fill the text box, then ask for a search on this run."""
+    if text is not None:
+        state.request_text = text
+    state.search_requested = True
+
+
+def _start_controls(outcome) -> None:
+    """Store a new parse and reset the controls to its requirement."""
+    state.parse_id = state.get("parse_id", 0) + 1
+    state.outcome = outcome
+    state.parsed_text = state.request_text.strip()
+    state.pop("report", None)
+    if outcome.status != "ok":
+        return
+    requirement = outcome.result.requirement
+    pid = state.parse_id
+    state[f"group_{pid}"] = requirement["position_group"]
+    state[f"min_{pid}"] = requirement["min_minutes"]
+    sliders = slider_weights(requirement["weights"])
+    state[f"metrics_{pid}"] = list(sliders)
+    for metric, value in sliders.items():
+        state[f"w_{pid}_{metric}"] = value
+
+
+def request_section() -> None:
+    st.text_area(
+        "Describe the player you are looking for",
+        key="request_text",
+        height=90,
+        placeholder="For example: a pressing number 9 who gets plenty of shots away",
+    )
+    st.button("Find players", type="primary", on_click=_request_search)
+    st.caption("Or try an example:")
+    columns = st.columns(len(EXAMPLE_REQUESTS))
+    for column, example in zip(columns, EXAMPLE_REQUESTS):
+        column.button(example, on_click=_request_search, args=(example,), width="stretch")
+
+    if state.pop("search_requested", False):
+        text = state.get("request_text", "").strip()
+        if not text:
+            state.pop("outcome", None)
+            st.info("Type a short description of the player you need, or pick one of the examples.")
+            return
+        with st.spinner("Reading the request…"):
+            _start_controls(parse(text))
+
+
+def understood_section(outcome) -> bool:
+    """Show how the request was understood; return False if there is nothing to search."""
+    st.subheader("How the request was understood")
+    if outcome.source == "llm":
+        st.badge("AI model", icon=":material/smart_toy:", color="blue")
+    else:
+        st.badge("Offline keyword rules", icon=":material/rule:", color="gray")
+    if outcome.fallback_reason:
+        st.caption(f"The AI model was not used for this request: {outcome.fallback_reason} Searching again will retry it.")
+    if outcome.status == "rejected":
+        st.warning(outcome.message, icon=":material/block:")
+        return False
+    notes = [note for note in outcome.result.notes if not note.startswith(OFFLINE_PREFIX)]
+    for note in notes:
+        st.markdown(f"- {note}")
+    return True
+
+
+def pitch_and_group(pid: int) -> str:
+    group = state[f"group_{pid}"]
+    st.markdown("**Position group** — click a zone on the pitch to switch")
+    event = st.plotly_chart(
+        pitch_figure(group),
+        key=f"pitch_{pid}_{group}",
+        on_select="rerun",
+        selection_mode="points",
+        config={"displayModeBar": False},
+        width="stretch",
+    )
+    clicked = group_from_selection(event)
+    if clicked and clicked != group:
+        state[f"group_{pid}"] = clicked
+        st.rerun()
+    return st.selectbox("Position group", OUTFIELD_GROUPS, key=f"group_{pid}", label_visibility="collapsed")
+
+
+def weight_controls(pid: int) -> tuple[dict[str, int], int]:
+    st.markdown("**What matters** — 1 = minor, 5 = most important")
+    metrics = st.multiselect(
+        "Metrics to weight",
+        ALLOWED_METRICS,
+        key=f"metrics_{pid}",
+        max_selections=MAX_WEIGHTED_METRICS,
+        format_func=lambda metric: METRIC_NAMES[metric],
+        help=f"Up to {MAX_WEIGHTED_METRICS} metrics.",
+    )
+    sliders, share_slots = {}, {}
+    for metric in metrics:
+        key = f"w_{pid}_{metric}"
+        if key not in state:
+            state[key] = NEW_METRIC_WEIGHT
+        slider_column, share_column = st.columns([5, 1], vertical_alignment="bottom")
+        sliders[metric] = slider_column.slider(METRIC_NAMES[metric], SLIDER_MIN, SLIDER_MAX, key=key)
+        share_slots[metric] = share_column.empty()
+    for metric, share in weight_shares(sliders).items():
+        share_slots[metric].markdown(f"**{share:.0%}**")
+    min_minutes = st.slider("Minimum minutes played", *MINUTES_RANGE, step=MINUTES_STEP, key=f"min_{pid}")
+    return sliders, min_minutes
+
+
+def breakdown_chart(fit_result) -> go.Figure:
+    data = breakdown(fit_result)
+    order = [f"{rank}. {player}" for rank, player in data[["rank", "player"]].drop_duplicates().itertuples(index=False)]
+    figure = go.Figure()
+    for index, metric in enumerate(fit_result.weights):
+        rows = data[data["metric"] == metric]
+        labels = [f"{r}. {p}" for r, p in zip(rows["rank"], rows["player"])]
+        figure.add_trace(
+            go.Bar(
+                y=labels,
+                x=rows["contribution"],
+                name=f"{METRIC_NAMES[metric]} ({fit_result.weights[metric]:.0%})",
+                orientation="h",
+                marker={"color": SERIES_COLORS[index % len(SERIES_COLORS)], "line": {"color": "white", "width": 2}},
+                customdata=rows["percentile"] * 100,
+                hovertemplate=(
+                    "<b>%{y}</b><br>" + METRIC_NAMES[metric]
+                    + ": %{x:.1f} points (percentile %{customdata:.0f} in the group)<extra></extra>"
+                ),
+            )
+        )
+    totals = fit_result.table.set_index("player")["fit_score"]
+    for label, player in zip(order, fit_result.table["player"]):
+        figure.add_annotation(x=totals[player], y=label, text=f"{totals[player]:.1f}", showarrow=False,
+                              xanchor="left", xshift=6, font={"size": 12})
+    figure.update_layout(
+        barmode="stack",
+        height=60 + 34 * len(order),
+        margin={"l": 8, "r": 40, "t": 40, "b": 30},
+        xaxis={"range": [0, 105], "title": "Fit score (0–100): each segment is weight × percentile",
+               "gridcolor": "#e4e3df", "zeroline": False},
+        yaxis={"categoryorder": "array", "categoryarray": list(reversed(order)), "automargin": True},
+        legend={"orientation": "h", "y": 1.02, "yanchor": "bottom", "x": 0, "title": None},
+        plot_bgcolor="rgba(0,0,0,0)",
+        paper_bgcolor="rgba(0,0,0,0)",
+    )
+    return figure
+
+
+def report_section(conn, fit_result, group: str, sliders: dict[str, int], min_minutes: int) -> None:
+    st.subheader("Scouting report")
+    table = fit_result.table
+    options = {int(row["player_id"]): f"{int(row['rank'])}. {row['player']} ({format_teams(row['team'])})"
+               for _, row in table.iterrows()}
+    player_id = st.selectbox("Player", list(options), format_func=options.get, key="report_player")
+    parsed = state.outcome.result.requirement if state.get("outcome") and state.outcome.result else None
+    request = request_for_report(state.get("parsed_text"), parsed, group, sliders)
+    key = (player_id, group, tuple(sorted(sliders.items())), min_minutes, request)
+    has_key, _ = model_status()
+    if st.button("Write scouting report", icon=":material/description:"):
+        spinner = "Writing the scouting report…" if has_key else "Writing the offline report…"
+        with st.spinner(spinner):
+            state.report = {"key": key, "report": write_report(conn, request, fit_result, player_id, has_key)}
+    saved = state.get("report")
+    if not saved or saved["key"] != key:
+        if request is None and parsed is not None:
+            st.caption("You changed the group or weights, so the report will describe the profile from the weights.")
+        return
+    report = saved["report"]
+    label, color = grounding_badge(report)
+    st.badge(report_source_label(report), color="blue" if report.source == "llm" else "gray")
+    st.badge(label, color=color)
+    for note in report.notes:
+        st.caption(note)
+    if report.grounding and report.grounding.warnings:
+        with st.expander(f"{len(report.grounding.warnings)} fact-check warning(s)"):
+            for warning in report.grounding.warnings:
+                st.markdown(f"- {warning}")
+    for name, title in SECTION_TITLES.items():
+        st.markdown(f"#### {title}")
+        value = report.sections[name]
+        if isinstance(value, list):
+            st.markdown("\n".join(f"- {item}" for item in value))
+        else:
+            st.markdown(value)
+
+
+def render() -> None:
+    st.title("Tactical-Fit Finder")
+    st.caption("Describe the player you need. The tool turns it into a weighted profile, ranks the "
+               "Frauen-Bundesliga 2023/24 players in that position, and can write a fact-checked report.")
+    request_section()
+    outcome = state.get("outcome")
+    if outcome is None:
+        return
+    if not understood_section(outcome):
+        return
+
+    pid = state.parse_id
+    conn = get_connection()
+    left, right = st.columns([2, 3], gap="large")
+    with left:
+        group = pitch_and_group(pid)
+    with right:
+        sliders, min_minutes = weight_controls(pid)
+
+    try:
+        requirement = requirement_from_controls(group, sliders, min_minutes)
+    except RequirementError as error:
+        st.warning(str(error))
+        return
+    fit_result = fit_scores(conn, requirement, top_n=SHORTLIST_SIZE)
+
+    st.subheader(f"Shortlist: top {SHORTLIST_SIZE} {GROUP_LABELS[group]}")
+    message = empty_shortlist_message(fit_result)
+    if message:
+        st.info(message)
+        return
+    note = low_reliability_note(fit_result.weights, reliability_tiers())
+    if note:
+        st.info(note, icon=":material/info:")
+    st.dataframe(
+        shortlist_table(fit_result),
+        hide_index=True,
+        width="stretch",
+        column_config={
+            "Rank": st.column_config.NumberColumn(width="small"),
+            "Minutes": st.column_config.NumberColumn(format="%d"),
+            "Fit": st.column_config.TextColumn(width="large"),
+            "Flag": st.column_config.TextColumn(help="Under 900 minutes: percentiles could move with more games."),
+        },
+    )
+    st.plotly_chart(breakdown_chart(fit_result), width="stretch", config={"displayModeBar": False})
+    report_section(conn, fit_result, group, sliders, min_minutes)
+
+
+try:
+    render()
+except Exception:  # st.rerun and st.stop are BaseExceptions, so they pass through
+    logger.exception("Tactical-Fit Finder failed")
+    st.error("Something went wrong on this page. Try again, or change the request. "
+             "(The details are in the app's log.)")

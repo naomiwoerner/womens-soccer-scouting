@@ -129,10 +129,10 @@ def _read_reply(raw: str) -> tuple[dict, list[str]]:
     return requirement, [notes.strip()] if notes and notes.strip() else []
 
 
-def _parse_with_llm(text: str) -> ParseResult:
+def _parse_with_llm(text: str, timeout: float | None = None) -> ParseResult:
     """Ask the model for a requirement, retrying once with the problem fed back."""
     provider, model = active_model()
-    raw = call_llm(SYSTEM_PROMPT, text)
+    raw = call_llm(SYSTEM_PROMPT, text, timeout=timeout)
     try:
         requirement, notes = _read_reply(raw)
     except _InvalidReply as problem:
@@ -140,7 +140,7 @@ def _parse_with_llm(text: str) -> ParseResult:
             f"Scout's request:\n{text}\n\nYour previous reply:\n{raw}\n\n"
             f"It could not be used: {problem}\nReply again with corrected JSON only."
         )
-        raw = call_llm(SYSTEM_PROMPT, retry)
+        raw = call_llm(SYSTEM_PROMPT, retry, timeout=timeout)
         requirement, notes = _read_reply(raw)
     return ParseResult(requirement, "llm", notes, raw, provider, model)
 
@@ -154,23 +154,31 @@ def _clean_text(text) -> str:
     return text.strip()
 
 
-def parse_requirement(text: str) -> ParseResult:
+def parse_requirement(text: str, timeout: float | None = None) -> ParseResult:
     """Return a validated requirement for a free-text request.
 
     The model is asked first. If its reply is not valid JSON or fails
     validation, it gets one retry with the problem explained. If that also
     fails, or the model cannot be reached, the offline keyword parser is used and the notes say why.
     Raises RequirementError when the request is out of scope, such as a
-    goalkeeper or a question unrelated to scouting.
+    goalkeeper or a question unrelated to scouting. When the offline parser
+    raised it after a model failure, the error has a fallback_reason
+    attribute. timeout is passed to each model call (default: src.llm's).
     """
     text = _clean_text(text)
     try:
-        return _parse_with_llm(text)
+        return _parse_with_llm(text, timeout)
     except LLMError as error:
         reason = str(error)
     except _InvalidReply as error:
         reason = f"The model's reply could not be used after one retry ({error})"
-    result = offline_parse(text)
+    try:
+        result = offline_parse(text)
+    except RequirementError as error:
+        # Lets callers tell an offline rejection after a model failure from a
+        # rejection by the model itself.
+        error.fallback_reason = reason
+        raise
     return replace(result, notes=[f"Used the offline keyword parser. Reason: {reason}", *result.notes])
 
 

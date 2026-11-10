@@ -150,12 +150,15 @@ def has_api_key() -> bool:
         return False
 
 
-def call_llm(system: str, user: str, max_tokens: int = DEFAULT_MAX_TOKENS) -> str:
+def call_llm(
+    system: str, user: str, max_tokens: int = DEFAULT_MAX_TOKENS, timeout: float | None = None
+) -> str:
     """Send one system prompt and user message to the model and return the reply text.
 
-    Uses the configured provider's model with a TIMEOUT_SECONDS timeout per
-    attempt. The only retry is one more Gemini attempt after a 503, two
-    seconds later, so a caller waits at most about 62 seconds. Raises
+    Uses the configured provider's model with a timeout of timeout seconds
+    per attempt (default TIMEOUT_SECONDS). The only retry is one more Gemini
+    attempt after a 503, two seconds later, so a caller waits at most about
+    2 x timeout + 2 seconds (62 s at the default). Raises
     LLMError if there is no key, the request fails, the model declines or the
     reply is empty or cut off.
     """
@@ -166,18 +169,19 @@ def call_llm(system: str, user: str, max_tokens: int = DEFAULT_MAX_TOKENS) -> st
             f"No {PROVIDER_LABELS[provider]} API key found. Set {KEY_NAMES[provider]} "
             "or add it to .streamlit/secrets.toml."
         )
+    seconds = TIMEOUT_SECONDS if timeout is None else float(timeout)
     if provider == "gemini":
-        return _call_gemini(api_key, get_model("gemini"), system, user, max_tokens)
-    return _call_anthropic(api_key, system, user, max_tokens)
+        return _call_gemini(api_key, get_model("gemini"), system, user, max_tokens, seconds)
+    return _call_anthropic(api_key, system, user, max_tokens, seconds)
 
 
-def _timeout_error() -> LLMError:
-    return LLMError(f"The model did not respond within {TIMEOUT_SECONDS:g} seconds.")
+def _timeout_error(seconds: float) -> LLMError:
+    return LLMError(f"The model did not respond within {seconds:g} seconds.")
 
 
-def _call_anthropic(api_key: str, system: str, user: str, max_tokens: int) -> str:
+def _call_anthropic(api_key: str, system: str, user: str, max_tokens: int, seconds: float) -> str:
     """Return the reply text from one Anthropic Messages API call."""
-    client = anthropic.Anthropic(api_key=api_key, timeout=TIMEOUT_SECONDS, max_retries=0)
+    client = anthropic.Anthropic(api_key=api_key, timeout=seconds, max_retries=0)
     try:
         response = client.messages.create(
             model=ANTHROPIC_MODEL,
@@ -195,7 +199,7 @@ def _call_anthropic(api_key: str, system: str, user: str, max_tokens: int) -> st
     except anthropic.RateLimitError:
         raise LLMError("The Anthropic API rate limit was reached. Try again shortly.") from None
     except anthropic.APITimeoutError:
-        raise _timeout_error() from None
+        raise _timeout_error(seconds) from None
     except anthropic.APIConnectionError:
         raise LLMError("Could not connect to the Anthropic API. Check the internet connection.") from None
     except anthropic.APIStatusError as error:
@@ -213,7 +217,7 @@ def _call_anthropic(api_key: str, system: str, user: str, max_tokens: int) -> st
     return text
 
 
-def _gemini_status_error(error: genai_errors.APIError, model: str) -> LLMError:
+def _gemini_status_error(error: genai_errors.APIError, model: str, seconds: float) -> LLMError:
     """Return a readable LLMError for a Gemini HTTP error status."""
     code = error.code
     # A bad key comes back as 400 INVALID_ARGUMENT with reason API_KEY_INVALID.
@@ -231,7 +235,7 @@ def _gemini_status_error(error: genai_errors.APIError, model: str) -> LLMError:
             f"or set {GEMINI_MODEL_SETTING} to another model."
         )
     if code in (408, 504):
-        return _timeout_error()
+        return _timeout_error(seconds)
     return LLMError(f"The Gemini API returned an error (status {code}).")
 
 
@@ -250,13 +254,13 @@ def _generate_with_retry(client, model: str, user: str, config):
     return client.models.generate_content(model=model, contents=user, config=config)
 
 
-def _call_gemini(api_key: str, model: str, system: str, user: str, max_tokens: int) -> str:
+def _call_gemini(api_key: str, model: str, system: str, user: str, max_tokens: int, seconds: float) -> str:
     """Return the reply text from a Gemini generate_content call (one retry on 503)."""
     try:
         client = genai.Client(
             api_key=api_key,
             http_options=genai_types.HttpOptions(
-                timeout=int(TIMEOUT_SECONDS * 1000),  # milliseconds, per attempt
+                timeout=int(seconds * 1000),  # milliseconds, per attempt
                 retry_options=genai_types.HttpRetryOptions(attempts=1),
             ),
         )
@@ -267,9 +271,9 @@ def _call_gemini(api_key: str, model: str, system: str, user: str, max_tokens: i
         )
         response = _generate_with_retry(client, model, user, config)
     except genai_errors.APIError as error:
-        raise _gemini_status_error(error, model) from None
+        raise _gemini_status_error(error, model, seconds) from None
     except _HTTP_TIMEOUTS:
-        raise _timeout_error() from None
+        raise _timeout_error(seconds) from None
     except _HTTP_ERRORS:
         raise LLMError("Could not connect to the Gemini API. Check the internet connection.") from None
     except Exception:  # anything else from the SDK, e.g. a reply it cannot parse
