@@ -201,6 +201,55 @@ def check_bad_reports(conn: sqlite3.Connection) -> None:
         in_warnings=True,
     )
 
+    def with_level(report, metric: str, level: str):
+        """Return a copy whose fact sheet gives a strongest/weakest area another level."""
+        sheet = copy.deepcopy(report.fact_sheet)
+        for key in ("strengths", "weaknesses"):
+            for entry in sheet[key]:
+                if entry["metric"] == metric:
+                    entry["level"] = level
+        return replace(report, fact_sheet=sheet)
+
+    middle = "around the middle of the group"
+    # Reports whose bullets already describe these areas as mid-table.
+    mid_dribbles = replaced(good, "weaknesses", "0.13 per 90, lowest of 23 strikers, below the group",
+                            "0.13 per 90, lowest of 23 strikers, one of her lowest-ranked areas but around the middle "
+                            "of the group")
+    mid_aerial = replaced(good, "strengths", "better than 20 of 22 other strikers, above the group",
+                          "better than 20 of 22 other strikers, one of her highest-ranked areas but around the middle "
+                          "of the group")
+    expect(
+        "levels: 'below the group' for a mid-table weakest area",
+        with_level(good, "successful_dribbles", middle),
+        "failed",
+        "says successful dribbles is below the group, but it is around the middle of the group",
+    )
+    expect(
+        "levels: 'a weakness' for a mid-table weakest area",
+        with_level(edited(mid_dribbles, playing_style="Successful dribbles are a clear weakness."),
+                   "successful_dribbles", middle),
+        "warnings",
+        "calls successful dribbles a weakness",
+        in_warnings=True,
+    )
+    expect(
+        "levels: 'a strength' for a mid-table strongest area",
+        with_level(edited(mid_aerial, playing_style="Aerial duels won are a real strength."), "aerial_duels_won", middle),
+        "warnings",
+        "calls aerial duels won a strength",
+        in_warnings=True,
+    )
+    honest = with_level(mid_aerial, "aerial_duels_won", middle)
+    check("levels: a mid-table area described by its own level verifies", check_grounding(honest).status == "verified",
+          str(check_grounding(honest).problems + check_grounding(honest).warnings))
+    expect(
+        "internals: mentioning the fact sheet",
+        edited(good, summary=good.sections["summary"] + " The fact sheet lists no injuries."),
+        "warnings",
+        'mentions "fact sheet"',
+        in_warnings=True,
+    )
+
     print("   Sources the check allows")
     with_request = replace(
         edited(good, summary=good.sections["summary"] + " She suits the request for a pressing number 9."),

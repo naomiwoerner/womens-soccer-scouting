@@ -191,6 +191,18 @@ def check_fact_sheets(conn: sqlite3.Connection) -> list[dict]:
                 fail(f"{where}: strengths or weaknesses are not the 3 highest / lowest")
             for entry in sheet["strengths"] + sheet["weaknesses"]:
                 check_entry(entry)
+                column = fit.SEASON_COLUMNS[entry["metric"]]
+                below, _ = raw_counts(group_rows[column].to_numpy(), s[column])
+                level = (
+                    "below the group" if 3 * below < n - 1
+                    else "above the group" if 3 * below > 2 * (n - 1)
+                    else "around the middle of the group"
+                )
+                if entry.get("level") != level:
+                    fail(f"{where} {entry['metric']}: level {entry.get('level')!r} != {level!r}")
+                entry_counts["level: " + level] = entry_counts.get("level: " + level, 0) + 1
+            if any("level" in entry for entry in sheet["weighted_metrics"]):
+                fail(f"{where}: weighted metrics should not carry a level")
 
             caveats = " ".join(sheet["caveats"])
             low_share = sum(weights[m] for m in weights if tiers[m] == "low") / total
@@ -214,7 +226,9 @@ def check_fact_sheets(conn: sqlite3.Connection) -> list[dict]:
                 fail(f"{where}: {len(sheet['caveats'])} caveats")
     print(f"  {sheets} fact sheets checked; caveats raised: {caveat_counts}")
     print(f"  {entry_counts['tied']} fact-sheet entries say 'tied for lowest', each confirmed from raw values")
-    matches = {k: v for k, v in entry_counts.items() if k != 'tied'}
+    matches = {k: v for k, v in entry_counts.items() if k != 'tied' and not k.startswith('level')}
+    levels = {k[7:]: v for k, v in entry_counts.items() if k.startswith('level')}
+    print(f"  strongest/weakest area levels confirmed from raw counts: {levels}")
     print(f"  weighted-metric match labels confirmed from raw counts: {matches}")
     if not entry_counts["tied"]:
         fail("no fact sheet exercised the 'tied for lowest' wording")
@@ -406,7 +420,11 @@ def check_generator(conn: sqlite3.Connection) -> None:
     expect("blank request text: description from weights", [valid], "llm", 1, uses_description, request_text="  ")
     prompt_ok = all(f'"{name}"' in report.SYSTEM_PROMPT for name in report.SECTIONS) and (
         'Do not quote the "percentile" fields' in report.SYSTEM_PROMPT
-    ) and "Never use ordinals" in report.SYSTEM_PROMPT and "\"match\" field" in report.SYSTEM_PROMPT
+    ) and "Never use ordinals" in report.SYSTEM_PROMPT and "\"match\" field" in report.SYSTEM_PROMPT and (
+        'Call an item a weakness only if its level is "below the group"' in report.SYSTEM_PROMPT
+        and 'Call an item a strength only if its level is "above the group"' in report.SYSTEM_PROMPT
+        and "Do not mention the fact sheet" in report.SYSTEM_PROMPT
+    )
     print(f"  [{'ok' if prompt_ok else 'FAIL'}] system prompt names all six sections, uses the match field, bans percentiles and ordinals")
     if not prompt_ok:
         fail("system prompt")

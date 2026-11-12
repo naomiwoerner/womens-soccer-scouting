@@ -20,7 +20,15 @@ from src.fit import (
     RequirementError,
     validate_requirement,
 )
-from src.llm import LLMError, active_model, call_llm, strip_code_fence
+from src.llm import (
+    TIME_BUDGET_REACHED,
+    LLMError,
+    TimeBudgetError,
+    active_model,
+    budget_allows_retry,
+    call_llm,
+    strip_code_fence,
+)
 from src.metrics import METRICS
 
 LLM_MIN_WEIGHT, LLM_MAX_WEIGHT = 1, 5
@@ -129,18 +137,22 @@ def _read_reply(raw: str) -> tuple[dict, list[str]]:
     return requirement, [notes.strip()] if notes and notes.strip() else []
 
 
-def _parse_with_llm(text: str, timeout: float | None = None) -> ParseResult:
+def _parse_with_llm(text: str, timeout: float | None = None, deadline: float | None = None) -> ParseResult:
     """Ask the model for a requirement, retrying once with the problem fed back."""
     provider, model = active_model()
-    raw = call_llm(SYSTEM_PROMPT, text, timeout=timeout)
+    raw = call_llm(SYSTEM_PROMPT, text, timeout=timeout, deadline=deadline)
     try:
         requirement, notes = _read_reply(raw)
     except _InvalidReply as problem:
+        if not budget_allows_retry(deadline):
+            raise TimeBudgetError(
+                f"{TIME_BUDGET_REACHED} before the model's unusable reply could be retried ({problem})."
+            ) from None
         retry = (
             f"Scout's request:\n{text}\n\nYour previous reply:\n{raw}\n\n"
             f"It could not be used: {problem}\nReply again with corrected JSON only."
         )
-        raw = call_llm(SYSTEM_PROMPT, retry, timeout=timeout)
+        raw = call_llm(SYSTEM_PROMPT, retry, timeout=timeout, deadline=deadline)
         requirement, notes = _read_reply(raw)
     return ParseResult(requirement, "llm", notes, raw, provider, model)
 
@@ -154,7 +166,7 @@ def _clean_text(text) -> str:
     return text.strip()
 
 
-def parse_requirement(text: str, timeout: float | None = None) -> ParseResult:
+def parse_requirement(text: str, timeout: float | None = None, deadline: float | None = None) -> ParseResult:
     """Return a validated requirement for a free-text request.
 
     The model is asked first. If its reply is not valid JSON or fails
@@ -164,10 +176,12 @@ def parse_requirement(text: str, timeout: float | None = None) -> ParseResult:
     goalkeeper or a question unrelated to scouting. When the offline parser
     raised it after a model failure, the error has a fallback_reason
     attribute. timeout is passed to each model call (default: src.llm's).
+    deadline (src.llm.deadline_in) is an overall time budget: the JSON retry
+    is skipped when too little time is left, and the fallback note says so.
     """
     text = _clean_text(text)
     try:
-        return _parse_with_llm(text, timeout)
+        return _parse_with_llm(text, timeout, deadline)
     except LLMError as error:
         reason = str(error)
     except _InvalidReply as error:

@@ -24,6 +24,7 @@ from src.fit_finder import (
     MINUTES_STEP,
     NEW_METRIC_WEIGHT,
     OFFLINE_PREFIX,
+    SHORT_METRIC_NAMES,
     SHORTLIST_SIZE,
     SLIDER_MAX,
     SLIDER_MIN,
@@ -41,13 +42,14 @@ from src.fit_finder import (
     write_report,
 )
 from src.pitch import group_from_selection, pitch_figure
+from src.report import players_at_lowest
 
 logger = logging.getLogger(__name__)
 SERIES_COLORS = ("#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300")
 SECTION_TITLES = {
     "summary": "Summary",
-    "strengths": "Strengths",
-    "weaknesses": "Weaknesses",
+    "strengths": "Strongest areas",
+    "weaknesses": "Weakest areas",
     "playing_style": "Playing style",
     "fit_for_profile": "Fit for the profile",
     "caveats": "Caveats",
@@ -90,8 +92,8 @@ def request_section() -> None:
     st.button("Find players", type="primary", on_click=_request_search)
     st.caption("Or try an example:")
     columns = st.columns(len(EXAMPLE_REQUESTS))
-    for column, example in zip(columns, EXAMPLE_REQUESTS):
-        column.button(example, on_click=_request_search, args=(example,), width="stretch")
+    for column, (label, example) in zip(columns, EXAMPLE_REQUESTS):
+        column.button(label, on_click=_request_search, args=(example,), help=example, width="stretch")
 
     if state.pop("search_requested", False):
         text = state.get("request_text", "").strip()
@@ -146,7 +148,7 @@ def weight_controls(pid: int) -> tuple[dict[str, int], int]:
         ALLOWED_METRICS,
         key=f"metrics_{pid}",
         max_selections=MAX_WEIGHTED_METRICS,
-        format_func=lambda metric: METRIC_NAMES[metric],
+        format_func=lambda metric: SHORT_METRIC_NAMES[metric],
         help=f"Up to {MAX_WEIGHTED_METRICS} metrics.",
     )
     sliders, share_slots = {}, {}
@@ -163,8 +165,8 @@ def weight_controls(pid: int) -> tuple[dict[str, int], int]:
     return sliders, min_minutes
 
 
-def breakdown_chart(fit_result) -> go.Figure:
-    data = breakdown(fit_result)
+def breakdown_chart(fit_result, at_lowest: dict[str, int]) -> go.Figure:
+    data = breakdown(fit_result, at_lowest)
     order = [f"{rank}. {player}" for rank, player in data[["rank", "player"]].drop_duplicates().itertuples(index=False)]
     figure = go.Figure()
     for index, metric in enumerate(fit_result.weights):
@@ -177,11 +179,8 @@ def breakdown_chart(fit_result) -> go.Figure:
                 name=f"{METRIC_NAMES[metric]} ({fit_result.weights[metric]:.0%})",
                 orientation="h",
                 marker={"color": SERIES_COLORS[index % len(SERIES_COLORS)], "line": {"color": "white", "width": 2}},
-                customdata=rows["percentile"] * 100,
-                hovertemplate=(
-                    "<b>%{y}</b><br>" + METRIC_NAMES[metric]
-                    + ": %{x:.1f} points (percentile %{customdata:.0f} in the group)<extra></extra>"
-                ),
+                customdata=rows["rank_phrase"],
+                hovertemplate="<b>%{y}</b><br>" + METRIC_NAMES[metric] + ": %{x:.1f} points · %{customdata}<extra></extra>",
             )
         )
     totals = fit_result.table.set_index("player")["fit_score"]
@@ -195,7 +194,8 @@ def breakdown_chart(fit_result) -> go.Figure:
         xaxis={"range": [0, 105], "title": "Fit score (0–100): each segment is weight × percentile",
                "gridcolor": "#e4e3df", "zeroline": False},
         yaxis={"categoryorder": "array", "categoryarray": list(reversed(order)), "automargin": True},
-        legend={"orientation": "h", "y": 1.02, "yanchor": "bottom", "x": 0, "title": None},
+        # Stacked bars reverse the legend by default; "normal" lists it in segment order (left to right).
+        legend={"orientation": "h", "y": 1.02, "yanchor": "bottom", "x": 0, "title": None, "traceorder": "normal"},
         plot_bgcolor="rgba(0,0,0,0)",
         paper_bgcolor="rgba(0,0,0,0)",
     )
@@ -215,7 +215,11 @@ def report_section(conn, fit_result, group: str, sliders: dict[str, int], min_mi
     if st.button("Write scouting report", icon=":material/description:"):
         spinner = "Writing the scouting report…" if has_key else "Writing the offline report…"
         with st.spinner(spinner):
-            state.report = {"key": key, "report": write_report(conn, request, fit_result, player_id, has_key)}
+            edited = request is None and parsed is not None
+            state.report = {
+                "key": key,
+                "report": write_report(conn, request, fit_result, player_id, has_key, edited=edited),
+            }
     saved = state.get("report")
     if not saved or saved["key"] != key:
         if request is None and parsed is not None:
@@ -232,7 +236,7 @@ def report_section(conn, fit_result, group: str, sliders: dict[str, int], min_mi
             for warning in report.grounding.warnings:
                 st.markdown(f"- {warning}")
     for name, title in SECTION_TITLES.items():
-        st.markdown(f"#### {title}")
+        st.subheader(title, anchor=False)
         value = report.sections[name]
         if isinstance(value, list):
             st.markdown("\n".join(f"- {item}" for item in value))
@@ -282,10 +286,11 @@ def render() -> None:
             "Rank": st.column_config.NumberColumn(width="small"),
             "Minutes": st.column_config.NumberColumn(format="%d"),
             "Fit": st.column_config.TextColumn(width="large"),
-            "Flag": st.column_config.TextColumn(help="Under 900 minutes: percentiles could move with more games."),
+            "Flag": st.column_config.TextColumn(help="Under 900 minutes played: percentiles could move with more games."),
         },
     )
-    st.plotly_chart(breakdown_chart(fit_result), width="stretch", config={"displayModeBar": False})
+    st.plotly_chart(breakdown_chart(fit_result, players_at_lowest(conn, group)), width="stretch",
+                    config={"displayModeBar": False})
     report_section(conn, fit_result, group, sliders, min_minutes)
 
 

@@ -22,16 +22,27 @@ ZONES = {
     "Striker": [(17, 51, 80, 105)],
 }
 assert set(ZONES) == set(OUTFIELD_GROUPS), "one zone per position group in the data"
+# One label per rectangle, so every clickable area is named (both flanks too).
 LABELS = {
+    "Center Back": ["Center backs"],
+    "Full Back/Wing Back": ["Full backs /<br>wing backs", "Full backs /<br>wing backs"],
+    "Defensive/Central Midfield": ["Defensive /<br>central midfield"],
+    "Attacking Midfield/Winger": ["Wingers", "Wingers", "Attacking<br>midfield"],
+    "Striker": ["Strikers"],
+}
+# Label positions that differ from a rectangle's centre: defensive midfield
+# sits below the centre circle, which reaches from y = 43.35 to 61.65.
+LABEL_OFFSETS = {("Defensive/Central Midfield", 0): (34.0, 37.0)}
+assert all(len(LABELS[group]) == len(ZONES[group]) for group in ZONES), "one label per rectangle"
+HOVER_NAMES = {
     "Center Back": "Center backs",
-    "Full Back/Wing Back": "Full backs /<br>wing backs",
-    "Defensive/Central Midfield": "Defensive /<br>central midfield",
-    "Attacking Midfield/Winger": "Attacking mid /<br>wingers",
+    "Full Back/Wing Back": "Full backs and wing backs",
+    "Defensive/Central Midfield": "Defensive and central midfielders",
+    "Attacking Midfield/Winger": "Attacking midfielders and wingers",
     "Striker": "Strikers",
 }
+INVISIBLE = "rgba(0,0,0,0)"
 GRID_STEP = 3.0
-# Which rectangle carries the label: the central one for the attacking group.
-LABEL_RECTANGLE = {"Attacking Midfield/Winger": 2}
 GRASS = "#e9f2ea"
 LINES = "#9bb5a0"
 ZONE_FILL = "rgba(42, 120, 214, 0.10)"
@@ -49,10 +60,13 @@ def group_at(x: float, y: float) -> str | None:
     return None
 
 
-def _label_position(group: str) -> tuple[float, float]:
-    """Return where a zone's label goes: the centre of its main rectangle."""
-    x0, x1, y0, y1 = ZONES[group][LABEL_RECTANGLE.get(group, 0)]
-    return (x0 + x1) / 2, (y0 + y1) / 2
+def _label_positions(group: str) -> list[tuple[float, float, str]]:
+    """Return (x, y, text) for every rectangle of a zone: its centre unless overridden."""
+    positions = []
+    for index, ((x0, x1, y0, y1), text) in enumerate(zip(ZONES[group], LABELS[group])):
+        x, y = LABEL_OFFSETS.get((group, index), ((x0 + x1) / 2, (y0 + y1) / 2))
+        positions.append((x, y, text))
+    return positions
 
 
 def _grid_points(group: str) -> tuple[list[float], list[float]]:
@@ -107,18 +121,19 @@ def pitch_figure(selected: str | None) -> go.Figure:
                 mode="markers",
                 name=group,
                 customdata=[group] * len(xs),
-                marker={"size": 14, "color": "rgba(0,0,0,0)", "opacity": 0},
-                selected={"marker": {"opacity": 0}},
-                unselected={"marker": {"opacity": 0}},
-                hovertemplate=f"{group}<br>Click to search this group<extra></extra>",
+                # Fully transparent but opaque, so every point still takes hovers and clicks.
+                marker={"size": 14, "color": INVISIBLE, "opacity": 1},
+                selected={"marker": {"color": INVISIBLE, "opacity": 1}},
+                unselected={"marker": {"color": INVISIBLE, "opacity": 1}},
+                hovertemplate=f"<b>{HOVER_NAMES[group]}</b><br>Click to search this group<extra></extra>",
                 showlegend=False,
             )
         )
-        x, y = _label_position(group)
-        figure.add_annotation(
-            x=x, y=y, text=f"<b>{LABELS[group]}</b>" if group == selected else LABELS[group],
-            showarrow=False, font={"size": 12, "color": TEXT},
-        )
+        for x, y, text in _label_positions(group):
+            figure.add_annotation(
+                x=x, y=y, text=f"<b>{text}</b>" if group == selected else text,
+                showarrow=False, font={"size": 11, "color": TEXT},
+            )
     figure.update_layout(
         shapes=shapes + _pitch_lines(),
         plot_bgcolor=GRASS,

@@ -58,6 +58,15 @@ OUTSIDE_TERMS = (
 OUTSIDE_PATTERN = re.compile(
     r"\b(?:" + "|".join(re.escape(term) for term in OUTSIDE_TERMS) + r")\b", re.IGNORECASE
 )
+# Levels of a strongest or weakest area (see src.report), and wording that
+# calls something a weakness or a strength.
+LEVEL_PHRASES = ("below the group", "around the middle of the group", "above the group")
+LEVEL_PATTERN = re.compile(r"below the group|around the middle|above the group", re.IGNORECASE)
+WEAKNESS_WORDS = re.compile(
+    r"\b(?:weakness(?:es)?|weak spot|poor|struggles?|struggling|deficien\w*|lacking|lacks)\b", re.IGNORECASE
+)
+STRENGTH_WORDS = re.compile(r"\b(?:strengths?|excels?|elite|outstanding|stands? out)\b", re.IGNORECASE)
+INTERNAL_TERMS = re.compile(r"\b(?:fact sheet|json|system prompt)\b", re.IGNORECASE)
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
 # Fact-sheet fields a report may not quote, so they are not sources for numbers.
 UNQUOTABLE_FIELDS = ("percentile",)
@@ -135,9 +144,14 @@ def check_grounding(report) -> GroundingResult:
     one metric, a number or rank phrase that belongs to a different metric; a
     rank phrase that is not in the fact sheet; a fact-sheet caveat missing
     from the caveats section; a weighted metric not named in fit_for_profile.
+    Also a failure: in a sentence or bullet naming exactly one strongest or
+    weakest area, a level ("below the group", "around the middle", "above
+    the group") that is not that metric's level.
     Warnings: an ordinal or a number next to "percentile"; an
     outside-knowledge term; a low-reliability metric mentioned in the report
-    but not named in the caveats section.
+    but not named in the caveats section; calling a metric a weakness (or a
+    strength) when its level is not below (or above) the group; mentioning
+    the fact sheet or other internals.
     """
     sheet, sections = report.fact_sheet, report.sections
     problems: list[str] = []
@@ -205,6 +219,29 @@ def check_grounding(report) -> GroundingResult:
                     f"In {section}, \"{_short(text)}\" gives {name} a rank phrase that belongs to another metric."
                 )
 
+    # Levels of strongest and weakest areas.
+    for section, text in units:
+        named = metrics_named(text)
+        if len(named) != 1:
+            continue
+        (metric,) = named
+        level = entries.get(metric, {}).get("level")
+        if level is None:
+            continue
+        name = METRIC_NAMES[metric]
+        stated = {match.group().lower() for match in LEVEL_PATTERN.finditer(text)}
+        own = "around the middle" if level == LEVEL_PHRASES[1] else level
+        wrong = sorted(stated - {own})
+        if wrong:
+            problems.append(
+                f'In {section}, "{_short(text)}" says {name} is {wrong[0]}, but it is {level}.'
+            )
+        elif own not in stated:
+            if WEAKNESS_WORDS.search(text) and level != LEVEL_PHRASES[0]:
+                warnings.append(f"{section} calls {name} a weakness, but it is {level}.")
+            if STRENGTH_WORDS.search(text) and level != LEVEL_PHRASES[2]:
+                warnings.append(f"{section} calls {name} a strength, but it is {level}.")
+
     # 4. Every caveat appears verbatim in the caveats section.
     caveat_text = " ".join(_section_text(sections.get("caveats", "")).split())
     for caveat in sheet["caveats"]:
@@ -223,6 +260,8 @@ def check_grounding(report) -> GroundingResult:
             warnings.append(f'{section} uses the ordinal "{match.group()}"; write ranks as numbers.')
         for match in PERCENTILE_NUMBER.finditer(text):
             warnings.append(f'{section} quotes a percentile ("{match.group()}"); use rank phrases instead.')
+        for match in INTERNAL_TERMS.finditer(text):
+            warnings.append(f'{section} mentions "{match.group()}"; write to the scout without internals.')
         for match in OUTSIDE_PATTERN.finditer(text):
             warnings.append(
                 f'{section} mentions "{match.group()}", which the fact sheet does not cover.'

@@ -88,6 +88,9 @@ def check_display(conn) -> None:
     check("teams after a move", ff.format_teams("VfL Wolfsburg WFC,Köln") == "VfL Wolfsburg WFC / Köln"
           and ff.format_teams("Köln") == "Köln")
     check("fit summary", ff.fit_summary(78.69, 1, 23, "Striker") == "Strong fit · #1 of 23 strikers · 78.7/100")
+    check("fit summary above 600 min says what it counts",
+          ff.fit_summary(78.69, 1, 34, "Striker", 900) == "Strong fit · #1 of 34 with ≥ 900 min · 78.7/100"
+          and ff.fit_summary(78.69, 1, 23, "Striker", 600) == "Strong fit · #1 of 23 strikers · 78.7/100")
     check("label agrees with the one-decimal score", ff.fit_summary(84.96, 2, 23, "Striker").startswith("Excellent fit")
           and "85.0/100" in ff.fit_summary(84.96, 2, 23, "Striker"))
     tiers = {"npxg": "low", "np_shots": "low", "pressures": "moderate", "progressive_passes": "high"}
@@ -101,7 +104,8 @@ def check_display(conn) -> None:
     table = ff.shortlist_table(result)
     check("shortlist columns and rows", list(table.columns) == ["Rank", "Player", "Team", "Minutes", "Fit", "Flag"]
           and len(table) == 10)
-    flagged = set(table.loc[table["Flag"] == "Limited minutes", "Player"])
+    flagged = set(table.loc[table["Flag"] == ff.LIMITED_MINUTES_FLAG, "Player"])
+    check("short flag text", ff.LIMITED_MINUTES_FLAG == "< 900 min")
     expected = set(result.table.loc[result.table["minutes"] < 900, "player"])
     check("limited-minutes flag matches minutes < 900", flagged == expected and "Fenna Kalma" in flagged, str(flagged))
     parts = ff.breakdown(result)
@@ -109,6 +113,19 @@ def check_display(conn) -> None:
     scores = result.table.set_index("player")["fit_score"]
     check("breakdown segments add up to each fit score",
           all(abs(sums[p] - scores[p]) < 1e-9 for p in scores.index) and len(parts) == 40)
+    from src.report import players_at_lowest
+    parts = ff.breakdown(result, players_at_lowest(conn, "Striker"))
+    kalma = parts[(parts["player"] == "Fenna Kalma") & (parts["metric"] == "np_shots")]["rank_phrase"].iloc[0]
+    check("breakdown hover uses the rank phrase, not a percentile", kalma == "best of 23 strikers", kalma)
+    sheet = report_module.build_fact_sheet(conn, result, int(result.table.loc[result.table["player"] == "Fenna Kalma",
+                                                                               "player_id"].iloc[0]))
+    sheet_phrases = {e["metric"]: e["rank"] for e in sheet["weighted_metrics"]}
+    chart_phrases = dict(zip(parts[parts["player"] == "Fenna Kalma"]["metric"],
+                             parts[parts["player"] == "Fenna Kalma"]["rank_phrase"]))
+    check("chart and report use the same rank phrases", chart_phrases == sheet_phrases)
+    check("short metric names for the picker", ff.SHORT_METRIC_NAMES["npxg"] == "npxG"
+          and max(len(name) for name in ff.SHORT_METRIC_NAMES.values()) <= 24)
+    check("example buttons have short labels", all(len(label) <= 26 for label, _ in ff.EXAMPLE_REQUESTS))
     moved_group = conn.execute(
         "SELECT position_group FROM player_season_p90 WHERE teams LIKE '%,%' LIMIT 1"
     ).fetchone()[0]
@@ -235,7 +252,9 @@ def check_page() -> None:
 
         at.button[1].click().run()  # first example
         clean("example search")
-        check("example fills the text box", at.text_area(key="request_text").value == ff.EXAMPLE_REQUESTS[0])
+        check("example fills the text box with the full request",
+              at.text_area(key="request_text").value == ff.EXAMPLE_REQUESTS[0][1]
+              and at.button[1].label == ff.EXAMPLE_REQUESTS[0][0])
         check("offline badge and note", any("Offline keyword rules" in m.value for m in at.markdown)
               and any(ff.OFFLINE_MODE_NOTE[:40] in m.value for m in at.markdown))
         check("shortlist of 10 strikers", len(at.dataframe) == 1 and len(at.dataframe[0].value) == 10
@@ -261,7 +280,9 @@ def check_page() -> None:
         report_button = [b for b in at.button if b.label == "Write scouting report"][0]
         report_button.click().run()
         clean("offline report")
-        check("report: six sections shown", sum(m.value.startswith("#### ") for m in at.markdown) == 6)
+        titles = [s.value for s in at.subheader]
+        check("report: six sections shown, renamed", all(t in titles for t in (
+            "Summary", "Strongest areas", "Weakest areas", "Playing style", "Fit for the profile", "Caveats")), str(titles))
         check("report: offline template and verified badge",
               any("Offline template" in m.value for m in at.markdown)
               and any("Fact check: verified" in m.value for m in at.markdown))
@@ -277,6 +298,155 @@ def check_page() -> None:
               any("Goalkeepers are excluded" in w.value for w in at.warning) and not at.dataframe)
 
 
+class FakeClock:
+    """A clock the simulated slow calls move forward, so no check waits for real."""
+
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+def check_time_budget() -> None:
+    print("8. Time budget (fake clock, simulated slow calls)")
+    import httpx2
+    from google.genai import errors as genai_errors
+    from google.genai import types as gt
+
+    clock = FakeClock()
+    ok = gt.GenerateContentResponse(candidates=[gt.Candidate(
+        content=gt.Content(role="model", parts=[gt.Part(text="ok")]), finish_reason="STOP")])
+    unavailable = genai_errors.ServerError(503, {"error": {"code": 503, "status": "UNAVAILABLE", "message": "busy"}})
+    request = httpx2.Request("POST", "https://generativelanguage.googleapis.com/")
+
+    def gemini(steps):
+        """Return a fake client whose calls each take some seconds, then return or raise."""
+        client = mock.MagicMock()
+
+        def generate(**kwargs):
+            seconds, outcome = steps.pop(0)
+            clock.now += seconds
+            if isinstance(outcome, BaseException):
+                raise outcome
+            return outcome
+        client.models.generate_content.side_effect = generate
+        return client
+
+    def call(steps, timeout=18, deadline=None):
+        client = gemini(list(steps))
+        with mock.patch.object(llm, "_clock", clock), mock.patch.object(llm.time, "sleep", clock.sleep), \
+                mock.patch.object(llm, "get_provider", return_value="gemini"), \
+                mock.patch.object(llm, "get_api_key", return_value="FAKE-KEY"), \
+                mock.patch.object(llm, "get_model", return_value="gemini-test"), \
+                mock.patch.object(llm.genai, "Client", return_value=client) as constructor:
+            try:
+                result = llm.call_llm("s", "u", timeout=timeout, deadline=deadline)
+            except llm.LLMError as error:
+                result = error
+        return result, constructor, client
+
+    start = clock.now
+    result, constructor, client = call([(1, unavailable), (1, ok)])
+    second = client.models.generate_content.call_args_list[1].kwargs["config"]
+    check("no deadline: 18 s timeout, 503 retried after 2 s, unchanged",
+          result == "ok" and constructor.call_args.kwargs["http_options"].timeout == 18000
+          and client.models.generate_content.call_count == 2 and second.http_options is None
+          and clock.now - start == 4)
+    result, constructor, _ = call([(1, ok)], deadline=clock.now + 10)
+    check("deadline 10 s away: this call gets 10 s", result == "ok"
+          and constructor.call_args.kwargs["http_options"].timeout == 10000)
+    result, constructor, _ = call([(1, ok)], deadline=clock.now - 1)
+    check("deadline passed: no call, time budget error", isinstance(result, llm.TimeBudgetError)
+          and not constructor.called and "time budget" in str(result))
+    result, _, client = call([(1, unavailable), (1, ok)], deadline=clock.now + 10)
+    check("503 with too little time left: no retry", isinstance(result, llm.TimeBudgetError)
+          and client.models.generate_content.call_count == 1 and "503" in str(result))
+    result, _, client = call([(1, unavailable), (1, ok)], deadline=clock.now + 25)
+    retry = client.models.generate_content.call_args_list[1].kwargs["config"]
+    check("503 with time left: retried with min(18 s, time left)", result == "ok"
+          and retry.http_options.timeout == 18000)
+    result, _, client = call([(1, unavailable), (1, ok)], deadline=clock.now + 16)
+    retry = client.models.generate_content.call_args_list[1].kwargs["config"]
+    check("retry timeout shrinks to the time left", result == "ok" and retry.http_options.timeout == 13000,
+          str(retry.http_options.timeout))
+    result, _, _ = call([(12, httpx2.ReadTimeout("slow", request=request))], deadline=clock.now + 12)
+    check("timeout of a capped call: time budget error", isinstance(result, llm.TimeBudgetError)
+          and "while waiting for the model" in str(result))
+    result, _, _ = call([(18, httpx2.ReadTimeout("slow", request=request))], deadline=clock.now + 100)
+    check("ordinary timeout with plenty left: ordinary message",
+          isinstance(result, llm.ModelTimeoutError) and not isinstance(result, llm.TimeBudgetError)
+          and "within 18 seconds" in str(result))
+
+    def slow(steps):
+        """A call_llm stand-in: each call takes some seconds, then returns a reply."""
+        calls = []
+
+        def fake(system, user, *args, **kwargs):
+            seconds, reply = steps.pop(0)
+            clock.now += seconds
+            calls.append(kwargs)
+            if isinstance(reply, BaseException):
+                raise reply
+            return reply
+        return fake, calls
+
+    with mock.patch.object(llm, "_clock", clock):
+        fake, calls = slow([(14, "not json"), (1, "never used")])
+        with mock.patch.object(parser_module, "call_llm", fake):
+            outcome = ff.parse_request("pressing striker", has_key=True)
+        check("parse: slow bad reply leaves < 8 s, so no JSON retry; budget in the note",
+              outcome.source == "offline" and len(calls) == 1 and calls[0]["deadline"] is not None
+              and "time budget" in outcome.fallback_reason and not outcome.cacheable, outcome.fallback_reason)
+        fake, calls = slow([(2, "not json"), (2, '{"position_group": "Striker", "weights": {"pressures": 5}}')])
+        with mock.patch.object(parser_module, "call_llm", fake):
+            outcome = ff.parse_request("pressing striker", has_key=True)
+        check("parse: fast bad reply still gets its JSON retry", outcome.source == "llm" and len(calls) == 2)
+        fake, calls = slow([(14, "not json"), (1, '{"position_group": "Striker", "weights": {"pressures": 5}}')])
+        with mock.patch.object(parser_module, "call_llm", fake):
+            result = parser_module.parse_requirement("pressing striker")
+        check("parse without a deadline: unchanged, the retry still happens",
+              result.source == "llm" and len(calls) == 2 and calls[0]["deadline"] is None)
+
+        with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as conn:
+            requirement = {"position_group": "Striker", "weights": {"pressures": 5, "npxg": 4}, "min_minutes": 600}
+            result = fit_scores(conn, requirement, top_n=1)
+            player_id = int(result.table["player_id"].iloc[0])
+            good = report_module.offline_report(report_module.build_fact_sheet(conn, result, player_id)).sections
+            grounded = json.dumps(good)
+            wrong = json.dumps({**good, "summary": good["summary"] + " She scored 99 goals."})
+            with mock.patch.object(report_module, "active_model", return_value=("gemini", "test")):
+                fake, calls = slow([(24, wrong), (1, grounded)])
+                with mock.patch.object(report_module, "call_llm", fake):
+                    report = ff.write_report(conn, None, result, player_id, has_key=True)
+                check("report: failed draft with < 8 s left is not regenerated; budget in the note",
+                      report.source == "offline" and len(calls) == 1 and report.first_grounding.status == "failed"
+                      and "time budget" in report.notes[0] and "regenerated" in report.notes[0], report.notes[0])
+                fake, calls = slow([(23, "not json"), (1, grounded)])
+                with mock.patch.object(report_module, "call_llm", fake):
+                    report = ff.write_report(conn, None, result, player_id, has_key=True)
+                check("report: slow unusable reply is not retried", report.source == "offline" and len(calls) == 1
+                      and "time budget" in report.notes[0])
+                fake, calls = slow([(5, wrong), (5, grounded)])
+                with mock.patch.object(report_module, "call_llm", fake):
+                    report = ff.write_report(conn, None, result, player_id, has_key=True, edited=True)
+                check("report: with time left the failed draft is regenerated", report.source == "llm"
+                      and len(calls) == 2 and report.grounding.status == "verified"
+                      and calls[0]["deadline"] is not None and calls[1]["deadline"] == calls[0]["deadline"])
+                check("edited note replaces 'No request text was given'",
+                      any(n.startswith("The group or weights were edited") for n in report.notes)
+                      and not any(n.startswith("No request text") for n in report.notes))
+                fake, calls = slow([(24, wrong), (1, grounded)])
+                with mock.patch.object(report_module, "call_llm", fake):
+                    report = report_module.generate_report(conn, None, result, player_id)
+                check("report without a deadline: unchanged, the regeneration still happens",
+                      report.source == "llm" and len(calls) == 2 and calls[0]["deadline"] is None)
+        conn.close()
+
+
 def main() -> None:
     with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as conn:
         check_controls()
@@ -286,6 +456,7 @@ def main() -> None:
         check_reports(conn)
     conn.close()
     check_pitch()
+    check_time_budget()
     check_page()
     print()
     if failures:

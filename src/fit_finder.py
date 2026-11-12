@@ -24,24 +24,55 @@ from src.fit import (
     FitResult,
     RequirementError,
     fit_label,
+    rank_phrase,
     validate_requirement,
 )
+from src.llm import deadline_in
 from src.report import ScoutingReport, build_fact_sheet, generate_report, offline_report
 from src.requirement_parser import ParseResult, offline_parse, parse_requirement
 
 APP_TIMEOUT_SECONDS = 18.0
+# Overall time budgets: every model call, retry and regeneration for one
+# parse or one report must fit inside these (see src.llm.call_llm deadline).
+PARSE_BUDGET_SECONDS = 20.0
+REPORT_BUDGET_SECONDS = 30.0
 SHORTLIST_SIZE = 10
 SLIDER_MIN, SLIDER_MAX, NEW_METRIC_WEIGHT = 1, 5, 3
 MINUTES_STEP = 50
 LIMITED_MINUTES = 900
+LIMITED_MINUTES_FLAG = f"< {LIMITED_MINUTES} min"
 LOW_RELIABILITY_SHARE = 0.5
+# (button label, request text) for the example buttons.
 EXAMPLE_REQUESTS = (
-    "A pressing number 9 who works hard off the ball and gets plenty of shots away",
-    "A ball-playing centre-back who progresses play and is strong in the air",
-    "A creative winger who beats players 1v1 and sets up chances",
+    ("Pressing number 9", "A pressing number 9 who works hard off the ball and gets plenty of shots away"),
+    ("Ball-playing centre-back", "A ball-playing centre-back who progresses play and is strong in the air"),
+    ("Creative winger", "A creative winger who beats players 1v1 and sets up chances"),
 )
+# Short names for the metric picker, where long names are cut off.
+SHORT_METRIC_NAMES = {
+    "np_shots": "Shots (non-pen.)",
+    "npxg": "npxG",
+    "xa": "xA",
+    "key_passes": "Key passes",
+    "passes_completed": "Passes completed",
+    "pass_completion_pct": "Pass completion %",
+    "progressive_passes": "Progressive passes",
+    "passes_into_final_third": "Final-third passes",
+    "progressive_carries": "Progressive carries",
+    "successful_dribbles": "Dribbles completed",
+    "pressures": "Pressures",
+    "tackles_interceptions": "Tackles + interceptions",
+    "ball_recoveries": "Ball recoveries",
+    "aerial_duels_won": "Aerial duels won",
+}
+assert set(SHORT_METRIC_NAMES) == set(METRIC_NAMES)
 OFFLINE_MODE_NOTE = "Offline mode: no API key is configured, so the offline keyword rules were used."
 OFFLINE_REPORT_NOTE = "Offline mode: no API key is configured, so the offline report template was used."
+EDITED_NOTE = (
+    "The group or weights were edited after the request was read, so this report is based on "
+    "the weights ({description}) rather than the original request."
+)
+NO_REQUEST_PREFIX = "No request text was given, so the model saw the weights: "
 
 
 @dataclass(frozen=True)
@@ -66,7 +97,9 @@ class ParseOutcome:
 OFFLINE_PREFIX = "Used the offline keyword parser. Reason: "
 
 
-def parse_request(text: str, has_key: bool, timeout: float = APP_TIMEOUT_SECONDS) -> ParseOutcome:
+def parse_request(
+    text: str, has_key: bool, timeout: float = APP_TIMEOUT_SECONDS, budget: float | None = PARSE_BUDGET_SECONDS
+) -> ParseOutcome:
     """Parse a scout's request and decide whether the outcome may be cached.
 
     Without an API key the offline parser is used directly (cacheable). With
@@ -74,6 +107,7 @@ def parse_request(text: str, has_key: bool, timeout: float = APP_TIMEOUT_SECONDS
     fallback after a model failure, including a rejection by the offline
     rules, is not. Raises nothing for bad input: empty, over-long or
     out-of-scope requests come back as "rejected" with a readable message.
+    budget is the overall time budget in seconds (None: no budget).
     """
     if not has_key:
         try:
@@ -83,7 +117,8 @@ def parse_request(text: str, has_key: bool, timeout: float = APP_TIMEOUT_SECONDS
         return ParseOutcome("ok", replace(result, notes=[OFFLINE_MODE_NOTE, *result.notes]),
                             None, "offline", None, True)
     try:
-        result = parse_requirement(text, timeout=timeout)
+        deadline = None if budget is None else deadline_in(budget)
+        result = parse_requirement(text, timeout=timeout, deadline=deadline)
     except RequirementError as error:
         reason = getattr(error, "fallback_reason", None)
         source = "offline" if reason else "llm"
@@ -157,9 +192,15 @@ def format_score(score: float) -> str:
     return f"{score:.{FIT_SCORE_DECIMALS}f}"
 
 
-def fit_summary(score: float, rank: int, eligible: int, group: str) -> str:
-    """Return a label such as "Strong fit · #1 of 23 strikers · 78.7/100"."""
-    return f"{fit_label(score)} · #{rank} of {eligible} {GROUP_LABELS[group]} · {format_score(score)}/100"
+def fit_summary(score: float, rank: int, eligible: int, group: str, min_minutes: int = DEFAULT_MIN_MINUTES) -> str:
+    """Return a label such as "Strong fit · #1 of 23 strikers · 78.7/100".
+
+    Above the default 600 minutes the count is of the players who meet the
+    setting, so it says so: "#1 of 34 with ≥ 900 min". (Reports rank her
+    against the full 600-minute pool, so their numbers can be larger.)
+    """
+    among = GROUP_LABELS[group] if min_minutes <= DEFAULT_MIN_MINUTES else f"with ≥ {min_minutes} min"
+    return f"{fit_label(score)} · #{rank} of {eligible} {among} · {format_score(score)}/100"
 
 
 def low_reliability_share(weights: dict[str, float], tiers: dict[str, str]) -> float:
@@ -188,20 +229,25 @@ def shortlist_table(fit_result: FitResult) -> pd.DataFrame:
             "Player": row["player"],
             "Team": format_teams(row["team"]),
             "Minutes": int(round(row["minutes"])),
-            "Fit": fit_summary(row["fit_score"], int(row["rank"]), fit_result.eligible_players, fit_result.position_group),
-            "Flag": "Limited minutes" if row["minutes"] < LIMITED_MINUTES else "",
+            "Fit": fit_summary(row["fit_score"], int(row["rank"]), fit_result.eligible_players,
+                               fit_result.position_group, fit_result.min_minutes),
+            "Flag": LIMITED_MINUTES_FLAG if row["minutes"] < LIMITED_MINUTES else "",
         }
         for _, row in table.iterrows()
     ]
     return pd.DataFrame(rows, columns=["Rank", "Player", "Team", "Minutes", "Fit", "Flag"])
 
 
-def breakdown(fit_result: FitResult) -> pd.DataFrame:
+def breakdown(fit_result: FitResult, at_lowest: dict[str, int] | None = None) -> pd.DataFrame:
     """Return each shortlisted player's fit score split by weighted metric.
 
     One row per player and metric with contribution = 100 x normalized
-    weight x percentile; a player's contributions add up to her fit score.
+    weight x percentile (a player's contributions add up to her fit score)
+    and the rank phrase within the 600-minute pool. at_lowest
+    (src.report.players_at_lowest) tells ties for lowest from outright lowest.
     """
+    at_lowest = at_lowest or {}
+    label = GROUP_LABELS[fit_result.position_group]
     rows = []
     for _, row in fit_result.table.iterrows():
         for metric, weight in fit_result.weights.items():
@@ -215,6 +261,10 @@ def breakdown(fit_result: FitResult) -> pd.DataFrame:
                     "weight": weight,
                     "percentile": percentile,
                     "contribution": 100 * weight * percentile,
+                    "rank_phrase": rank_phrase(
+                        percentile, fit_result.pool_size, label,
+                        tied_for_lowest=percentile == 0 and at_lowest.get(metric, 0) > 1,
+                    ),
                 }
             )
     return pd.DataFrame(rows)
@@ -237,12 +287,28 @@ def write_report(
     player_id: int,
     has_key: bool,
     timeout: float = APP_TIMEOUT_SECONDS,
+    budget: float | None = REPORT_BUDGET_SECONDS,
+    edited: bool = False,
 ) -> ScoutingReport:
-    """Return a scouting report; without an API key, the offline template with a clear note."""
+    """Return a scouting report; without an API key, the offline template with a clear note.
+
+    budget is the overall time budget in seconds (None: no budget). With
+    edited=True (the scout changed the group or weights, so request_text is
+    None), the note says the report is based on the weights, not the request.
+    """
     if not has_key:
         fallback = offline_report(build_fact_sheet(conn, fit_result, player_id))
         return replace(fallback, notes=[OFFLINE_REPORT_NOTE])
-    return generate_report(conn, request_text, fit_result, player_id, timeout=timeout)
+    deadline = None if budget is None else deadline_in(budget)
+    report = generate_report(conn, request_text, fit_result, player_id, timeout=timeout, deadline=deadline)
+    if edited:
+        notes = [
+            EDITED_NOTE.format(description=note[len(NO_REQUEST_PREFIX):].rstrip("."))
+            if note.startswith(NO_REQUEST_PREFIX) else note
+            for note in report.notes
+        ]
+        report = replace(report, notes=notes)
+    return report
 
 
 def report_source_label(report: ScoutingReport) -> str:
