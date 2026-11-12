@@ -97,12 +97,11 @@ def check_display(conn) -> None:
     print("3. Labels, flags, breakdown")
     check("teams after a move", ff.format_teams("VfL Wolfsburg WFC,Köln") == "VfL Wolfsburg WFC / Köln"
           and ff.format_teams("Köln") == "Köln")
-    check("fit summary", ff.fit_summary(78.69, 1, 23, "Striker") == "Strong fit · #1 of 23 strikers · 78.7/100")
-    check("fit summary above 600 min says what it counts",
-          ff.fit_summary(78.69, 1, 34, "Striker", 900) == "Strong fit · #1 of 34 with ≥ 900 min · 78.7/100"
-          and ff.fit_summary(78.69, 1, 23, "Striker", 600) == "Strong fit · #1 of 23 strikers · 78.7/100")
-    check("label agrees with the one-decimal score", ff.fit_summary(84.96, 2, 23, "Striker").startswith("Excellent fit")
-          and "85.0/100" in ff.fit_summary(84.96, 2, 23, "Striker"))
+    check("Fit column: label and score only", ff.fit_text(78.69) == "Strong fit · 78.7/100")
+    check("label agrees with the one-decimal score", ff.fit_text(84.96) == "Excellent fit · 85.0/100"
+          and ff.fit_text(84.94) == "Strong fit · 84.9/100")
+    check("importance levels 1-5 named", list(ff.IMPORTANCE_LEVELS) == [1, 2, 3, 4, 5]
+          and ff.IMPORTANCE_LEVELS[5] == "most important")
     tiers = {"npxg": "low", "np_shots": "low", "pressures": "moderate", "progressive_passes": "high"}
     note = ff.low_reliability_note({"npxg": 0.4, "np_shots": 0.2, "pressures": 0.4}, tiers)
     check("low-reliability note above 50%", note is not None and note.startswith("60% of the weight"), note or "")
@@ -114,6 +113,15 @@ def check_display(conn) -> None:
     table = ff.shortlist_table(result)
     check("shortlist columns and rows", list(table.columns) == ["Rank", "Player", "Team", "Minutes", "Fit", "Flag"]
           and len(table) == 10)
+    check("Fit column has no rank or minutes", all(" · " in fit and "#" not in fit and "min" not in fit
+                                                    for fit in table["Fit"]), table["Fit"].iloc[0])
+    check("pool caption at 600", ff.pool_caption(result) == "23 strikers with at least 600 minutes · top 10 shown",
+          ff.pool_caption(result))
+    at_900 = fit_scores(conn, {**requirement, "min_minutes": 900}, top_n=10)
+    check("pool caption at 900", ff.pool_caption(at_900) == "15 strikers with at least 900 minutes · top 10 shown",
+          ff.pool_caption(at_900))
+    check("pool caption when fewer than 10 qualify",
+          ff.pool_caption(replace(at_900, eligible_players=7)) == "7 strikers with at least 900 minutes · all 7 shown")
     flagged = set(table.loc[table["Flag"] == ff.LIMITED_MINUTES_FLAG, "Player"])
     check("short flag text", ff.LIMITED_MINUTES_FLAG == "< 900 min")
     expected = set(result.table.loc[result.table["minutes"] < 900, "player"])
@@ -267,6 +275,13 @@ def check_page() -> None:
               and at.button[1].label == ff.EXAMPLE_REQUESTS[0][0])
         check("offline badge and note", any("Offline keyword rules" in m.value for m in at.markdown)
               and any(ff.OFFLINE_MODE_NOTE[:40] in m.value for m in at.markdown))
+        check("pool caption above the table",
+              any(c.value == "23 strikers with at least 600 minutes · top 10 shown" for c in at.caption))
+        check("sliders explained: relative importance, actual weights, levels",
+              any(m.value == "**Relative importance**" for m in at.markdown)
+              and any(c.value.startswith("The sliders set ratios between metrics") for c in at.caption)
+              and any(m.value.startswith("weight: **") for m in at.markdown)
+              and any(e.label == "What do the levels mean?" for e in at.expander))
         check("shortlist of 10 strikers", len(at.dataframe) == 1 and len(at.dataframe[0].value) == 10
               and any("Shortlist: top 10 strikers" == s.value for s in at.subheader))
 

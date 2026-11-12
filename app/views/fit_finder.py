@@ -32,12 +32,14 @@ from src.fit_finder import (
     SHORTLIST_SIZE,
     SLIDER_MAX,
     SLIDER_MIN,
+    IMPORTANCE_LEVELS,
     breakdown,
     empty_shortlist_message,
     format_teams,
     grounding_badge,
     has_manual_profile,
     low_reliability_note,
+    pool_caption,
     profile_hint,
     report_basis,
     report_source_label,
@@ -164,7 +166,13 @@ def pitch_and_group(pid: int) -> str | None:
 
 
 def weight_controls(pid: int) -> tuple[dict[str, int], int]:
-    st.markdown("**What matters** — 1 = minor, 5 = most important")
+    st.markdown("**Relative importance**")
+    st.caption("The sliders set ratios between metrics; the percentage next to each slider is its actual "
+               "weight in the fit score.")
+    with st.expander("What do the levels mean?"):
+        st.markdown("\n".join(f"- **{level}** = {meaning}" for level, meaning in IMPORTANCE_LEVELS.items()))
+        st.markdown("Only the ratios between metrics matter: setting all metrics to 3 or all to 5 gives the "
+                    "same result (equal weight). The percentages are the actual weights.")
     metrics = st.multiselect(
         "Metrics to weight",
         ALLOWED_METRICS,
@@ -178,11 +186,11 @@ def weight_controls(pid: int) -> tuple[dict[str, int], int]:
         key = f"w_{pid}_{metric}"
         if key not in state:
             state[key] = NEW_METRIC_WEIGHT
-        slider_column, share_column = st.columns([5, 1], vertical_alignment="bottom")
+        slider_column, share_column = st.columns([4, 1], vertical_alignment="bottom")
         sliders[metric] = slider_column.slider(METRIC_NAMES[metric], SLIDER_MIN, SLIDER_MAX, key=key)
         share_slots[metric] = share_column.empty()
     for metric, share in weight_shares(sliders).items():
-        share_slots[metric].markdown(f"**{share:.0%}**")
+        share_slots[metric].markdown(f"weight: **{share:.0%}**")
     min_minutes = st.slider("Minimum minutes played", *MINUTES_RANGE, step=MINUTES_STEP, key=f"min_{pid}")
     return sliders, min_minutes
 
@@ -305,6 +313,7 @@ def render() -> None:
     if message:
         st.info(message)
         return
+    st.caption(pool_caption(fit_result))
     note = low_reliability_note(fit_result.weights, reliability_tiers())
     if note:
         st.info(note, icon=":material/info:")

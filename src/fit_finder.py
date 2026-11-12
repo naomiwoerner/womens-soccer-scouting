@@ -38,6 +38,7 @@ PARSE_BUDGET_SECONDS = 20.0
 REPORT_BUDGET_SECONDS = 30.0
 SHORTLIST_SIZE = 10
 SLIDER_MIN, SLIDER_MAX, NEW_METRIC_WEIGHT = 1, 5, 3
+IMPORTANCE_LEVELS = {1: "minor", 2: "somewhat important", 3: "important", 4: "very important", 5: "most important"}
 MINUTES_STEP = 50
 LIMITED_MINUTES = 900
 LIMITED_MINUTES_FLAG = f"< {LIMITED_MINUTES} min"
@@ -228,15 +229,19 @@ def format_score(score: float) -> str:
     return f"{score:.{FIT_SCORE_DECIMALS}f}"
 
 
-def fit_summary(score: float, rank: int, eligible: int, group: str, min_minutes: int = DEFAULT_MIN_MINUTES) -> str:
-    """Return a label such as "Strong fit · #1 of 23 strikers · 78.7/100".
+def fit_text(score: float) -> str:
+    """Return the shortlist's Fit cell: label and one-decimal score, e.g. "Strong fit · 75.3/100"."""
+    return f"{fit_label(score)} · {format_score(score)}/100"
 
-    Above the default 600 minutes the count is of the players who meet the
-    setting, so it says so: "#1 of 34 with ≥ 900 min". (Reports rank her
-    against the full 600-minute pool, so their numbers can be larger.)
-    """
-    among = GROUP_LABELS[group] if min_minutes <= DEFAULT_MIN_MINUTES else f"with ≥ {min_minutes} min"
-    return f"{fit_label(score)} · #{rank} of {eligible} {among} · {format_score(score)}/100"
+
+def pool_caption(fit_result: FitResult) -> str:
+    """Return the line above the shortlist, e.g. "15 strikers with at least 900 minutes · top 10 shown"."""
+    eligible = fit_result.eligible_players
+    shown = f"top {SHORTLIST_SIZE} shown" if eligible > SHORTLIST_SIZE else f"all {eligible} shown"
+    return (
+        f"{eligible} {GROUP_LABELS[fit_result.position_group]} with at least "
+        f"{fit_result.min_minutes:,} minutes · {shown}"
+    )
 
 
 def low_reliability_share(weights: dict[str, float], tiers: dict[str, str]) -> float:
@@ -265,8 +270,7 @@ def shortlist_table(fit_result: FitResult) -> pd.DataFrame:
             "Player": row["player"],
             "Team": format_teams(row["team"]),
             "Minutes": int(round(row["minutes"])),
-            "Fit": fit_summary(row["fit_score"], int(row["rank"]), fit_result.eligible_players,
-                               fit_result.position_group, fit_result.min_minutes),
+            "Fit": fit_text(row["fit_score"]),
             "Flag": LIMITED_MINUTES_FLAG if row["minutes"] < LIMITED_MINUTES else "",
         }
         for _, row in table.iterrows()
