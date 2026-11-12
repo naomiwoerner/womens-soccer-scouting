@@ -72,7 +72,20 @@ EDITED_NOTE = (
     "The group or weights were edited after the request was read, so this report is based on "
     "the weights ({description}) rather than the original request."
 )
+MANUAL_NOTE = (
+    "This report is based on the selected position and weights ({description}); "
+    "no written request was used."
+)
 NO_REQUEST_PREFIX = "No request text was given, so the model saw the weights: "
+# What a report is based on: the scout's request, a parsed request whose
+# group or weights were then edited, or a profile built by hand.
+BASIS_REQUEST, BASIS_EDITED, BASIS_MANUAL = "request", "edited", "manual"
+BASIS_NOTES = {BASIS_EDITED: EDITED_NOTE, BASIS_MANUAL: MANUAL_NOTE}
+BASIS_CAPTIONS = {
+    BASIS_EDITED: "You changed the group or weights, so the report will describe the profile from the weights.",
+    BASIS_MANUAL: "The report will be based on the selected position and weights.",
+}
+REPLACED_MANUAL_CAPTION = "The search replaced the profile you had built."
 
 
 @dataclass(frozen=True)
@@ -174,6 +187,29 @@ def weights_edited(parsed: dict, group: str, sliders: dict[str, int]) -> bool:
         return True
     shares = weight_shares(sliders)
     return any(not math.isclose(shares[m], parsed["weights"][m], abs_tol=1e-9) for m in sliders)
+
+
+def profile_hint(group: str | None, sliders: dict[str, int]) -> str | None:
+    """Return the hint shown until a position and at least one metric are chosen, else None."""
+    if group and sliders:
+        return None
+    if not group and not sliders:
+        return "Pick a position on the pitch and add at least one metric to see the shortlist."
+    if not group:
+        return "Pick a position on the pitch (or in the list below it) to see the shortlist."
+    return "Add at least one metric to see the shortlist."
+
+
+def has_manual_profile(source: str, group: str | None, metrics: list[str]) -> bool:
+    """Return True if the current profile was built by hand and has something in it."""
+    return source == BASIS_MANUAL and bool(group or metrics)
+
+
+def report_basis(parsed: dict | None, request: str | None) -> str:
+    """Return what a report is based on: "manual" (no parse), "edited" (parse changed) or "request"."""
+    if parsed is None:
+        return BASIS_MANUAL
+    return BASIS_EDITED if request is None else BASIS_REQUEST
 
 
 def request_for_report(request_text: str | None, parsed: dict | None, group: str, sliders: dict[str, int]) -> str | None:
@@ -288,22 +324,23 @@ def write_report(
     has_key: bool,
     timeout: float = APP_TIMEOUT_SECONDS,
     budget: float | None = REPORT_BUDGET_SECONDS,
-    edited: bool = False,
+    basis: str = BASIS_REQUEST,
 ) -> ScoutingReport:
     """Return a scouting report; without an API key, the offline template with a clear note.
 
-    budget is the overall time budget in seconds (None: no budget). With
-    edited=True (the scout changed the group or weights, so request_text is
-    None), the note says the report is based on the weights, not the request.
+    budget is the overall time budget in seconds (None: no budget). basis
+    says what the report is based on (see report_basis): for "edited" and
+    "manual" (request_text is None), the note says the report is based on
+    the position and weights rather than a written request.
     """
     if not has_key:
         fallback = offline_report(build_fact_sheet(conn, fit_result, player_id))
         return replace(fallback, notes=[OFFLINE_REPORT_NOTE])
     deadline = None if budget is None else deadline_in(budget)
     report = generate_report(conn, request_text, fit_result, player_id, timeout=timeout, deadline=deadline)
-    if edited:
+    if basis in BASIS_NOTES:
         notes = [
-            EDITED_NOTE.format(description=note[len(NO_REQUEST_PREFIX):].rstrip("."))
+            BASIS_NOTES[basis].format(description=note[len(NO_REQUEST_PREFIX):].rstrip("."))
             if note.startswith(NO_REQUEST_PREFIX) else note
             for note in report.notes
         ]

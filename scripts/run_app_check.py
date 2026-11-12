@@ -81,6 +81,16 @@ def check_edits() -> None:
     check("report gets the request when unchanged", ff.request_for_report(text, parsed, "Striker", sliders) == text)
     check("report gets None when edited", ff.request_for_report(text, parsed, "Striker", {**sliders, "npxg": 1}) is None)
     check("report gets None without a parse", ff.request_for_report(text, None, "Striker", sliders) is None)
+    check("report basis", (ff.report_basis(None, None), ff.report_basis(parsed, None), ff.report_basis(parsed, text))
+          == ("manual", "edited", "request"))
+    check("profile hint until a position and a metric are chosen",
+          ff.profile_hint(None, {}).startswith("Pick a position on the pitch and add at least one metric")
+          and "Pick a position" in ff.profile_hint(None, {"npxg": 3})
+          and ff.profile_hint("Striker", {}) == "Add at least one metric to see the shortlist."
+          and ff.profile_hint("Striker", {"npxg": 3}) is None)
+    check("manual profile detection", ff.has_manual_profile("manual", "Striker", [])
+          and ff.has_manual_profile("manual", None, ["npxg"]) and not ff.has_manual_profile("manual", None, [])
+          and not ff.has_manual_profile("request", "Striker", ["npxg"]))
 
 
 def check_display(conn) -> None:
@@ -289,14 +299,67 @@ def check_page() -> None:
 
         at.multiselect(key=f"metrics_{pid}").set_value([]).run()
         clean("no metrics")
-        check("no metrics: readable warning", any("at least one metric" in w.value for w in at.warning))
+        check("no metrics: hint instead of a shortlist", not at.dataframe
+              and any("Add at least one metric" in i.value for i in at.info))
 
         at.text_area(key="request_text").input("We need a goalkeeper who is good with her feet").run()
         [b for b in at.button if b.label == "Find players"][0].click().run()
         clean("goalkeeper")
-        check("goalkeeper: clear rejection, no shortlist",
+        check("goalkeeper: clear rejection; the profile is kept (no metrics, so a hint, no shortlist)",
               any("Goalkeepers are excluded" in w.value for w in at.warning) and not at.dataframe)
 
+
+
+def check_manual_start() -> None:
+    print("9. Manual start without a request (AppTest, offline mode)")
+    from streamlit.testing.v1 import AppTest
+
+    environment = {k: v for k, v in os.environ.items() if k not in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "LLM_PROVIDER")}
+    with mock.patch.dict(os.environ, environment, clear=True), \
+            mock.patch.object(llm, "SECRETS_PATH", PROJECT_ROOT / "no-such-dir" / "secrets.toml"), \
+            mock.patch.object(llm, "call_llm", no_model_calls), \
+            mock.patch.object(parser_module, "call_llm", no_model_calls), \
+            mock.patch.object(report_module, "call_llm", no_model_calls):
+        at = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=90).run()
+        clean = lambda label: check(f"{label}: no exception or error", not at.exception and not at.error,
+                                    "; ".join([e.value for e in at.exception] + [e.value for e in at.error]))
+        clean("first load")
+        charts = at.get("plotly_chart")
+        check("first load shows the pitch, group list, metric picker and minutes slider without a search",
+              len(charts) == 1 and at.selectbox(key="group_0").value is None
+              and at.multiselect(key="metrics_0").value == [] and at.slider(key="min_0").value == 600)
+        check("first load: hint, no shortlist", not at.dataframe
+              and any("Pick a position on the pitch and add at least one metric" in i.value for i in at.info))
+
+        at.selectbox(key="group_0").set_value("Striker").run()
+        clean("group picked")
+        check("group only: asks for a metric", not at.dataframe
+              and any("Add at least one metric" in i.value for i in at.info))
+        at.multiselect(key="metrics_0").set_value(["npxg", "pressures"]).run()
+        clean("metrics picked")
+        check("group and metrics: shortlist and chart appear", len(at.dataframe) == 1
+              and len(at.dataframe[0].value) == 10 and len(at.get("plotly_chart")) == 2
+              and at.slider(key="w_0_npxg").value == ff.NEW_METRIC_WEIGHT)
+        check("manual profile: the report will use the position and weights",
+              any(ff.BASIS_CAPTIONS[ff.BASIS_MANUAL] == c.value for c in at.caption))
+        check("chart caption explains a segment's maximum", any("A segment's maximum is the metric's weight" in c.value
+                                                                for c in at.caption))
+        [b for b in at.button if b.label == "Write scouting report"][0].click().run()
+        clean("manual report")
+        check("manual profile: offline report written", any("Offline template" in m.value for m in at.markdown)
+              and "Strongest areas" in [s.value for s in at.subheader])
+
+        at.button[1].click().run()  # an example search
+        clean("search after a manual profile")
+        pid = at.session_state["parse_id"]
+        check("the search replaces the manual profile, and says so", pid == 1
+              and any(ff.REPLACED_MANUAL_CAPTION == c.value for c in at.caption)
+              and at.selectbox(key="group_1").value == "Striker"
+              and set(at.multiselect(key="metrics_1").value) != {"npxg", "pressures"}
+              and not any("Offline template" in m.value for m in at.markdown))
+        at.button[1].click().run()
+        check("a second search does not claim to replace a manual profile",
+              not any(ff.REPLACED_MANUAL_CAPTION == c.value for c in at.caption))
 
 class FakeClock:
     """A clock the simulated slow calls move forward, so no check waits for real."""
@@ -432,13 +495,20 @@ def check_time_budget() -> None:
                       and "time budget" in report.notes[0])
                 fake, calls = slow([(5, wrong), (5, grounded)])
                 with mock.patch.object(report_module, "call_llm", fake):
-                    report = ff.write_report(conn, None, result, player_id, has_key=True, edited=True)
+                    report = ff.write_report(conn, None, result, player_id, has_key=True, basis=ff.BASIS_EDITED)
                 check("report: with time left the failed draft is regenerated", report.source == "llm"
                       and len(calls) == 2 and report.grounding.status == "verified"
                       and calls[0]["deadline"] is not None and calls[1]["deadline"] == calls[0]["deadline"])
                 check("edited note replaces 'No request text was given'",
                       any(n.startswith("The group or weights were edited") for n in report.notes)
                       and not any(n.startswith("No request text") for n in report.notes))
+                fake, calls = slow([(2, grounded)])
+                with mock.patch.object(report_module, "call_llm", fake):
+                    report = ff.write_report(conn, None, result, player_id, has_key=True, basis=ff.BASIS_MANUAL)
+                check("manual profile: the note says the report is based on the position and weights",
+                      report.source == "llm" and any(
+                          n.startswith("This report is based on the selected position and weights (Striker; weights:")
+                          for n in report.notes), str(report.notes))
                 fake, calls = slow([(24, wrong), (1, grounded)])
                 with mock.patch.object(report_module, "call_llm", fake):
                     report = report_module.generate_report(conn, None, result, player_id)
@@ -457,6 +527,7 @@ def main() -> None:
     conn.close()
     check_pitch()
     check_time_budget()
+    check_manual_start()
     check_page()
     print()
     if failures:

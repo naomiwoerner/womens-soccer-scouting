@@ -19,9 +19,13 @@ from src.fit import (
     fit_scores,
 )
 from src.fit_finder import (
+    BASIS_CAPTIONS,
+    BASIS_MANUAL,
+    BASIS_REQUEST,
     EXAMPLE_REQUESTS,
     MINUTES_RANGE,
     MINUTES_STEP,
+    REPLACED_MANUAL_CAPTION,
     NEW_METRIC_WEIGHT,
     OFFLINE_PREFIX,
     SHORT_METRIC_NAMES,
@@ -32,7 +36,10 @@ from src.fit_finder import (
     empty_shortlist_message,
     format_teams,
     grounding_badge,
+    has_manual_profile,
     low_reliability_note,
+    profile_hint,
+    report_basis,
     report_source_label,
     request_for_report,
     requirement_from_controls,
@@ -55,6 +62,8 @@ SECTION_TITLES = {
     "caveats": "Caveats",
 }
 state = st.session_state
+state.setdefault("parse_id", 0)  # profile 0 is the empty, hand-built one
+state.setdefault("profile_source", BASIS_MANUAL)
 
 
 def _request_search(text: str | None = None) -> None:
@@ -65,13 +74,23 @@ def _request_search(text: str | None = None) -> None:
 
 
 def _start_controls(outcome) -> None:
-    """Store a new parse and reset the controls to its requirement."""
-    state.parse_id = state.get("parse_id", 0) + 1
+    """Store a new parse; if it succeeded, replace the profile with its requirement.
+
+    A rejected request leaves the current profile (hand-built or from an
+    earlier search) as it is.
+    """
     state.outcome = outcome
-    state.parsed_text = state.request_text.strip()
-    state.pop("report", None)
     if outcome.status != "ok":
         return
+    old = state.parse_id
+    state.replaced_manual = has_manual_profile(
+        state.profile_source, state.get(f"group_{old}"), state.get(f"metrics_{old}", [])
+    )
+    state.parse_id = old + 1
+    state.profile_source = BASIS_REQUEST
+    state.parsed = outcome.result.requirement
+    state.parsed_text = state.request_text.strip()
+    state.pop("report", None)
     requirement = outcome.result.requirement
     pid = state.parse_id
     state[f"group_{pid}"] = requirement["position_group"]
@@ -105,8 +124,8 @@ def request_section() -> None:
             _start_controls(parse(text))
 
 
-def understood_section(outcome) -> bool:
-    """Show how the request was understood; return False if there is nothing to search."""
+def understood_section(outcome) -> None:
+    """Show how the request was understood, or why it was rejected."""
     st.subheader("How the request was understood")
     if outcome.source == "llm":
         st.badge("AI model", icon=":material/smart_toy:", color="blue")
@@ -116,15 +135,15 @@ def understood_section(outcome) -> bool:
         st.caption(f"The AI model was not used for this request: {outcome.fallback_reason} Searching again will retry it.")
     if outcome.status == "rejected":
         st.warning(outcome.message, icon=":material/block:")
-        return False
+        return
     notes = [note for note in outcome.result.notes if not note.startswith(OFFLINE_PREFIX)]
     for note in notes:
         st.markdown(f"- {note}")
-    return True
 
 
-def pitch_and_group(pid: int) -> str:
-    group = state[f"group_{pid}"]
+def pitch_and_group(pid: int) -> str | None:
+    key = f"group_{pid}"
+    group = state.get(key)
     st.markdown("**Position group** — click a zone on the pitch to switch")
     event = st.plotly_chart(
         pitch_figure(group),
@@ -136,9 +155,12 @@ def pitch_and_group(pid: int) -> str:
     )
     clicked = group_from_selection(event)
     if clicked and clicked != group:
-        state[f"group_{pid}"] = clicked
+        state[key] = clicked
         st.rerun()
-    return st.selectbox("Position group", OUTFIELD_GROUPS, key=f"group_{pid}", label_visibility="collapsed")
+    # No index when the value is already in session state (Streamlit warns about both).
+    start = {} if key in state else {"index": None}
+    return st.selectbox("Position group", OUTFIELD_GROUPS, key=key, placeholder="Pick a position",
+                        label_visibility="collapsed", **start)
 
 
 def weight_controls(pid: int) -> tuple[dict[str, int], int]:
@@ -191,7 +213,8 @@ def breakdown_chart(fit_result, at_lowest: dict[str, int]) -> go.Figure:
         barmode="stack",
         height=60 + 34 * len(order),
         margin={"l": 8, "r": 40, "t": 40, "b": 30},
-        xaxis={"range": [0, 105], "title": "Fit score (0–100): each segment is weight × percentile",
+        xaxis={"range": [0, 105],
+               "title": "Fit score (0–100): each segment = metric weight × share of the group she ranks above",
                "gridcolor": "#e4e3df", "zeroline": False},
         yaxis={"categoryorder": "array", "categoryarray": list(reversed(order)), "automargin": True},
         # Stacked bars reverse the legend by default; "normal" lists it in segment order (left to right).
@@ -208,22 +231,22 @@ def report_section(conn, fit_result, group: str, sliders: dict[str, int], min_mi
     options = {int(row["player_id"]): f"{int(row['rank'])}. {row['player']} ({format_teams(row['team'])})"
                for _, row in table.iterrows()}
     player_id = st.selectbox("Player", list(options), format_func=options.get, key="report_player")
-    parsed = state.outcome.result.requirement if state.get("outcome") and state.outcome.result else None
+    parsed = state.get("parsed") if state.profile_source == BASIS_REQUEST else None
     request = request_for_report(state.get("parsed_text"), parsed, group, sliders)
+    basis = report_basis(parsed, request)
     key = (player_id, group, tuple(sorted(sliders.items())), min_minutes, request)
     has_key, _ = model_status()
     if st.button("Write scouting report", icon=":material/description:"):
         spinner = "Writing the scouting report…" if has_key else "Writing the offline report…"
         with st.spinner(spinner):
-            edited = request is None and parsed is not None
             state.report = {
                 "key": key,
-                "report": write_report(conn, request, fit_result, player_id, has_key, edited=edited),
+                "report": write_report(conn, request, fit_result, player_id, has_key, basis=basis),
             }
     saved = state.get("report")
     if not saved or saved["key"] != key:
-        if request is None and parsed is not None:
-            st.caption("You changed the group or weights, so the report will describe the profile from the weights.")
+        if basis in BASIS_CAPTIONS:
+            st.caption(BASIS_CAPTIONS[basis])
         return
     report = saved["report"]
     label, color = grounding_badge(report)
@@ -246,23 +269,30 @@ def report_section(conn, fit_result, group: str, sliders: dict[str, int], min_mi
 
 def render() -> None:
     st.title("Tactical-Fit Finder")
-    st.caption("Describe the player you need. The tool turns it into a weighted profile, ranks the "
-               "Frauen-Bundesliga 2023/24 players in that position, and can write a fact-checked report.")
+    st.caption("Describe the player you need, or build the profile yourself. The tool ranks the "
+               "Frauen-Bundesliga 2023/24 players in that position and can write a fact-checked report.")
     request_section()
     outcome = state.get("outcome")
-    if outcome is None:
-        return
-    if not understood_section(outcome):
-        return
+    if outcome is not None:
+        understood_section(outcome)
 
     pid = state.parse_id
     conn = get_connection()
+    st.subheader("Profile")
+    if state.profile_source == BASIS_REQUEST and state.get("replaced_manual"):
+        st.caption(REPLACED_MANUAL_CAPTION)
+    else:
+        st.caption("Describe the player above, or build the profile yourself: pick a position and add metrics.")
     left, right = st.columns([2, 3], gap="large")
     with left:
         group = pitch_and_group(pid)
     with right:
         sliders, min_minutes = weight_controls(pid)
 
+    hint = profile_hint(group, sliders)
+    if hint:
+        st.info(hint, icon=":material/touch_app:")
+        return
     try:
         requirement = requirement_from_controls(group, sliders, min_minutes)
     except RequirementError as error:
@@ -291,6 +321,8 @@ def render() -> None:
     )
     st.plotly_chart(breakdown_chart(fit_result, players_at_lowest(conn, group)), width="stretch",
                     config={"displayModeBar": False})
+    st.caption("A segment's maximum is the metric's weight (31% gives at most 31 points), "
+               "reached by the best player in the group.")
     report_section(conn, fit_result, group, sliders, min_minutes)
 
 
