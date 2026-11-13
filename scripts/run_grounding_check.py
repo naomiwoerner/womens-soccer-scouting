@@ -28,7 +28,7 @@ from src import fit  # noqa: E402
 from src import report as report_module  # noqa: E402
 from src.llm import LLMError  # noqa: E402
 from src.grounding import check_grounding  # noqa: E402
-from src.report import build_fact_sheet, offline_report  # noqa: E402
+from src.report import NO_CAVEATS, build_fact_sheet, complete_reliability_caveat, offline_report  # noqa: E402
 
 DB_PATH = PROJECT_ROOT / "data" / "scouting.db"
 REQUEST_TEXT = "A pressing number 9 who works hard off the ball and gets plenty of shots away"
@@ -67,6 +67,66 @@ def check_offline_reports(conn: sqlite3.Connection) -> None:
         statuses == Counter({"verified": total}),
         f"{dict(statuses)}, {numbers} numbers checked",
     )
+
+
+def check_evaluation_cases(conn: sqlite3.Connection) -> None:
+    print("1b. Offline reports for every eligible player in every evaluation report case")
+    cases = json.loads((PROJECT_ROOT / "evaluation" / "report_cases.json").read_text(encoding="utf-8"))
+    statuses, problems = Counter(), []
+    for case in cases:
+        requirement = {key: case[key] for key in ("position_group", "weights", "min_minutes")}
+        result = fit.fit_scores(conn, requirement, top_n=500)
+        for player_id, player in zip(result.table["player_id"], result.table["player"]):
+            grounding = check_grounding(offline_report(build_fact_sheet(conn, result, int(player_id))))
+            statuses[grounding.status] += 1
+            if grounding.status != "verified":
+                problems.append(f"{case['id']} {player}: {grounding.problems + grounding.warnings}")
+    total = sum(statuses.values())
+    for problem in problems[:5]:
+        print(f"    {problem}")
+    check(f"all {total} offline reports across the {len(cases)} cases verify (900 and 1,200 minutes included)",
+          statuses == Counter({"verified": total}), str(dict(statuses)))
+
+
+def check_reliability_caveat(conn: sqlite3.Connection) -> None:
+    print("4. Low-reliability caveat completed in code")
+    good = kalma_report(conn)
+    caveats = good.sections["caveats"]
+    line = caveats[-1]
+    check("Kalma's offline caveat line names the unflagged low-reliability metrics",
+          line == "Low reliability at 600 minutes: successful dribbles, tackles won and interceptions.", line)
+    stripped = {**good.sections, "caveats": caveats[:3]}
+    completed = complete_reliability_caveat(stripped, good.fact_sheet)
+    check("a missing line is added", completed["caveats"][-1] == line)
+    check("after completion the warning no longer fires",
+          check_grounding(replace(good, sections=completed)).status == "verified")
+    partial = {**good.sections, "caveats": caveats[:3] + ["Low reliability at 600 minutes: successful dribbles."]}
+    completed = complete_reliability_caveat(partial, good.fact_sheet)
+    check("an existing line is completed, without duplicates", completed["caveats"][-1] == line, completed["caveats"][-1])
+    check("nothing missing: unchanged", complete_reliability_caveat(good.sections, good.fact_sheet) is good.sections)
+    model_style = {**good.sections, "caveats": caveats[:3] + [
+        "Successful dribbles and tackles won and interceptions also have low reliability."]}
+    check("metrics the model already named are not repeated",
+          complete_reliability_caveat(model_style, good.fact_sheet) is model_style)
+    single = {**good.sections, "caveats": NO_CAVEATS}
+    sheet = {**good.fact_sheet, "caveats": []}
+    completed = complete_reliability_caveat(single, sheet)
+    check("a 'no caveats' line is replaced", NO_CAVEATS not in str(completed["caveats"])
+          and "Low reliability at 600 minutes:" in str(completed["caveats"]), str(completed["caveats"]))
+    full = {**good.sections, "caveats": caveats[:3] + ["An extra model caveat."]}
+    completed = complete_reliability_caveat(full, good.fact_sheet)
+    check("with 4 bullets already, the line joins the last bullet", len(completed["caveats"]) == 4
+          and completed["caveats"][-1].endswith(line), completed["caveats"][-1])
+
+    result = fit.fit_scores(conn, {"position_group": "Striker", "weights": STRIKER}, top_n=500)
+    player_id = int(result.table.loc[result.table["player"] == "Fenna Kalma", "player_id"].iloc[0])
+    draft = json.dumps(stripped)
+    with mock.patch.object(report_module, "call_llm", side_effect=[draft]), \
+            mock.patch.object(report_module, "active_model", return_value=("gemini", "gemini-test")):
+        produced = report_module.generate_report(conn, REQUEST_TEXT, result, player_id)
+    check("model draft without the caveat: completed before the fact check, so no warning on either check",
+          produced.source == "llm" and produced.first_grounding.status == "verified"
+          and produced.grounding.status == "verified" and produced.sections["caveats"][-1] == line)
 
 
 def kalma_report(conn: sqlite3.Connection):
@@ -158,7 +218,7 @@ def check_bad_reports(conn: sqlite3.Connection) -> None:
         "4 caveats: one left out",
         edited(good, caveats=caveats[1:]),
         "failed",
-        "missing the caveat",
+        "The Limitations section is missing the limitation",
     )
     expect(
         "5 weighted metrics: one left out of fit_for_profile",
@@ -197,8 +257,14 @@ def check_bad_reports(conn: sqlite3.Connection) -> None:
         "8 warnings: a low-reliability metric not named in the caveats",
         edited(good, caveats=caveats[:3]),
         "warnings",
-        "successful dribbles has low reliability",
+        "successful dribbles has low reliability and is mentioned, but the Limitations section does not name it",
         in_warnings=True,
+    )
+    expect(
+        "messages call the caveats section 'Limitations'",
+        edited(good, caveats=list(good.sections["caveats"]) + ["This rests on 33 matches."]),
+        "failed",
+        'The number "33" in Limitations is not in the fact sheet.',
     )
 
     def with_level(report, metric: str, level: str):
@@ -359,8 +425,10 @@ def check_regeneration(conn: sqlite3.Connection) -> None:
 def main() -> None:
     with sqlite3.connect(DB_PATH) as conn:
         check_offline_reports(conn)
+        check_evaluation_cases(conn)
         check_bad_reports(conn)
         check_regeneration(conn)
+        check_reliability_caveat(conn)
     conn.close()
     print()
     if failures:

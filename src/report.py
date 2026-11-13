@@ -14,7 +14,7 @@ import sqlite3
 from dataclasses import dataclass, replace
 
 from src.eda import metric_reliability
-from src.grounding import GroundingResult, check_grounding
+from src.grounding import GroundingResult, check_grounding, metrics_named
 from src.llm import (
     TIME_BUDGET_REACHED,
     LLMError,
@@ -46,6 +46,17 @@ PER_90_DECIMALS = 2
 PERCENT_DECIMALS = 1
 PERCENT_METRICS = ("pass_completion_pct",)
 SECTIONS = ("summary", "strengths", "weaknesses", "playing_style", "fit_for_profile", "caveats")
+# What the scout sees for each section. The JSON keys stay as above, so saved
+# results and the evaluation harness keep working ("caveats" is shown as "Limitations").
+SECTION_TITLES = {
+    "summary": "Summary",
+    "strengths": "Strongest areas",
+    "weaknesses": "Weakest areas",
+    "playing_style": "Playing style",
+    "fit_for_profile": "Fit for the profile",
+    "caveats": "Limitations",
+}
+assert tuple(SECTION_TITLES) == SECTIONS
 MIN_BULLETS, MAX_BULLETS = 2, 4
 # A weighted metric's match: she ranks above at least 3/4 of the other players (clear),
 # at least half (partial) or fewer than half (none).
@@ -57,7 +68,9 @@ LEVEL_BELOW, LEVEL_MIDDLE, LEVEL_ABOVE = "below the group", "around the middle o
 LEVELS = (LEVEL_BELOW, LEVEL_MIDDLE, LEVEL_ABOVE)
 # Shorter names for the request description built from weights.
 REQUEST_METRIC_NAMES = {**METRIC_NAMES, "npxg": "npxG", "xa": "xA"}
-NO_CAVEATS = "No data caveats were flagged for this player."
+NO_CAVEATS = "No data limitations were flagged for this player."
+# The caveat line code adds (or completes) for low-reliability metrics a report mentions.
+RELIABILITY_LINE_PREFIX = "Low reliability at {minutes} minutes: "
 
 SYSTEM_PROMPT = f"""You write short scouting reports for a professional football scout. Each report is about one outfield player from the 2023/24 Frauen-Bundesliga, whom a tactical-fit tool has shortlisted for the scout's request.
 
@@ -73,7 +86,7 @@ Sections:
 - weaknesses (her weakest areas): the metrics in the fact sheet's "weaknesses" list, her three lowest-ranked metrics. Describe each by its "level" field. Call an item a weakness only if its level is "below the group"; otherwise say it is one of her lowest-ranked areas but still around the middle of the group (or above the group).
 - playing_style: the kind of player her metrics suggest, worded as an inference ("her numbers suggest ..."). Every claim must name a metric from the fact sheet and give its rank phrase or value. Describe only what that metric measures: successful dribbles are completed dribbles, not dribble attempts; non-penalty shots count shots, not their quality. Do not say "high volume", "a lot" or anything similar unless the metric's rank phrase puts her near the top of the group.
 - fit_for_profile: first, every weighted metric with both its rank phrase and its weight (for example "pressures, 31% of the score: better than 12 of 22 other strikers"). Then one or two sentences saying which of the requested qualities she clearly meets and which she meets only partly or not. Base this only on each weighted metric's "match" field, which is computed from her rank: "clear match" (better than at least three quarters of the other players), "partial match" (better than at least half but less than three quarters) or "no match" (better than fewer than half). Mention every weighted metric, and never describe a "partial match" or "no match" metric as clearly met.
-- caveats: every caveat in the fact sheet, and any low-reliability metric you relied on above. If the fact sheet lists no caveats, say that no data caveats were flagged.
+- caveats (shown to the scout as "Limitations"): every caveat in the fact sheet, and any low-reliability metric you relied on above. If the fact sheet lists no caveats, say that no data limitations were flagged.
 
 Rules:
 - Use only facts and numbers from the fact sheet. Quote the fit score, weights, per-90 values, pass completion, minutes, matches, shortlist numbers and caveat numbers exactly as given ("0.59 per 90", "78.7", "31%"). Do not round, convert or calculate anything new: no differences, averages, totals or percentages of your own.
@@ -322,6 +335,8 @@ def build_fact_sheet(conn: sqlite3.Connection, fit_result: FitResult, player_id:
         "weighted_metrics": weighted,
         "strengths": [leveled(metric) for metric in by_percentile[:PROFILE_METRICS]],
         "weaknesses": [leveled(metric) for metric in lowest_first[:PROFILE_METRICS]],
+        # The minutes the reliability tiers refer to, stated so reports may quote it.
+        "reliability_minutes": f"{DEFAULT_MIN_MINUTES}",
         "caveats": _caveats(season, fit_result, group_label, tiers),
     }
 
@@ -430,7 +445,9 @@ def generate_report(
     fails, the model regenerates it once with the problems fed back. If the
     second draft also fails, a reply is still unusable, or the model cannot be
     reached, offline_report writes the report and the notes say why. The
-    first draft's check is kept as first_grounding either way. timeout is
+    first draft's check is kept as first_grounding either way. Before each
+    check, complete_reliability_caveat names in the caveats any
+    low-reliability metric the draft mentions. timeout is
     passed to each model call (default: src.llm's). deadline
     (src.llm.deadline_in) is an overall time budget: the JSON retry and the
     regeneration are skipped when too little time is left, and the fallback
@@ -449,6 +466,7 @@ def generate_report(
         provider, model = active_model()
         message = _user_message(request, fact_sheet)
         sections, raw = _ask_for_report(message, timeout, deadline)
+        sections = complete_reliability_caveat(sections, fact_sheet)
         draft = ScoutingReport(sections, "llm", provider, model, fact_sheet, notes, request)
         first = check_grounding(draft)
         if first.status != "failed":
@@ -460,7 +478,7 @@ def generate_report(
                 "could be regenerated."
             )
         raw = call_llm(SYSTEM_PROMPT, _fact_check_feedback(message, raw, first), timeout=timeout, deadline=deadline)
-        draft = replace(draft, sections=_read_report(raw))
+        draft = replace(draft, sections=complete_reliability_caveat(_read_report(raw), fact_sheet))
         second = check_grounding(draft)
         if second.status != "failed":
             regenerated = (
@@ -542,18 +560,45 @@ def _fit_judgement(fact_sheet: dict) -> str:
     return sentence + "."
 
 
-def _unflagged_low_reliability(fact_sheet: dict) -> list[dict]:
-    """Return low-reliability metrics the offline report mentions that no caveat names."""
-    caveat_text = " ".join(fact_sheet["caveats"])
-    seen, unflagged = set(), []
+def _text(value) -> str:
+    return " ".join(value) if isinstance(value, list) else value
+
+
+def complete_reliability_caveat(sections: dict, fact_sheet: dict) -> dict:
+    """Return sections whose caveats name every low-reliability metric the report mentions.
+
+    Mentions are found as in the grounding check (src.grounding.metrics_named).
+    Metrics the caveats already name are left out. The missing ones go into
+    one line, "Low reliability at 600 minutes: a, b.": an existing line of
+    that form is completed, a "no caveats" line is replaced, and otherwise
+    the line is added (appended to the last bullet if there are already
+    MAX_BULLETS). Sections are returned unchanged when nothing is missing.
+    """
+    entries: dict[str, dict] = {}
     for key in ("weighted_metrics", "strengths", "weaknesses"):
         for entry in fact_sheet[key]:
-            if entry["metric"] in seen:
-                continue
-            seen.add(entry["metric"])
-            if entry["reliability"] == "low" and entry["name"] not in caveat_text:
-                unflagged.append(entry)
-    return unflagged
+            entries.setdefault(entry["metric"], entry)
+    mentioned = metrics_named(" ".join(_text(value) for name, value in sections.items() if name != "caveats"))
+    named = metrics_named(_text(sections["caveats"]))
+    missing = [
+        entry["name"] for metric, entry in entries.items()
+        if entry["reliability"] == "low" and metric in mentioned and metric not in named
+    ]
+    if not missing:
+        return sections
+    prefix = RELIABILITY_LINE_PREFIX.format(minutes=fact_sheet["reliability_minutes"])
+    caveats = list(sections["caveats"]) if isinstance(sections["caveats"], list) else [sections["caveats"]]
+    names = ", ".join(missing)
+    existing = next((i for i, item in enumerate(caveats) if item.startswith(prefix)), None)
+    if existing is not None:
+        caveats[existing] = f"{caveats[existing].rstrip('.')}, {names}."
+    elif NO_CAVEATS in caveats:
+        caveats[caveats.index(NO_CAVEATS)] = f"{prefix}{names}."
+    elif len(caveats) >= MAX_BULLETS:
+        caveats[-1] = f"{caveats[-1]} {prefix}{names}."
+    else:
+        caveats.append(f"{prefix}{names}.")
+    return {**sections, "caveats": caveats if len(caveats) > 1 else caveats[0]}
 
 
 def offline_report(fact_sheet: dict) -> ScoutingReport:
@@ -592,19 +637,6 @@ def offline_report(fact_sheet: dict) -> ScoutingReport:
         )
         fit_for_profile = f"Weighted metrics: {metrics}. {judgement}"
     caveats = list(fact_sheet["caveats"]) or [NO_CAVEATS]
-    unflagged = _unflagged_low_reliability(fact_sheet)
-    if unflagged:
-        extra = (
-            f"{_sentence_start(_names(unflagged))} {'has' if len(unflagged) == 1 else 'have'} "
-            f"low reliability at {DEFAULT_MIN_MINUTES} minutes, so read {'it' if len(unflagged) == 1 else 'them'} "
-            "as a weak signal."
-        )
-        if fact_sheet["caveats"] and len(caveats) >= MAX_BULLETS:
-            caveats[-1] = f"{caveats[-1]} {extra}"
-        elif fact_sheet["caveats"]:
-            caveats.append(extra)
-        else:
-            caveats = [extra]
     sections = {
         "summary": summary,
         "strengths": [_metric_line(entry, "strength") for entry in strengths],
@@ -613,5 +645,6 @@ def offline_report(fact_sheet: dict) -> ScoutingReport:
         "fit_for_profile": fit_for_profile,
         "caveats": caveats if len(caveats) > 1 else caveats[0],
     }
+    sections = complete_reliability_caveat(sections, fact_sheet)
     report = ScoutingReport(sections, "offline", None, None, fact_sheet, [])
     return replace(report, grounding=check_grounding(report))

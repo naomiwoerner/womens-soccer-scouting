@@ -307,7 +307,8 @@ def check_page() -> None:
         clean("offline report")
         titles = [s.value for s in at.subheader]
         check("report: six sections shown, renamed", all(t in titles for t in (
-            "Summary", "Strongest areas", "Weakest areas", "Playing style", "Fit for the profile", "Caveats")), str(titles))
+            "Summary", "Strongest areas", "Weakest areas", "Playing style", "Fit for the profile", "Limitations")), str(titles))
+        check("no 'Caveats' heading is shown", "Caveats" not in titles)
         check("report: offline template and verified badge",
               any("Offline template" in m.value for m in at.markdown)
               and any("Fact check: verified" in m.value for m in at.markdown))

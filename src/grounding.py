@@ -2,7 +2,7 @@
 
 check_grounding returns "failed" when the report states something the fact
 sheet does not support (a number, a rank phrase, a number on the wrong
-metric, a missing caveat or weighted metric), "warnings" for softer problems
+metric, a missing caveat (the Limitations section) or weighted metric), "warnings" for softer problems
 (ordinals, quoted percentiles, outside-knowledge terms, a low-reliability
 metric not named in the caveats), and "verified" otherwise. Nothing here
 calls a model or reads the database.
@@ -67,6 +67,8 @@ WEAKNESS_WORDS = re.compile(
 )
 STRENGTH_WORDS = re.compile(r"\b(?:strengths?|excels?|elite|outstanding|stands? out)\b", re.IGNORECASE)
 INTERNAL_TERMS = re.compile(r"\b(?:fact sheet|json|system prompt)\b", re.IGNORECASE)
+# Section names as the scout sees them, used in messages; the keys are unchanged.
+SECTION_LABELS = {"caveats": "Limitations"}
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
 # Fact-sheet fields a report may not quote, so they are not sources for numbers.
 UNQUOTABLE_FIELDS = ("percentile",)
@@ -110,7 +112,8 @@ def _units(sections: dict) -> list[tuple[str, str]]:
     units = []
     for name, value in sections.items():
         items = value if isinstance(value, list) else SENTENCE_END.split(value)
-        units.extend((name, item.strip()) for item in items if item.strip())
+        label = SECTION_LABELS.get(name, name)
+        units.extend((label, item.strip()) for item in items if item.strip())
     return units
 
 
@@ -189,7 +192,7 @@ def check_grounding(report) -> GroundingResult:
     # phrases must be that metric's.
     general = {
         number
-        for key in ("player", "shortlist", "fit", "caveats")
+        for key in ("player", "shortlist", "fit", "reliability_minutes", "caveats")
         for text in _strings(sheet[key])
         for number in _numbers(text)
     }
@@ -246,7 +249,7 @@ def check_grounding(report) -> GroundingResult:
     caveat_text = " ".join(_section_text(sections.get("caveats", "")).split())
     for caveat in sheet["caveats"]:
         if " ".join(caveat.split()) not in caveat_text:
-            problems.append(f'The caveats section is missing the caveat: "{caveat}"')
+            problems.append(f'The Limitations section is missing the limitation: "{caveat}"')
 
     # 5. Every weighted metric is named in fit_for_profile.
     fit_named = metrics_named(_section_text(sections.get("fit_for_profile", "")))
@@ -272,7 +275,7 @@ def check_grounding(report) -> GroundingResult:
         if entries.get(metric, {}).get("reliability") == "low":
             warnings.append(
                 f"{METRIC_NAMES[metric]} has low reliability and is mentioned, "
-                "but the caveats section does not name it."
+                "but the Limitations section does not name it."
             )
 
     status = "failed" if problems else "warnings" if warnings else "verified"

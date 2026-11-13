@@ -51,18 +51,10 @@ from src.fit_finder import (
     write_report,
 )
 from src.pitch import group_from_selection, pitch_figure
-from src.report import players_at_lowest
+from src.report import SECTION_TITLES, players_at_lowest
 
 logger = logging.getLogger(__name__)
 SERIES_COLORS = ("#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300")
-SECTION_TITLES = {
-    "summary": "Summary",
-    "strengths": "Strongest areas",
-    "weaknesses": "Weakest areas",
-    "playing_style": "Playing style",
-    "fit_for_profile": "Fit for the profile",
-    "caveats": "Caveats",
-}
 state = st.session_state
 state.setdefault("parse_id", 0)  # profile 0 is the empty, hand-built one
 state.setdefault("profile_source", BASIS_MANUAL)

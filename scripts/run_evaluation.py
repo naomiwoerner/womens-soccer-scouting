@@ -49,6 +49,7 @@ REPORT_PLAYERS = 3
 PARSER_CALLS, REPORT_CALLS = (1, 2), (1, 3)
 OFFLINE_REASON_PREFIX = "Used the offline keyword parser. Reason: "
 REGENERATED_PREFIX = "The first draft failed the fact check"
+FAILED_TWICE = "failed the fact check twice"
 
 
 def shown(path: Path) -> str:
@@ -142,7 +143,8 @@ def run_report(conn, case: dict, run: int, shortlist, row, caller: PacedCaller) 
         "final_problems": final.problems,
         "final_warnings": final.warnings,
         "numbers_checked": final.numbers_checked,
-        "regenerated": any(note.startswith(REGENERATED_PREFIX) for note in report.notes),
+        # A regeneration ran if it succeeded, or if the report failed the fact check twice.
+        "regenerated": any(note.startswith(REGENERATED_PREFIX) or FAILED_TWICE in note for note in report.notes),
         "notes": report.notes,
         "model_calls": caller.calls - calls,
         "unavailable_calls": caller.unavailable - unavailable,

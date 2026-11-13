@@ -279,7 +279,7 @@ def check_offline_reports(sheets: list[dict]) -> None:
             if json.dumps(caveat, ensure_ascii=False)[1:-1] not in caveat_text:
                 fail(f"{name}: caveat missing from offline report")
         for metric_name in unflagged:
-            if metric_name.lower() not in caveat_text.lower() or "low reliability at 600 minutes" not in caveat_text:
+            if metric_name.lower() not in caveat_text.lower() or "low reliability at 600 minutes" not in caveat_text.lower():
                 fail(f"{name}: low-reliability {metric_name} not named in the caveats")
         if unflagged and report.NO_CAVEATS in caveat_text:
             fail(f"{name}: says no caveats while naming low-reliability metrics")
