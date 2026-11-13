@@ -29,7 +29,14 @@ from src import report as report_module  # noqa: E402
 from src.llm import LLMError  # noqa: E402
 from src.fit import METRIC_NAMES  # noqa: E402
 from src.grounding import check_grounding, metrics_named  # noqa: E402
-from src.report import NO_CAVEATS, build_fact_sheet, complete_reliability_caveat, offline_report  # noqa: E402
+from src.report import (  # noqa: E402
+    LESS_DEPENDABLE_PREFIX,
+    NO_CAVEATS,
+    build_fact_sheet,
+    build_limitations,
+    offline_report,
+    with_limitations,
+)
 
 DB_PATH = PROJECT_ROOT / "data" / "scouting.db"
 REQUEST_TEXT = "A pressing number 9 who works hard off the ball and gets plenty of shots away"
@@ -105,53 +112,53 @@ def check_evaluation_cases(conn: sqlite3.Connection) -> None:
 
 
 def check_reliability_caveat(conn: sqlite3.Connection) -> None:
-    print("4. Low-reliability caveat completed in code")
+    print("4. Limitations built in code")
     good = kalma_report(conn)
+    sheet = good.fact_sheet
     caveats = good.sections["caveats"]
-    line = caveats[-1]
-    check("Kalma's offline caveat line names the unflagged low-reliability metrics",
-          line == "Low reliability at 600 minutes: successful dribbles, tackles + interceptions.", line)
+    line = (f"{LESS_DEPENDABLE_PREFIX}successful dribbles, tackles + interceptions. These numbers vary a lot from "
+            "one set of matches to another, so treat them as rough indications.")
+    check("Kalma: the fact-sheet limitations word for word, then the less-dependable line",
+          caveats == list(sheet["caveats"]) + [line], str(caveats))
     check("the display name is 'tackles + interceptions', and both wordings are recognised",
           METRIC_NAMES["tackles_interceptions"] == "tackles + interceptions"
-          and metrics_named("Tackles + interceptions: 0.66 per 90.") == {"tackles_interceptions"}
+          and metrics_named("Tackles + interceptions: 0.66 per 90 minutes.") == {"tackles_interceptions"}
           and metrics_named("tackles won and interceptions") == {"tackles_interceptions"}
           and metrics_named("tackles and interceptions") == {"tackles_interceptions"}
           and metrics_named("successful dribbles, tackles + interceptions") == {"successful_dribbles",
                                                                                "tackles_interceptions"})
-    stripped = {**good.sections, "caveats": caveats[:3]}
-    completed = complete_reliability_caveat(stripped, good.fact_sheet)
-    check("a missing line is added", completed["caveats"][-1] == line)
-    check("after completion the warning no longer fires",
-          check_grounding(replace(good, sections=completed)).status == "verified")
-    partial = {**good.sections, "caveats": caveats[:3] + ["Low reliability at 600 minutes: successful dribbles."]}
-    completed = complete_reliability_caveat(partial, good.fact_sheet)
-    check("an existing line is completed, without duplicates", completed["caveats"][-1] == line, completed["caveats"][-1])
-    check("nothing missing: unchanged", complete_reliability_caveat(good.sections, good.fact_sheet) is good.sections)
-    model_style = {**good.sections, "caveats": caveats[:3] + [
-        "Successful dribbles and tackles won and interceptions also have low reliability."]}
-    check("metrics the model already named (in the old wording) are not repeated",
-          complete_reliability_caveat(model_style, good.fact_sheet) is model_style)
-    single = {**good.sections, "caveats": NO_CAVEATS}
-    sheet = {**good.fact_sheet, "caveats": []}
-    completed = complete_reliability_caveat(single, sheet)
-    check("the fixed no-limitations sentence is kept and the line follows it",
-          completed["caveats"][0] == NO_CAVEATS and completed["caveats"][1].startswith("Low reliability at 600 minutes:"),
-          str(completed["caveats"]))
-    full = {**good.sections, "caveats": caveats[:3] + ["An extra model caveat."]}
-    completed = complete_reliability_caveat(full, good.fact_sheet)
-    check("with 4 bullets already, the line joins the last bullet", len(completed["caveats"]) == 4
-          and completed["caveats"][-1].endswith(line), completed["caveats"][-1])
+    written = {**good.sections, "caveats": ["Note that npxG has low reliability."] * 6}
+    rebuilt = with_limitations(written, sheet)
+    check("a model's own limitations are replaced by the code-built ones", rebuilt["caveats"] == caveats)
+    body = {k: v for k, v in good.sections.items() if k != "caveats"}
+    quiet = {**body, "playing_style": "Her numbers suggest a pressing forward.", "fit_for_profile": "She fits.",
+             "strengths": [good.sections["strengths"][2]], "weaknesses": [good.sections["weaknesses"][0]]}
+    check("only low-reliability metrics the report mentions are listed",
+          build_limitations(quiet, sheet) == list(sheet["caveats"]), str(build_limitations(quiet, sheet)))
+    alone = {**sheet, "caveats": [NO_CAVEATS]}
+    built = build_limitations(body, alone)
+    check("with no caveat, the fixed sentence comes first and the line follows",
+          built[0] == NO_CAVEATS and built[1].startswith(LESS_DEPENDABLE_PREFIX), str(built))
+    check("one item is a paragraph", build_limitations(quiet, alone) == NO_CAVEATS)
+    four = {**sheet, "caveats": list(sheet["caveats"]) + ["A fourth limitation."]}
+    built = build_limitations(body, four)
+    check("never more than 4 bullets: the line joins the last one", len(built) == 4 and built[-1].endswith(line),
+          built[-1])
+    check("no jargon in the limitations", not any(word in " ".join(caveats).lower()
+                                                  for word in ("percentile", "sample size", "reliability")))
+    check("offline bullets say '(less dependable statistic)'",
+          "(less dependable statistic)" in good.sections["strengths"][0]
+          and "low reliability" not in str(good.sections["strengths"]))
 
     result = fit.fit_scores(conn, {"position_group": "Striker", "weights": STRIKER}, top_n=500)
     player_id = int(result.table.loc[result.table["player"] == "Fenna Kalma", "player_id"].iloc[0])
-    draft = json.dumps(stripped)
-    with mock.patch.object(report_module, "call_llm", side_effect=[draft]), \
-            mock.patch.object(report_module, "active_model", return_value=("gemini", "gemini-test")):
-        produced = report_module.generate_report(conn, REQUEST_TEXT, result, player_id)
-    check("model draft without the caveat: completed before the fact check, so no warning on either check",
-          produced.source == "llm" and produced.first_grounding.status == "verified"
-          and produced.grounding.status == "verified" and produced.sections["caveats"][-1] == line)
-
+    for label, draft in (("model draft without Limitations", body), ("model draft with its own Limitations", written)):
+        with mock.patch.object(report_module, "call_llm", side_effect=[json.dumps(draft)]), \
+                mock.patch.object(report_module, "active_model", return_value=("gemini", "gemini-test")):
+            produced = report_module.generate_report(conn, REQUEST_TEXT, result, player_id)
+        check(f"{label}: Limitations built in code before the fact check, no warning",
+              produced.source == "llm" and produced.first_grounding.status == "verified"
+              and produced.grounding.status == "verified" and produced.sections["caveats"] == caveats)
 
 def kalma_report(conn: sqlite3.Connection):
     result = fit.fit_scores(conn, {"position_group": "Striker", "weights": STRIKER}, top_n=500)
@@ -302,8 +309,8 @@ def check_bad_reports(conn: sqlite3.Connection) -> None:
 
     middle = "around the middle of the group"
     # Reports whose bullets already describe these areas as mid-table.
-    mid_dribbles = replaced(good, "weaknesses", "0.13 per 90, lowest of 23 strikers, below the group",
-                            "0.13 per 90, lowest of 23 strikers, one of her lowest-ranked areas but around the middle "
+    mid_dribbles = replaced(good, "weaknesses", "0.13 per 90 minutes, lowest of 23 strikers, below the group",
+                            "0.13 per 90 minutes, lowest of 23 strikers, one of her lowest-ranked areas but around the middle "
                             "of the group")
     mid_aerial = replaced(good, "strengths", "better than 20 of 22 other strikers, above the group",
                           "better than 20 of 22 other strikers, one of her highest-ranked areas but around the middle "

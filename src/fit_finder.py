@@ -256,8 +256,8 @@ def low_reliability_note(weights: dict[str, float], tiers: dict[str, str]) -> st
         return None
     names = ", ".join(METRIC_NAMES[m] for m in weights if tiers.get(m) == "low")
     return (
-        f"{share:.0%} of the weight is on metrics with low reliability at 600 minutes ({names}). "
-        "Rankings can change a lot with a different sample of matches, so treat close scores as ties."
+        f"{share:.0%} of the weight is on less dependable statistics ({names}). These vary a lot from "
+        "one set of matches to another, so treat close scores as ties."
     )
 
 
@@ -350,6 +350,11 @@ def write_report(
         ]
         report = replace(report, notes=notes)
     return report
+
+
+def capitalise(text: str) -> str:
+    """Return text with its first letter upper-cased (for report bullets); the rest is unchanged."""
+    return text[:1].upper() + text[1:]
 
 
 def report_source_label(report: ScoutingReport) -> str:

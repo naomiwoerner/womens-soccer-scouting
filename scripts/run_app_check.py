@@ -124,6 +124,10 @@ def check_display(conn) -> None:
           ff.pool_caption(replace(at_900, eligible_players=7)) == "7 strikers with at least 900 minutes · all 7 shown")
     flagged = set(table.loc[table["Flag"] == ff.LIMITED_MINUTES_FLAG, "Player"])
     check("short flag text", ff.LIMITED_MINUTES_FLAG == "< 900 min")
+    check("capitalise only the first letter", ff.capitalise("non-penalty expected goals (npxG): 0.73")
+          == "Non-penalty expected goals (npxG): 0.73" and ff.capitalise("") == "" and ff.capitalise("A") == "A")
+    check("plain-language note above the shortlist", "less dependable statistics" in (note or "")
+          and "reliability" not in (note or ""))
     expected = set(result.table.loc[result.table["minutes"] < 900, "player"])
     check("limited-minutes flag matches minutes < 900", flagged == expected and "Fenna Kalma" in flagged, str(flagged))
     parts = ff.breakdown(result)
@@ -318,6 +322,11 @@ def check_page() -> None:
         check("report: offline template and verified badge",
               any("Offline template" in m.value for m in at.markdown)
               and any("Fact check: verified" in m.value for m in at.markdown))
+        bullets = [line[2:] for m in at.markdown for line in m.value.splitlines() if line.startswith("- ")]
+        check("report bullets start with a capital letter", bullets and all(b[:1].isupper() or not b[:1].isalpha()
+                                                                            for b in bullets), str(bullets[:3]))
+        check("report uses 'per 90 minutes'", any("per 90 minutes" in b for b in bullets)
+              and not any("per 90," in b or b.endswith("per 90") for b in bullets))
 
         at.multiselect(key=f"metrics_{pid}").set_value([]).run()
         clean("no metrics")

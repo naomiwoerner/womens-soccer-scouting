@@ -34,6 +34,7 @@ from src.fit_finder import (
     SLIDER_MIN,
     IMPORTANCE_LEVELS,
     breakdown,
+    capitalise,
     empty_shortlist_message,
     format_teams,
     grounding_badge,
@@ -262,9 +263,9 @@ def report_section(conn, fit_result, group: str, sliders: dict[str, int], min_mi
         st.subheader(title, anchor=False)
         value = report.sections[name]
         if isinstance(value, list):
-            st.markdown("\n".join(f"- {item}" for item in value))
+            st.markdown("\n".join(f"- {capitalise(item)}" for item in value))
         else:
-            st.markdown(value)
+            st.markdown(capitalise(value))
 
 
 def render() -> None:

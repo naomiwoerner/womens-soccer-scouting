@@ -46,6 +46,8 @@ PER_90_DECIMALS = 2
 PERCENT_DECIMALS = 1
 PERCENT_METRICS = ("pass_completion_pct",)
 SECTIONS = ("summary", "strengths", "weaknesses", "playing_style", "fit_for_profile", "caveats")
+# The sections the model writes. "caveats" (Limitations) is always built in code.
+MODEL_SECTIONS = SECTIONS[:-1]
 # What the scout sees for each section. The JSON keys stay as above, so saved
 # results and the evaluation harness keep working ("caveats" is shown as "Limitations").
 SECTION_TITLES = {
@@ -70,36 +72,38 @@ LEVELS = (LEVEL_BELOW, LEVEL_MIDDLE, LEVEL_ABOVE)
 REQUEST_METRIC_NAMES = {**METRIC_NAMES, "npxg": "npxG", "xa": "xA"}
 # Put in the fact sheet's caveats when none apply, so a report copies a fixed sentence.
 # It names only what the computed caveats cover, so it never contradicts the
-# low-reliability line that complete_reliability_caveat may add after it.
-NO_CAVEATS = "No limitations were flagged for her minutes, the reference pool or team changes."
-# The caveat line code adds (or completes) for low-reliability metrics a report mentions.
-RELIABILITY_LINE_PREFIX = "Low reliability at {minutes} minutes: "
+# less-dependable-statistics line that build_limitations may add after it.
+NO_CAVEATS = "No limitations were flagged for her playing time, the size of the comparison group or a change of club."
+# The Limitations line naming the low-reliability metrics a report mentions.
+LESS_DEPENDABLE_PREFIX = "Less dependable statistics: "
+LESS_DEPENDABLE_SUFFIX = (
+    ". These numbers vary a lot from one set of matches to another, so treat them as rough indications."
+)
+LESS_DEPENDABLE_TAG = " (less dependable statistic)"
 
 SYSTEM_PROMPT = f"""You write short scouting reports for a professional football scout. Each report is about one outfield player from the 2023/24 Frauen-Bundesliga, whom a tactical-fit tool has shortlisted for the scout's request.
 
 You receive the scout's request and a fact sheet in JSON. The fact sheet is your only source of facts.
 
 Reply with one JSON object and nothing else, with exactly these keys:
-{{"summary": ..., "strengths": ..., "weaknesses": ..., "playing_style": ..., "fit_for_profile": ..., "caveats": ...}}
+{{"summary": ..., "strengths": ..., "weaknesses": ..., "playing_style": ..., "fit_for_profile": ...}}
+Do not write a limitations or caveats section: the tool adds it.
 Each value is either one short paragraph (a string of one to three sentences) or a list of {MIN_BULLETS} to {MAX_BULLETS} short bullet points (strings).
 
 Sections:
 - summary: her name, team and position group, her fit score and label, and her shortlist rank among the eligible players.
 - strengths (her strongest areas): the metrics in the fact sheet's "strengths" list, her three highest-ranked metrics, one bullet each, starting with the item's "phrase". The phrase already states the item's level. Call an item a strength only if its level is "above the group"; otherwise say it is one of her highest-ranked areas but only around the middle of the group (or below the group).
 - weaknesses (her weakest areas): the metrics in the fact sheet's "weaknesses" list, her three lowest-ranked metrics, one bullet each, starting with the item's "phrase". The phrase already states the item's level. Call an item a weakness only if its level is "below the group"; otherwise say it is one of her lowest-ranked areas but still around the middle of the group (or above the group).
-- playing_style: the kind of player her metrics suggest, worded as an inference ("her numbers suggest ..."). Every claim must name a metric from the fact sheet by copying that metric's "phrase". Each sentence or bullet cites one metric only: never give numbers or ranks for two metrics in the same sentence. Describe only what that metric measures: successful dribbles are completed dribbles, not dribble attempts; non-penalty shots count shots, not their quality. Do not say "high volume", "a lot" or anything similar unless the metric's rank phrase puts her near the top of the group.
-- fit_for_profile: first, every weighted metric by its "phrase", which includes its weight and rank phrase (for example "pressures, 31% of the score: 21.50 per 90, better than 12 of 22 other strikers"). Then copy the fact sheet's "verdict" sentence word for word: it says which requested qualities she clearly meets, meets only partly or does not meet, computed from each weighted metric's "match" field. Do not add your own judgement of which qualities are met, and never describe a weighted metric as met differently from its "match" field.
-- caveats (shown to the scout as "Limitations"): every caveat in the fact sheet, word for word, and any low-reliability metric you relied on above.
+- playing_style: {MIN_BULLETS} to {MAX_BULLETS} bullets. Each bullet starts with a short interpretation of what kind of player she is (a role or tendency, worded as an inference), then a colon and one metric as evidence: its name, value, unit and rank phrase copied exactly as in its "phrase". For example: "Her numbers suggest a striker who gets into good scoring positions: non-penalty expected goals (npxG): 0.73 per 90 minutes, best of 23 strikers." Use metrics that support the interpretation (her strongest areas or clearly met weighted metrics), not a weakest area restated as a trait. One metric per bullet: never give numbers or ranks for two metrics in the same bullet. Describe only what that metric measures: successful dribbles are completed dribbles, not dribble attempts; non-penalty shots count shots, not their quality. Do not say "high volume", "a lot" or anything similar unless the metric's rank phrase puts her near the top of the group.
+- fit_for_profile: first, every weighted metric by its "phrase", which includes its weight and rank phrase (for example "pressures, 31% of the score: 21.50 per 90 minutes, better than 12 of 22 other strikers"). Then copy the fact sheet's "verdict" sentence word for word: it says which requested qualities she clearly meets, meets only partly or does not meet, computed from each weighted metric's "match" field. Do not add your own judgement of which qualities are met, and never describe a weighted metric as met differently from its "match" field.
 
 Rules:
-- Use only facts and numbers from the fact sheet. Quote the fit score, weights, per-90 values, pass completion, minutes, matches, shortlist numbers and caveat numbers exactly as given ("0.59 per 90", "78.7", "31%"). Do not round, convert or calculate anything new: no differences, averages, totals or percentages of your own.
+- Use only facts and numbers from the fact sheet. Quote the fit score, weights, per-90 values, pass completion, minutes, matches and shortlist numbers exactly as given ("0.59 per 90 minutes", "78.7", "31%"). Do not round, convert or calculate anything new: no differences, averages, totals or percentages of your own.
 - Whenever you give a metric's value or rank, copy that entry's "phrase" word for word into your sentence (you may capitalise its first letter). Do not rename the metric or rephrase its value, rank or level: write "pass completion: 70.7% of passes completed", not "completes 70.7% of her passes".
 - Describe where she ranks only with the fact sheet's rank phrases, such as "better than 21 of 22 other strikers" or "tied for lowest of 23 strikers". Do not quote the "percentile" fields or mention percentiles as numbers.
 - Write her shortlist rank with the numbers as given, for example "ranks 1 of 23 eligible strikers". Never use ordinals such as "1st", "2nd" or "3rd".
 - Use no outside knowledge about the player: not her age, nationality, height, career, transfers, injuries or reputation. If the request asks for something the fact sheet cannot show, say the data cannot show it.
 - A metric with reliability "low" is a weak signal at this sample size; do not present it as certain.
-- Every caveat in the fact sheet must appear in the caveats section with its numbers unchanged.
-- Every metric with reliability "low" that you mention anywhere in the report, including in strengths, weaknesses and playing_style and not only the weighted metrics, must be named in the caveats section.
 - Refer to metrics by their "name" field ("aerial duels won"), never by the "metric" key ("aerial_duels_won").
 - Do not mention the fact sheet, JSON, field names, these rules or any other internals of the tool; write to the scout directly.
 - Refer to the player by name or as "she/her". Write plainly for a scout; no hype.
@@ -142,7 +146,7 @@ def _format_value(metric: str, value: float) -> tuple[str, str]:
     """Return (value, unit) as display strings for a metric's season value."""
     if metric in PERCENT_METRICS:
         return f"{value:.{PERCENT_DECIMALS}f}%", "of passes completed"
-    return f"{value:.{PER_90_DECIMALS}f}", "per 90"
+    return f"{value:.{PER_90_DECIMALS}f}", "per 90 minutes"
 
 
 def _format_share(share: float) -> str:
@@ -177,7 +181,7 @@ def players_at_lowest(conn: sqlite3.Connection, group: str) -> dict[str, int]:
 
 def _weighted_phrase(entry: dict) -> str:
     """Return a weighted metric's ready-made phrase, e.g.
-    "pressures, 31% of the score: 21.50 per 90, better than 12 of 22 other strikers"."""
+    "pressures, 31% of the score: 21.50 per 90 minutes, better than 12 of 22 other strikers"."""
     return f"{entry['name']}, {entry['weight']} of the score: {entry['value']} {entry['unit']}, {entry['rank']}"
 
 
@@ -220,28 +224,28 @@ def _caveats(
     minutes, matches = f"{season['minutes']:.0f}", f"{season['matches']}"
     if season["minutes"] < LIMITED_MINUTES:
         caveats.append(
-            f"Based on limited minutes: {minutes} minutes in {matches} matches, under "
-            f"{LIMITED_MINUTES} minutes, so her percentiles could move with more games."
+            f"Based on limited playing time: she played {minutes} minutes in {matches} matches "
+            f"(less than {LIMITED_MINUTES}), so these numbers could change noticeably with more games."
         )
     low = [metric for metric in fit_result.weights if tiers[metric] == "low"]
     low_share = sum(fit_result.weights[metric] for metric in low)
     if low_share > LOW_RELIABILITY_SHARE:
         names = ", ".join(METRIC_NAMES[metric] for metric in low)
         caveats.append(
-            f"{_format_share(low_share)} of the fit score's weight is on metrics with low "
-            f"reliability at {DEFAULT_MIN_MINUTES} minutes ({names}), so the score is a weaker "
-            "signal than it looks."
+            f"The fit score leans on less dependable statistics: {_format_share(low_share)} of it comes "
+            f"from {names}. These vary a lot from one set of matches to another, so the score is a "
+            "rougher guide than it looks."
         )
     if fit_result.pool_size < SMALL_POOL:
         caveats.append(
-            f"Small reference pool: her percentiles compare her with only {fit_result.pool_size} "
-            f"{group_label}, so one place in a ranking is a big step in percentile."
+            f"Small comparison group: she is compared with only {fit_result.pool_size} {group_label}, "
+            "so moving up or down one place makes a big difference."
         )
     teams = season["teams"].split(",")
     if len(teams) > 1:
         caveats.append(
-            f"Her season figures combine her matches for {' and '.join(teams)} into one row, "
-            "after a mid-season move."
+            f"Two clubs in one season: her figures combine her matches for {' and '.join(teams)} "
+            "after a mid-season move, so they mix her time in two different teams."
         )
     return caveats or [NO_CAVEATS]
 
@@ -398,13 +402,14 @@ def _read_report(raw: str) -> dict:
     if not isinstance(data, dict):
         raise _InvalidReport("The reply must be a single JSON object.")
     problems = []
-    missing = [name for name in SECTIONS if name not in data]
+    data.pop("caveats", None)  # Limitations are built in code; a model's version is ignored
+    missing = [name for name in MODEL_SECTIONS if name not in data]
     if missing:
         problems.append(f"Missing section(s): {', '.join(missing)}.")
-    unknown = [name for name in data if name not in SECTIONS]
+    unknown = [name for name in data if name not in MODEL_SECTIONS]
     if unknown:
-        problems.append(f"Unexpected key(s): {', '.join(unknown)}. Use only: {', '.join(SECTIONS)}.")
-    for name in SECTIONS:
+        problems.append(f"Unexpected key(s): {', '.join(unknown)}. Use only: {', '.join(MODEL_SECTIONS)}.")
+    for name in MODEL_SECTIONS:
         if name not in data:
             continue
         value = data[name]
@@ -420,7 +425,7 @@ def _read_report(raw: str) -> dict:
         raise _InvalidReport(" ".join(problems))
     return {
         name: data[name].strip() if isinstance(data[name], str) else [item.strip() for item in data[name]]
-        for name in SECTIONS
+        for name in MODEL_SECTIONS
     }
 
 
@@ -467,14 +472,14 @@ def generate_report(
 
     The model gets the scout's request (request_text, or a description built
     from the weights when it is None or blank) and the fact sheet. A reply
-    that is not valid JSON with all six sections gets one retry with the
+    that is not valid JSON with the five sections it writes gets one retry with the
     problem explained. The report is then checked with check_grounding; if it
     fails, the model regenerates it once with the problems fed back. If the
     second draft also fails, a reply is still unusable, or the model cannot be
     reached, offline_report writes the report and the notes say why. The
     first draft's check is kept as first_grounding either way. Before each
-    check, complete_reliability_caveat names in the caveats any
-    low-reliability metric the draft mentions. timeout is
+    check, with_limitations builds the Limitations section in code (the
+    model does not write it). timeout is
     passed to each model call (default: src.llm's). deadline
     (src.llm.deadline_in) is an overall time budget: the JSON retry and the
     regeneration are skipped when too little time is left, and the fallback
@@ -493,7 +498,7 @@ def generate_report(
         provider, model = active_model()
         message = _user_message(request, fact_sheet)
         sections, raw = _ask_for_report(message, timeout, deadline)
-        sections = complete_reliability_caveat(sections, fact_sheet)
+        sections = with_limitations(sections, fact_sheet)
         draft = ScoutingReport(sections, "llm", provider, model, fact_sheet, notes, request)
         first = check_grounding(draft)
         first_sections = sections
@@ -506,7 +511,7 @@ def generate_report(
                 "could be regenerated."
             )
         raw = call_llm(SYSTEM_PROMPT, _fact_check_feedback(message, raw, first), timeout=timeout, deadline=deadline)
-        draft = replace(draft, sections=complete_reliability_caveat(_read_report(raw), fact_sheet))
+        draft = replace(draft, sections=with_limitations(_read_report(raw), fact_sheet))
         second = check_grounding(draft)
         if second.status != "failed":
             regenerated = (
@@ -547,11 +552,11 @@ def _level_phrase(entry: dict, kind: str) -> str:
 def _metric_line(entry: dict, kind: str) -> str:
     """Return one bullet for a strongest or weakest area.
 
-    For example "Non-penalty shots: 4.33 per 90, best of 23 strikers, above the group."
+    For example "Non-penalty shots: 4.33 per 90 minutes, best of 23 strikers, above the group."
     """
     line = _sentence_start(entry["phrase"])
     if entry["reliability"] == "low":
-        line += " (low reliability at this sample size)"
+        line += LESS_DEPENDABLE_TAG
     return line + "."
 
 
@@ -591,39 +596,39 @@ def _text(value) -> str:
     return " ".join(value) if isinstance(value, list) else value
 
 
-def complete_reliability_caveat(sections: dict, fact_sheet: dict) -> dict:
-    """Return sections whose caveats name every low-reliability metric the report mentions.
+def build_limitations(sections: dict, fact_sheet: dict) -> list[str] | str:
+    """Return the Limitations section, built entirely in code.
 
-    Mentions are found as in the grounding check (src.grounding.metrics_named).
-    Metrics the caveats already name are left out. The missing ones go into
-    one line, "Low reliability at 600 minutes: a, b.": an existing line of
-    that form is completed, and otherwise the line is added (appended to the
-    last bullet if there are already MAX_BULLETS). NO_CAVEATS is kept, since
-    the fact check requires every fact-sheet caveat. Sections are returned unchanged when nothing is missing.
+    The fact sheet's caveats word for word, then one line naming the
+    low-reliability metrics the other sections mention (found as in the
+    grounding check) that no caveat already names. Two to MAX_BULLETS
+    bullets: the line joins the last bullet if there are already
+    MAX_BULLETS, and a single item is returned as a paragraph.
     """
+    caveats = list(fact_sheet["caveats"])
     entries: dict[str, dict] = {}
     for key in ("weighted_metrics", "strengths", "weaknesses"):
         for entry in fact_sheet[key]:
             entries.setdefault(entry["metric"], entry)
     mentioned = metrics_named(" ".join(_text(value) for name, value in sections.items() if name != "caveats"))
-    named = metrics_named(_text(sections["caveats"]))
+    named = metrics_named(" ".join(caveats))
     missing = [
         entry["name"] for metric, entry in entries.items()
         if entry["reliability"] == "low" and metric in mentioned and metric not in named
     ]
-    if not missing:
-        return sections
-    prefix = RELIABILITY_LINE_PREFIX.format(minutes=fact_sheet["reliability_minutes"])
-    caveats = list(sections["caveats"]) if isinstance(sections["caveats"], list) else [sections["caveats"]]
-    names = ", ".join(missing)
-    existing = next((i for i, item in enumerate(caveats) if item.startswith(prefix)), None)
-    if existing is not None:
-        caveats[existing] = f"{caveats[existing].rstrip('.')}, {names}."
-    elif len(caveats) >= MAX_BULLETS:
-        caveats[-1] = f"{caveats[-1]} {prefix}{names}."
-    else:
-        caveats.append(f"{prefix}{names}.")
-    return {**sections, "caveats": caveats if len(caveats) > 1 else caveats[0]}
+    if missing:
+        line = f"{LESS_DEPENDABLE_PREFIX}{', '.join(missing)}{LESS_DEPENDABLE_SUFFIX}"
+        if len(caveats) >= MAX_BULLETS:
+            caveats[-1] = f"{caveats[-1]} {line}"
+        else:
+            caveats.append(line)
+    return caveats if len(caveats) > 1 else caveats[0]
+
+
+def with_limitations(sections: dict, fact_sheet: dict) -> dict:
+    """Return the sections with Limitations (caveats) built in code, replacing any written one."""
+    body = {name: value for name, value in sections.items() if name != "caveats"}
+    return {**body, "caveats": build_limitations(body, fact_sheet)}
 
 
 def offline_report(fact_sheet: dict) -> ScoutingReport:
@@ -664,6 +669,6 @@ def offline_report(fact_sheet: dict) -> ScoutingReport:
         "fit_for_profile": fit_for_profile,
         "caveats": caveats if len(caveats) > 1 else caveats[0],
     }
-    sections = complete_reliability_caveat(sections, fact_sheet)
+    sections = with_limitations(sections, fact_sheet)
     report = ScoutingReport(sections, "offline", None, None, fact_sheet, [])
     return replace(report, grounding=check_grounding(report))

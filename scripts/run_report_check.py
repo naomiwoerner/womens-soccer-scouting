@@ -222,15 +222,21 @@ def check_fact_sheets(conn: sqlite3.Connection) -> list[dict]:
                 "transfer": "," in s["teams"],
             }
             present = {
-                "minutes": "limited minutes" in caveats,
-                "reliability": "low reliability" in caveats,
-                "pool": "Small reference pool" in caveats,
+                "minutes": "Based on limited playing time" in caveats,
+                "reliability": "The fit score leans on less dependable statistics" in caveats,
+                "pool": "Small comparison group" in caveats,
                 "transfer": "mid-season move" in caveats,
             }
             for name in expected:
                 if expected[name] != present[name]:
                     fail(f"{where}: caveat {name} expected {expected[name]}")
                 caveat_counts[name] += present[name]
+            jargon = [word for word in ("percentile", "sample size", "reliability tier", "reliability")
+                      if word in " ".join(sheet["caveats"]).lower()]
+            if jargon:
+                fail(f"{where}: limitation wording uses jargon {jargon}")
+            if any(e["unit"] == "per 90" for k in ("weighted_metrics", "strengths", "weaknesses") for e in sheet[k]):
+                fail(f"{where}: unit should read 'per 90 minutes'")
             verdict_clear = [e["name"] for e in sheet["weighted_metrics"] if e["match"] == "clear match"]
             if verdict_clear and not sheet["verdict"].startswith("She clearly meets the request on"):
                 fail(f"{where}: verdict should start with the clearly met metrics")
@@ -299,7 +305,7 @@ def check_offline_reports(sheets: list[dict]) -> None:
             if json.dumps(caveat, ensure_ascii=False)[1:-1] not in caveat_text:
                 fail(f"{name}: caveat missing from offline report")
         for metric_name in unflagged:
-            if metric_name.lower() not in caveat_text.lower() or "low reliability at 600 minutes" not in caveat_text.lower():
+            if metric_name.lower() not in caveat_text.lower() or "less dependable statistics" not in caveat_text.lower():
                 fail(f"{name}: low-reliability {metric_name} not named in the caveats")
         if "fact sheet" in text.lower():
             fail(f"{name}: offline report mentions the fact sheet")
@@ -366,7 +372,7 @@ def check_generator(conn: sqlite3.Connection) -> None:
     VALID_REPORT.clear()
     VALID_REPORT.update(offline_report(build_fact_sheet(conn, result, player_id)).sections)
     valid = json.dumps(VALID_REPORT)
-    bad_json, missing = "not json", json.dumps({k: v for k, v in VALID_REPORT.items() if k != "caveats"})
+    bad_json, missing = "not json", json.dumps({k: v for k, v in VALID_REPORT.items() if k != "summary"})
     empty_list = json.dumps({**VALID_REPORT, "strengths": []})
     extra_key = json.dumps({**VALID_REPORT, "rating": "A"})
     non_string = json.dumps({**VALID_REPORT, "weaknesses": ["One.", 2]})
@@ -406,7 +412,7 @@ def check_generator(conn: sqlite3.Connection) -> None:
     expect("valid reply", [valid], "llm", 1, sends_request_and_sheet)
     expect("fenced reply", [f"```json\n{valid}\n```"], "llm", 1)
     expect("invalid JSON, then valid", [bad_json, valid], "llm", 2, retry_explains("not valid JSON"))
-    expect("missing section, then valid", [missing, valid], "llm", 2, retry_explains("Missing section(s): caveats"))
+    expect("missing section, then valid", [missing, valid], "llm", 2, retry_explains("Missing section(s): summary"))
     expect("unexpected key, then valid", [extra_key, valid], "llm", 2, retry_explains("Unexpected key(s): rating"))
     expect("non-string bullet, then valid", [non_string, valid], "llm", 2, retry_explains('"weaknesses" must be'))
     expect(
@@ -438,18 +444,23 @@ def check_generator(conn: sqlite3.Connection) -> None:
 
     expect("no request text: description from weights", [valid], "llm", 1, uses_description, request_text=None)
     expect("blank request text: description from weights", [valid], "llm", 1, uses_description, request_text="  ")
-    prompt_ok = all(f'"{name}"' in report.SYSTEM_PROMPT for name in report.SECTIONS) and (
+    prompt_ok = all(f'"{name}"' in report.SYSTEM_PROMPT for name in report.MODEL_SECTIONS) and (
+        '"caveats": ...' not in report.SYSTEM_PROMPT
+        and "Do not write a limitations or caveats section" in report.SYSTEM_PROMPT
+        and "Her numbers suggest a striker who gets into good scoring positions:" in report.SYSTEM_PROMPT
+        and "per 90 minutes" in report.SYSTEM_PROMPT
+    ) and (
         'Do not quote the "percentile" fields' in report.SYSTEM_PROMPT
     ) and "Never use ordinals" in report.SYSTEM_PROMPT and "\"match\" field" in report.SYSTEM_PROMPT and (
         'Call an item a weakness only if its level is "below the group"' in report.SYSTEM_PROMPT
         and 'Call an item a strength only if its level is "above the group"' in report.SYSTEM_PROMPT
         and "Do not mention the fact sheet" in report.SYSTEM_PROMPT
         and 'copy that entry\'s "phrase" word for word' in report.SYSTEM_PROMPT
-        and "Each sentence or bullet cites one metric only" in report.SYSTEM_PROMPT
+        and "One metric per bullet" in report.SYSTEM_PROMPT
         and "If the fact sheet lists no caveats" not in report.SYSTEM_PROMPT
         and 'copy the fact sheet\'s "verdict" sentence word for word' in report.SYSTEM_PROMPT
     )
-    print(f"  [{'ok' if prompt_ok else 'FAIL'}] system prompt names all six sections, uses the match field, bans percentiles and ordinals")
+    print(f"  [{'ok' if prompt_ok else 'FAIL'}] system prompt names the five model sections (Limitations built in code), copies phrases and the verdict, bans percentiles and ordinals")
     if not prompt_ok:
         fail("system prompt")
 
