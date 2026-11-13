@@ -35,7 +35,7 @@ from src.fit import (
     fit_label,
     fit_scores,
     players_ranked_below,
-    rank_phrase,
+    rank_text,
 )
 
 LIMITED_MINUTES = 900
@@ -91,17 +91,17 @@ Do not write a limitations or caveats section: the tool adds it.
 Each value is either one short paragraph (a string of one to three sentences) or a list of {MIN_BULLETS} to {MAX_BULLETS} short bullet points (strings).
 
 Sections:
-- summary: her name, team and position group, her fit score and label, and her shortlist rank among the eligible players.
+- summary: her name, team and position group, her fit score and label, and her shortlist rank, copied from the shortlist "rank_text" (for example "ranks #1 of 15 on the shortlist").
 - strengths (her strongest areas): the metrics in the fact sheet's "strengths" list, her three highest-ranked metrics, one bullet each, starting with the item's "phrase". The phrase already states the item's level. Call an item a strength only if its level is "above the group"; otherwise say it is one of her highest-ranked areas but only around the middle of the group (or below the group).
 - weaknesses (her weakest areas): the metrics in the fact sheet's "weaknesses" list, her three lowest-ranked metrics, one bullet each, starting with the item's "phrase". The phrase already states the item's level. Call an item a weakness only if its level is "below the group"; otherwise say it is one of her lowest-ranked areas but still around the middle of the group (or above the group).
-- playing_style: {MIN_BULLETS} to {MAX_BULLETS} bullets. Each bullet starts with a short interpretation of what kind of player she is (a role or tendency, worded as an inference), then a colon and one metric as evidence: its name, value, unit and rank phrase copied exactly as in its "phrase". For example: "Her numbers suggest a striker who gets into good scoring positions: non-penalty expected goals (npxG): 0.73 per 90 minutes, best of 23 strikers." Use metrics that support the interpretation (her strongest areas or clearly met weighted metrics), not a weakest area restated as a trait. One metric per bullet: never give numbers or ranks for two metrics in the same bullet. Describe only what that metric measures: successful dribbles are completed dribbles, not dribble attempts; non-penalty shots count shots, not their quality. Do not say "high volume", "a lot" or anything similar unless the metric's rank phrase puts her near the top of the group.
-- fit_for_profile: first, every weighted metric by its "phrase", which includes its weight and rank phrase (for example "pressures, 31% of the score: 21.50 per 90 minutes, better than 12 of 22 other strikers"). Then copy the fact sheet's "verdict" sentence word for word: it says which requested qualities she clearly meets, meets only partly or does not meet, computed from each weighted metric's "match" field. Do not add your own judgement of which qualities are met, and never describe a weighted metric as met differently from its "match" field.
+- playing_style: {MIN_BULLETS} to {MAX_BULLETS} bullets. Each bullet starts with a short interpretation of what kind of player she is (a role or tendency, worded as an inference), then a colon and one metric as evidence: its name, value, unit and rank phrase copied exactly as in its "phrase". For example: "Her numbers suggest a striker who gets into good scoring positions: non-penalty expected goals (npxG): 0.73 per 90 minutes, #1 of 23 strikers." Use metrics that support the interpretation (her strongest areas or clearly met weighted metrics), not a weakest area restated as a trait. One metric per bullet: never give numbers or ranks for two metrics in the same bullet. Describe only what that metric measures: successful dribbles are completed dribbles, not dribble attempts; non-penalty shots count shots, not their quality. Do not say "high volume", "a lot" or anything similar unless the metric's rank phrase puts her near the top of the group.
+- fit_for_profile: first, every weighted metric by its "phrase", which includes its weight and rank phrase (for example "pressures, 31% of the score: 21.50 per 90 minutes, #11 of 23 strikers"). Then copy the fact sheet's "verdict" sentence word for word: it says which requested qualities she clearly meets, meets only partly or does not meet, computed from each weighted metric's "match" field. Do not add your own judgement of which qualities are met, and never describe a weighted metric as met differently from its "match" field.
 
 Rules:
 - Use only facts and numbers from the fact sheet. Quote the fit score, weights, per-90 values, pass completion, minutes, matches and shortlist numbers exactly as given ("0.59 per 90 minutes", "78.7", "31%"). Do not round, convert or calculate anything new: no differences, averages, totals or percentages of your own.
 - Whenever you give a metric's value or rank, copy that entry's "phrase" word for word into your sentence (you may capitalise its first letter). Do not rename the metric or rephrase its value, rank or level: write "pass completion: 70.7% of passes completed", not "completes 70.7% of her passes".
-- Describe where she ranks only with the fact sheet's rank phrases, such as "better than 21 of 22 other strikers" or "tied for lowest of 23 strikers". Do not quote the "percentile" fields or mention percentiles as numbers.
-- Write her shortlist rank with the numbers as given, for example "ranks 1 of 23 eligible strikers". Never use ordinals such as "1st", "2nd" or "3rd".
+- Describe where she ranks only with the fact sheet's ranks, copied exactly, such as "#2 of 23 strikers" or "tied #20 of 23 strikers" (her place among all players of her position with at least 600 minutes). Do not quote the "percentile" fields or mention percentiles as numbers.
+- Write her shortlist rank by copying the shortlist "rank_text", for example "ranks #1 of 15 on the shortlist", so it is not confused with a metric rank. Never use ordinals such as "1st", "2nd" or "3rd".
 - Use no outside knowledge about the player: not her age, nationality, height, career, transfers, injuries or reputation. If the request asks for something the fact sheet cannot show, say the data cannot show it.
 - A metric with reliability "low" is a weak signal at this sample size; do not present it as certain.
 - Refer to metrics by their "name" field ("aerial duels won"), never by the "metric" key ("aerial_duels_won").
@@ -168,26 +168,38 @@ def _player_rows(conn: sqlite3.Connection, player_id: int) -> tuple[dict, dict]:
     return season, percentiles
 
 
-def players_at_lowest(conn: sqlite3.Connection, group: str) -> dict[str, int]:
-    """Return, for each allowed metric, how many players in the group share the lowest value."""
-    counts = ", ".join(
-        f"SUM({SEASON_COLUMNS[metric]}_pctl = 0)" for metric in ALLOWED_METRICS
-    )
-    row = conn.execute(
-        f"SELECT {counts} FROM player_percentiles WHERE position_group = ?", (group,)
-    ).fetchone()
-    return dict(zip(ALLOWED_METRICS, row))
+def rank_texts(conn: sqlite3.Connection, group: str) -> dict[int, dict[str, str]]:
+    """Return every player's plain rank on every allowed metric within a group's reference pool.
+
+    {player_id: {metric: "#k of N group"}}, with k = 1 + the number of
+    players with a strictly better (higher) value and "tied " in front when
+    another player shares her value. Computed from the same season values
+    the percentiles come from (player_season_p90, at least 600 minutes).
+    """
+    columns = ", ".join(SEASON_COLUMNS[metric] for metric in ALLOWED_METRICS)
+    rows = conn.execute(
+        f"SELECT player_id, {columns} FROM player_season_p90 WHERE position_group = ?", (group,)
+    ).fetchall()
+    pool, label = len(rows), GROUP_LABELS[group]
+    ranks: dict[int, dict[str, str]] = {int(row[0]): {} for row in rows}
+    for index, metric in enumerate(ALLOWED_METRICS, start=1):
+        values = [row[index] for row in rows]
+        for row, value in zip(rows, values):
+            better = sum(other > value for other in values)
+            tied = sum(other == value for other in values) > 1
+            ranks[int(row[0])][metric] = rank_text(better, tied, pool, label)
+    return ranks
 
 
 def _weighted_phrase(entry: dict) -> str:
     """Return a weighted metric's ready-made phrase, e.g.
-    "pressures, 31% of the score: 21.50 per 90 minutes, better than 12 of 22 other strikers"."""
+    "pressures, 31% of the score: 21.50 per 90 minutes, #11 of 23 strikers"."""
     return f"{entry['name']}, {entry['weight']} of the score: {entry['value']} {entry['unit']}, {entry['rank']}"
 
 
 def _area_phrase(entry: dict, kind: str) -> str:
     """Return a strongest/weakest area's ready-made phrase including its level, e.g.
-    "pass completion: 70.7% of passes completed, better than 20 of 22 other strikers, above the group"."""
+    "pass completion: 70.7% of passes completed, #3 of 23 strikers, above the group"."""
     return f"{entry['name']}: {entry['value']} {entry['unit']}, {entry['rank']}, {_level_phrase(entry, kind)}"
 
 
@@ -195,23 +207,20 @@ def _metric_entry(
     metric: str,
     season: dict,
     percentiles: dict,
-    pool_size: int,
-    group_label: str,
     tiers: dict,
-    at_lowest: dict,
+    ranks: dict[str, str],
 ) -> dict:
     """Return the display fields for one metric of one player."""
     column = SEASON_COLUMNS[metric]
     percentile = percentiles[f"{column}_pctl"]
     value, unit = _format_value(metric, season[column])
-    tied = percentile == 0 and at_lowest[metric] > 1
     return {
         "metric": metric,
         "name": METRIC_NAMES[metric],
         "value": value,
         "unit": unit,
         "percentile": f"{round(percentile * 100)}",
-        "rank": rank_phrase(percentile, pool_size, group_label, tied_for_lowest=tied),
+        "rank": ranks[metric],
         "reliability": tiers[metric],
     }
 
@@ -317,10 +326,10 @@ def build_fact_sheet(conn: sqlite3.Connection, fit_result: FitResult, player_id:
     reliability = metric_reliability(conn, DEFAULT_MIN_MINUTES)
     tiers = dict(zip(reliability["metric"], reliability["tier"]))
     pool = fit_result.pool_size
-    at_lowest = players_at_lowest(conn, group)
+    ranks = rank_texts(conn, group)[player_id]
 
     def entry(metric: str) -> dict:
-        return _metric_entry(metric, season, percentiles, pool, group_label, tiers, at_lowest)
+        return _metric_entry(metric, season, percentiles, tiers, ranks)
 
     def leveled(metric: str, kind: str) -> dict:
         item = {**entry(metric), "level": _level(percentiles[f"{SEASON_COLUMNS[metric]}_pctl"], pool)}
@@ -356,6 +365,8 @@ def build_fact_sheet(conn: sqlite3.Connection, fit_result: FitResult, player_id:
         },
         "shortlist": {
             "rank": f"{int(row['rank'])}",
+            # Her place on the shortlist, named so it is not confused with the metric ranks.
+            "rank_text": f"#{int(row['rank'])} of {fit_result.eligible_players} on the shortlist",
             "eligible_players": f"{fit_result.eligible_players}",
             "reference_pool": f"{pool}",
             "min_minutes": f"{fit_result.min_minutes}",
@@ -634,7 +645,7 @@ def with_limitations(sections: dict, fact_sheet: dict) -> dict:
 def offline_report(fact_sheet: dict) -> ScoutingReport:
     """Return a deterministic report with the same six sections, written from the fact sheet.
 
-    Uses only the fact sheet's strings, describes ranks with its rank phrases
+    Uses only the fact sheet's strings, describes ranks with its plain ranks
     and never quotes percentiles, so it follows the same rules as the model.
     """
     player, shortlist, fit = fact_sheet["player"], fact_sheet["shortlist"], fact_sheet["fit"]
@@ -642,10 +653,9 @@ def offline_report(fact_sheet: dict) -> ScoutingReport:
     teams = " and ".join(player["teams"])
     summary = (
         f"{player['name']} ({teams}, {player['position_group']}) is a {fit['label']} for this "
-        f"profile, with a fit score of {fit['score']}. She ranks {shortlist['rank']} of "
-        f"{shortlist['eligible_players']} eligible {group_label} with at least "
-        f"{shortlist['min_minutes']} minutes, from {player['minutes']} minutes in "
-        f"{player['matches']} matches."
+        f"profile, with a fit score of {fit['score']}. She ranks {shortlist['rank_text']} "
+        f"({group_label} with at least {shortlist['min_minutes']} minutes), from "
+        f"{player['minutes']} minutes in {player['matches']} matches."
     )
     strengths, weaknesses = fact_sheet["strengths"], fact_sheet["weaknesses"]
     playing_style = (

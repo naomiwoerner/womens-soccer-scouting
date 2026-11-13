@@ -135,10 +135,10 @@ def check_display(conn) -> None:
     scores = result.table.set_index("player")["fit_score"]
     check("breakdown segments add up to each fit score",
           all(abs(sums[p] - scores[p]) < 1e-9 for p in scores.index) and len(parts) == 40)
-    from src.report import players_at_lowest
-    parts = ff.breakdown(result, players_at_lowest(conn, "Striker"))
+    from src.report import rank_texts
+    parts = ff.breakdown(result, rank_texts(conn, "Striker"))
     kalma = parts[(parts["player"] == "Fenna Kalma") & (parts["metric"] == "np_shots")]["rank_phrase"].iloc[0]
-    check("breakdown hover uses the rank phrase, not a percentile", kalma == "best of 23 strikers", kalma)
+    check("breakdown hover uses the plain rank, not a percentile", kalma == "#1 of 23 strikers", kalma)
     sheet = report_module.build_fact_sheet(conn, result, int(result.table.loc[result.table["player"] == "Fenna Kalma",
                                                                                "player_id"].iloc[0]))
     sheet_phrases = {e["metric"]: e["rank"] for e in sheet["weighted_metrics"]}

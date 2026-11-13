@@ -97,6 +97,31 @@ def check_rank_phrases(conn: sqlite3.Connection) -> None:
                 tied_best += below + level == n - 1 and level > 0
                 checked += 1
     print(f"  {checked} player-metric pairs checked across {season['position_group'].nunique()} groups")
+    ranked = tied = agrees = 0
+    for group, players in season.groupby("position_group"):
+        n, label = len(players), fit.GROUP_LABELS[group]
+        ranks = report.rank_texts(conn, group)
+        for metric in fit.ALLOWED_METRICS:
+            column = fit.SEASON_COLUMNS[metric]
+            values = players[column].to_numpy()
+            for player_id, value in zip(players["player_id"], values):
+                better = int((values > value).sum())
+                level = int((values == value).sum()) - 1
+                expected = f"{'tied ' if level else ''}#{better + 1} of {n} {label}"
+                text = ranks[int(player_id)][metric]
+                if text != expected:
+                    fail(f"{group} {metric} {player_id}: rank {text!r} != {expected!r}")
+                below = fit.players_ranked_below(pctl.at[player_id, f"{column}_pctl"], n)
+                if not level:
+                    agrees += better + 1 == n - below
+                    if better + 1 != n - below:
+                        fail(f"{group} {metric} {player_id}: #{better + 1} disagrees with better than {below} of {n - 1}")
+                tied += bool(level)
+                ranked += 1
+                if ORDINAL.search(text):
+                    fail(f"{group} {metric} {player_id}: ordinal in {text!r}")
+    print(f"  {ranked} plain ranks ('#k of N') match raw values; {agrees} untied ones agree with the percentile "
+          f"(k = N - players below); {tied} are ties ('tied #k of N')")
     print(f"  {outright_lowest} pairs are outright 'lowest', {tied_lowest} are 'tied for lowest'")
     print(f"  {tied_best} pairs are tied at the top, so none of them is called 'best'")
     if not outright_lowest or not tied_lowest:
@@ -168,9 +193,10 @@ def check_fact_sheets(conn: sqlite3.Connection) -> list[dict]:
                     fail(f"{where} {metric}: phrase {phrase!r} lacks its own name, value or rank")
                 entry_counts["phrases"] = entry_counts.get("phrases", 0) + 1
                 below, level = raw_counts(group_rows[column].to_numpy(), raw)
-                if entry["rank"] != expected_phrase(below, level, n, label):
+                expected_rank = f"{'tied ' if level else ''}#{n - below - level} of {n} {label}"
+                if entry["rank"] != expected_rank:
                     fail(f"{where} {metric}: rank {entry['rank']!r}")
-                entry_counts["tied"] += entry["rank"].startswith("tied for lowest")
+                entry_counts["tied"] += entry["rank"].startswith("tied #")
 
             for entry in sheet["weighted_metrics"]:
                 check_entry(entry)
@@ -250,14 +276,14 @@ def check_fact_sheets(conn: sqlite3.Connection) -> list[dict]:
             if any(expected.values()) and len(sheet["caveats"]) != sum(expected.values()):
                 fail(f"{where}: {len(sheet['caveats'])} caveats")
     print(f"  {sheets} fact sheets checked; caveats raised: {caveat_counts}")
-    print(f"  {entry_counts['tied']} fact-sheet entries say 'tied for lowest', each confirmed from raw values")
+    print(f"  {entry_counts['tied']} fact-sheet entries are ties ('tied #k of N'), each confirmed from raw values")
     matches = {k: v for k, v in entry_counts.items() if k not in ('tied', 'phrases') and not k.startswith('level')}
     print(f"  {entry_counts.get('phrases', 0)} phrases contain their own name, value, rank and weight or level")
     levels = {k[7:]: v for k, v in entry_counts.items() if k.startswith('level')}
     print(f"  strongest/weakest area levels confirmed from raw counts: {levels}")
     print(f"  weighted-metric match labels confirmed from raw counts: {matches}")
     if not entry_counts["tied"]:
-        fail("no fact sheet exercised the 'tied for lowest' wording")
+        fail("no fact sheet exercised the 'tied #k of N' wording")
     return all_sheets
 
 
@@ -265,14 +291,14 @@ ORDINAL = re.compile(r"\b\d+(?:st|nd|rd|th)\b")
 RANK_COUNT = re.compile(r"^better than (\d+) of (\d+) other ")
 
 
-def share_from_phrase(phrase: str) -> float:
-    """Return the share of other players she ranks above, read back from a rank phrase."""
-    if phrase.startswith("best of "):
-        return 1.0
-    if phrase.startswith(("lowest of ", "tied for lowest of ")):
-        return 0.0
-    below, others = RANK_COUNT.match(phrase).groups()
-    return int(below) / int(others)
+def share_from_percentile(entry: dict, pool_size: int) -> float:
+    """Return the share of other players she ranks above, from the entry's percentile string.
+
+    Independent of the rank text and match label under test. With fewer than
+    101 players, rounding back to a multiple of 1 / (n - 1) recovers the exact count.
+    """
+    others = pool_size - 1
+    return round(int(entry["percentile"]) / 100 * others) / others
 
 
 def join_names(names: list[str]) -> str:
@@ -321,7 +347,7 @@ def check_offline_reports(sheets: list[dict]) -> None:
         fit_text = json.dumps(sections["fit_for_profile"], ensure_ascii=False)
         verdicts = {"clear": [], "partly": [], "not": []}
         for entry in sheet["weighted_metrics"]:
-            share = share_from_phrase(entry["rank"])
+            share = share_from_percentile(entry, int(sheet["shortlist"]["reference_pool"]))
             key = "clear" if share >= 0.75 else "not" if share < 0.5 else "partly"
             verdicts[key].append(entry["name"])
             verdict_counts[key] += 1

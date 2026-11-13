@@ -47,8 +47,11 @@ PERCENTILE_NUMBER = re.compile(
     r"\d+(?:\.\d+)?(?:%|st|nd|rd|th)?\s*(?:-\s*)?percentile|percentile\s+(?:of\s+|rank\s+(?:of\s+)?)?\d+",
     re.IGNORECASE,
 )
+# Rank wording: the plain "#k of N" form the fact sheet uses, and the older
+# phrases, so a report that still writes those is checked (and fails) too.
 RANK_PHRASE = re.compile(
-    r"tied for lowest of \d+|lowest of \d+|best of \d+|better than \d+ of \d+", re.IGNORECASE
+    r"tied #\d+ of \d+|#\d+ of \d+|tied for lowest of \d+|lowest of \d+|best of \d+|better than \d+ of \d+",
+    re.IGNORECASE,
 )
 OUTSIDE_TERMS = (
     "age", "aged", "born", "birthday", "years old", "year-old", "nationality", "national team",
@@ -231,7 +234,10 @@ def check_grounding(report) -> GroundingResult:
         problems.append(f'The number "{number}" in {section} is not in the fact sheet.')
 
     # 3. Rank phrases must match a fact-sheet rank phrase exactly.
-    phrases = sorted({entry["rank"] for entry in entries.values()}, key=len, reverse=True)
+    metric_ranks = {entry["rank"] for entry in entries.values()}
+    shortlist_rank = sheet["shortlist"].get("rank_text")
+    phrases = sorted(metric_ranks | ({shortlist_rank} if shortlist_rank else set()), key=len, reverse=True)
+    metric_phrases = sorted(metric_ranks, key=len, reverse=True)
     for section, text in units:
         for match in RANK_PHRASE.finditer(text):
             rest = text[match.start():].lower()
@@ -270,7 +276,7 @@ def check_grounding(report) -> GroundingResult:
         own_rank = entries.get(metric, {}).get("rank", "").lower()
         for match in RANK_PHRASE.finditer(text):
             rest = text[match.start():].lower()
-            if any(rest.startswith(p.lower()) for p in phrases) and not (own_rank and rest.startswith(own_rank)):
+            if any(rest.startswith(p.lower()) for p in metric_phrases) and not (own_rank and rest.startswith(own_rank)):
                 problems.append(
                     f"In {section}, \"{_short(text)}\" gives {name} a rank phrase that belongs to another metric."
                 )

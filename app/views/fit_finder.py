@@ -52,7 +52,7 @@ from src.fit_finder import (
     write_report,
 )
 from src.pitch import group_from_selection, pitch_figure
-from src.report import SECTION_TITLES, players_at_lowest
+from src.report import SECTION_TITLES, rank_texts
 
 logger = logging.getLogger(__name__)
 SERIES_COLORS = ("#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300")
@@ -188,8 +188,8 @@ def weight_controls(pid: int) -> tuple[dict[str, int], int]:
     return sliders, min_minutes
 
 
-def breakdown_chart(fit_result, at_lowest: dict[str, int]) -> go.Figure:
-    data = breakdown(fit_result, at_lowest)
+def breakdown_chart(fit_result, ranks: dict[int, dict[str, str]]) -> go.Figure:
+    data = breakdown(fit_result, ranks)
     order = [f"{rank}. {player}" for rank, player in data[["rank", "player"]].drop_duplicates().itertuples(index=False)]
     figure = go.Figure()
     for index, metric in enumerate(fit_result.weights):
@@ -321,7 +321,7 @@ def render() -> None:
             "Flag": st.column_config.TextColumn(help="Under 900 minutes played: percentiles could move with more games."),
         },
     )
-    st.plotly_chart(breakdown_chart(fit_result, players_at_lowest(conn, group)), width="stretch",
+    st.plotly_chart(breakdown_chart(fit_result, rank_texts(conn, group)), width="stretch",
                     config={"displayModeBar": False})
     st.caption("A segment's maximum is the metric's weight (31% gives at most 31 points), "
                "reached by the best player in the group.")

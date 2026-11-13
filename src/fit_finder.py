@@ -24,7 +24,6 @@ from src.fit import (
     FitResult,
     RequirementError,
     fit_label,
-    rank_phrase,
     validate_requirement,
 )
 from src.llm import deadline_in
@@ -278,16 +277,15 @@ def shortlist_table(fit_result: FitResult) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=["Rank", "Player", "Team", "Minutes", "Fit", "Flag"])
 
 
-def breakdown(fit_result: FitResult, at_lowest: dict[str, int] | None = None) -> pd.DataFrame:
+def breakdown(fit_result: FitResult, ranks: dict[int, dict[str, str]] | None = None) -> pd.DataFrame:
     """Return each shortlisted player's fit score split by weighted metric.
 
     One row per player and metric with contribution = 100 x normalized
     weight x percentile (a player's contributions add up to her fit score)
-    and the rank phrase within the 600-minute pool. at_lowest
-    (src.report.players_at_lowest) tells ties for lowest from outright lowest.
+    and her plain rank in the 600-minute pool, e.g. "#2 of 23 strikers",
+    from ranks (src.report.rank_texts); without it the rank is left blank.
     """
-    at_lowest = at_lowest or {}
-    label = GROUP_LABELS[fit_result.position_group]
+    ranks = ranks or {}
     rows = []
     for _, row in fit_result.table.iterrows():
         for metric, weight in fit_result.weights.items():
@@ -301,10 +299,7 @@ def breakdown(fit_result: FitResult, at_lowest: dict[str, int] | None = None) ->
                     "weight": weight,
                     "percentile": percentile,
                     "contribution": 100 * weight * percentile,
-                    "rank_phrase": rank_phrase(
-                        percentile, fit_result.pool_size, label,
-                        tied_for_lowest=percentile == 0 and at_lowest.get(metric, 0) > 1,
-                    ),
+                    "rank_phrase": ranks.get(int(row["player_id"]), {}).get(metric, ""),
                 }
             )
     return pd.DataFrame(rows)

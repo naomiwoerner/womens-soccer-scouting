@@ -160,6 +160,15 @@ def check_reliability_caveat(conn: sqlite3.Connection) -> None:
               produced.source == "llm" and produced.first_grounding.status == "verified"
               and produced.grounding.status == "verified" and produced.sections["caveats"] == caveats)
 
+def tied_report(conn: sqlite3.Connection):
+    """Return an offline report for the first center back whose strongest or weakest areas include a tie."""
+    result = fit.fit_scores(conn, {"position_group": "Center Back", "weights": {"aerial_duels_won": 1}}, top_n=500)
+    for player_id in result.table["player_id"]:
+        report = offline_report(build_fact_sheet(conn, result, int(player_id)))
+        if any(e["rank"].startswith("tied ") for k in ("strengths", "weaknesses") for e in report.fact_sheet[k]):
+            return report
+    raise AssertionError("no tied rank among center backs")
+
 def kalma_report(conn: sqlite3.Connection):
     result = fit.fit_scores(conn, {"position_group": "Striker", "weights": STRIKER}, top_n=500)
     player_id = int(result.table.loc[result.table["player"] == "Fenna Kalma", "player_id"].iloc[0])
@@ -222,25 +231,51 @@ def check_bad_reports(conn: sqlite3.Connection) -> None:
     )
     expect(
         "2 attribution: another metric's rank phrase",
-        edited(good, playing_style="Her pressures are best of 23 strikers."),
+        edited(good, playing_style="Her pressures are #1 of 23 strikers."),
         "failed",
         "rank phrase that belongs to another metric",
     )
     expect(
         "3 rank phrases: an invented phrase",
-        replaced(good, "strengths", "better than 20 of 22 other strikers", "better than 19 of 22 other strikers"),
+        replaced(good, "strengths", "#3 of 23 strikers", "#4 of 23 strikers"),
         "failed",
         "does not match any rank phrase",
     )
     expect(
         "2+3: a real rank phrase on the wrong metric",
-        replaced(good, "strengths", "better than 20 of 22 other strikers", "better than 21 of 22 other strikers"),
+        replaced(good, "strengths", "#3 of 23 strikers", "#2 of 23 strikers"),
         "failed",
         "rank phrase that belongs to another metric",
     )
     expect(
-        "3 rank phrases: 'other' dropped",
-        replaced(good, "strengths", "better than 20 of 22 other strikers", "better than 20 of 22 strikers"),
+        "3 rank phrases: the group dropped",
+        replaced(good, "strengths", "#3 of 23 strikers", "#3 of 23"),
+        "failed",
+        "does not match any rank phrase",
+    )
+    expect(
+        "3 rank phrases: an old-style phrase is not in the fact sheet",
+        replaced(good, "strengths", "#3 of 23 strikers", "better than 20 of 22 other strikers"),
+        "failed",
+        "does not match any rank phrase",
+    )
+    tied_case = tied_report(conn)
+    tied_rank = next(e["rank"] for k in ("strengths", "weaknesses") for e in tied_case.fact_sheet[k]
+                     if e["rank"].startswith("tied "))
+    check(f"a tied rank ({tied_rank}) verifies", check_grounding(tied_case).status == "verified")
+    expect(
+        "3 rank phrases: 'tied' dropped",
+        replaced(tied_case, "weaknesses" if tied_rank in str(tied_case.sections["weaknesses"]) else "strengths",
+                 tied_rank, tied_rank[len("tied "):]),
+        "failed",
+        "rank phrase",
+    )
+    shortlist_rank = good.fact_sheet["shortlist"]["rank_text"]
+    check(f"the shortlist rank ({shortlist_rank}) is allowed in the summary",
+          shortlist_rank in good.sections["summary"] and check_grounding(good).status == "verified")
+    expect(
+        "an invented shortlist rank fails",
+        replaced(good, "summary", shortlist_rank, "#2 of 23 on the shortlist"),
         "failed",
         "does not match any rank phrase",
     )
@@ -266,7 +301,7 @@ def check_bad_reports(conn: sqlite3.Connection) -> None:
     )
     expect(
         "6 warnings: an ordinal (the number itself is in the fact sheet)",
-        replaced(good, "summary", "She ranks 1 of 23", "She ranks 1st of 23"),
+        replaced(good, "summary", "She ranks #1 of 23", "She ranks 1st of 23"),
         "warnings",
         'ordinal "1st"',
         in_warnings=True,
@@ -309,11 +344,11 @@ def check_bad_reports(conn: sqlite3.Connection) -> None:
 
     middle = "around the middle of the group"
     # Reports whose bullets already describe these areas as mid-table.
-    mid_dribbles = replaced(good, "weaknesses", "0.13 per 90 minutes, lowest of 23 strikers, below the group",
-                            "0.13 per 90 minutes, lowest of 23 strikers, one of her lowest-ranked areas but around the middle "
+    mid_dribbles = replaced(good, "weaknesses", "0.13 per 90 minutes, #23 of 23 strikers, below the group",
+                            "0.13 per 90 minutes, #23 of 23 strikers, one of her lowest-ranked areas but around the middle "
                             "of the group")
-    mid_aerial = replaced(good, "strengths", "better than 20 of 22 other strikers, above the group",
-                          "better than 20 of 22 other strikers, one of her highest-ranked areas but around the middle "
+    mid_aerial = replaced(good, "strengths", "#3 of 23 strikers, above the group",
+                          "#3 of 23 strikers, one of her highest-ranked areas but around the middle "
                           "of the group")
     expect(
         "levels: 'below the group' for a mid-table weakest area",
@@ -410,7 +445,7 @@ def check_regeneration(conn: sqlite3.Connection) -> None:
     good = kalma_report(conn)
     grounded = json.dumps(good.sections)
     wrong = json.dumps(replaced(good, "strengths", "4.33 per 90", "4.38 per 90").sections)
-    ordinal = json.dumps(replaced(good, "summary", "She ranks 1 of 23", "She ranks 1st of 23").sections)
+    ordinal = json.dumps(replaced(good, "summary", "She ranks #1 of 23", "She ranks 1st of 23").sections)
 
     def run(replies):
         with (
