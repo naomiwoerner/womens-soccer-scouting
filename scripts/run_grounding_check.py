@@ -27,7 +27,8 @@ sys.path.insert(0, str(PROJECT_ROOT))
 from src import fit  # noqa: E402
 from src import report as report_module  # noqa: E402
 from src.llm import LLMError  # noqa: E402
-from src.grounding import check_grounding  # noqa: E402
+from src.fit import METRIC_NAMES  # noqa: E402
+from src.grounding import check_grounding, metrics_named  # noqa: E402
 from src.report import NO_CAVEATS, build_fact_sheet, complete_reliability_caveat, offline_report  # noqa: E402
 
 DB_PATH = PROJECT_ROOT / "data" / "scouting.db"
@@ -94,7 +95,14 @@ def check_reliability_caveat(conn: sqlite3.Connection) -> None:
     caveats = good.sections["caveats"]
     line = caveats[-1]
     check("Kalma's offline caveat line names the unflagged low-reliability metrics",
-          line == "Low reliability at 600 minutes: successful dribbles, tackles won and interceptions.", line)
+          line == "Low reliability at 600 minutes: successful dribbles, tackles + interceptions.", line)
+    check("the display name is 'tackles + interceptions', and both wordings are recognised",
+          METRIC_NAMES["tackles_interceptions"] == "tackles + interceptions"
+          and metrics_named("Tackles + interceptions: 0.66 per 90.") == {"tackles_interceptions"}
+          and metrics_named("tackles won and interceptions") == {"tackles_interceptions"}
+          and metrics_named("tackles and interceptions") == {"tackles_interceptions"}
+          and metrics_named("successful dribbles, tackles + interceptions") == {"successful_dribbles",
+                                                                               "tackles_interceptions"})
     stripped = {**good.sections, "caveats": caveats[:3]}
     completed = complete_reliability_caveat(stripped, good.fact_sheet)
     check("a missing line is added", completed["caveats"][-1] == line)
@@ -106,7 +114,7 @@ def check_reliability_caveat(conn: sqlite3.Connection) -> None:
     check("nothing missing: unchanged", complete_reliability_caveat(good.sections, good.fact_sheet) is good.sections)
     model_style = {**good.sections, "caveats": caveats[:3] + [
         "Successful dribbles and tackles won and interceptions also have low reliability."]}
-    check("metrics the model already named are not repeated",
+    check("metrics the model already named (in the old wording) are not repeated",
           complete_reliability_caveat(model_style, good.fact_sheet) is model_style)
     single = {**good.sections, "caveats": NO_CAVEATS}
     sheet = {**good.fact_sheet, "caveats": []}

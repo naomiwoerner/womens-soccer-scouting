@@ -27,7 +27,8 @@ METRIC_ALIASES = {
     "progressive_carries": ("progressive carries",),
     "successful_dribbles": ("successful dribbles",),
     "pressures": ("pressures",),
-    "tackles_interceptions": ("tackles won and interceptions", "tackles and interceptions"),
+    # The display name, plus the older wording a model may still use.
+    "tackles_interceptions": ("tackles + interceptions", "tackles won and interceptions", "tackles and interceptions"),
     "ball_recoveries": ("ball recoveries",),
     "aerial_duels_won": ("aerial duels won", "aerial duels"),
 }

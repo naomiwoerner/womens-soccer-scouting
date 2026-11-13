@@ -60,7 +60,8 @@ METRIC_NAMES = {
     "progressive_carries": "progressive carries",
     "successful_dribbles": "successful dribbles",
     "pressures": "pressures",
-    "tackles_interceptions": "tackles won and interceptions",
+    # "+" rather than "and", so lists of metrics stay unambiguous.
+    "tackles_interceptions": "tackles + interceptions",
     "ball_recoveries": "ball recoveries",
     "aerial_duels_won": "aerial duels won",
 }

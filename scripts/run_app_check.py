@@ -141,6 +141,12 @@ def check_display(conn) -> None:
     chart_phrases = dict(zip(parts[parts["player"] == "Fenna Kalma"]["metric"],
                              parts[parts["player"] == "Fenna Kalma"]["rank_phrase"]))
     check("chart and report use the same rank phrases", chart_phrases == sheet_phrases)
+    tackles = fit_scores(conn, {"position_group": "Center Back", "weights": {"tackles_interceptions": 3,
+                                                                          "aerial_duels_won": 2}}, top_n=3)
+    names = set(ff.breakdown(tackles)["metric_name"])
+    check("'tackles + interceptions' in the chart legend, hover and picker",
+          "tackles + interceptions" in names and not any(" and " in name for name in names)
+          and ff.SHORT_METRIC_NAMES["tackles_interceptions"] == "Tackles + interceptions")
     check("short metric names for the picker", ff.SHORT_METRIC_NAMES["npxg"] == "npxG"
           and max(len(name) for name in ff.SHORT_METRIC_NAMES.values()) <= 24)
     check("example buttons have short labels", all(len(label) <= 26 for label, _ in ff.EXAMPLE_REQUESTS))
