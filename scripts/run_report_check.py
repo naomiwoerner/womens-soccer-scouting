@@ -177,8 +177,8 @@ def check_fact_sheets(conn: sqlite3.Connection) -> list[dict]:
                 share = f"{weights[entry['metric']] / total * 100:.0f}%"
                 if entry["weight"] != share:
                     fail(f"{where} {entry['metric']}: weight {entry['weight']} != {share}")
-                if f"({entry['weight']} of the score)" not in entry["phrase"]:
-                    fail(f"{where} {entry['metric']}: weighted phrase lacks its weight")
+                if f", {entry['weight']} of the score: " not in entry["phrase"] or "(" + entry["weight"] in entry["phrase"]:
+                    fail(f"{where} {entry['metric']}: weighted phrase should read 'name, x% of the score: ...'")
                 column = fit.SEASON_COLUMNS[entry["metric"]]
                 below, _ = raw_counts(group_rows[column].to_numpy(), s[column])
                 match = (
@@ -231,6 +231,14 @@ def check_fact_sheets(conn: sqlite3.Connection) -> list[dict]:
                 if expected[name] != present[name]:
                     fail(f"{where}: caveat {name} expected {expected[name]}")
                 caveat_counts[name] += present[name]
+            verdict_clear = [e["name"] for e in sheet["weighted_metrics"] if e["match"] == "clear match"]
+            if verdict_clear and not sheet["verdict"].startswith("She clearly meets the request on"):
+                fail(f"{where}: verdict should start with the clearly met metrics")
+            if not verdict_clear and "clearly meets the request" in sheet["verdict"]:
+                fail(f"{where}: verdict claims a clear match that no metric has")
+            if offline_report(sheet).sections["fit_for_profile"][-1:] != [sheet["verdict"]] and not str(
+                    offline_report(sheet).sections["fit_for_profile"]).endswith(sheet["verdict"]):
+                fail(f"{where}: the offline report should end fit_for_profile with the verdict")
             if not any(expected.values()) and sheet["caveats"] != [report.NO_CAVEATS]:
                 fail(f"{where}: no caveat applies, so the caveats should be the fixed sentence")
             if any(expected.values()) and len(sheet["caveats"]) != sum(expected.values()):
@@ -439,6 +447,7 @@ def check_generator(conn: sqlite3.Connection) -> None:
         and 'copy that entry\'s "phrase" word for word' in report.SYSTEM_PROMPT
         and "Each sentence or bullet cites one metric only" in report.SYSTEM_PROMPT
         and "If the fact sheet lists no caveats" not in report.SYSTEM_PROMPT
+        and 'copy the fact sheet\'s "verdict" sentence word for word' in report.SYSTEM_PROMPT
     )
     print(f"  [{'ok' if prompt_ok else 'FAIL'}] system prompt names all six sections, uses the match field, bans percentiles and ordinals")
     if not prompt_ok:

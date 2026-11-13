@@ -340,6 +340,42 @@ def check_bad_reports(conn: sqlite3.Connection) -> None:
         in_warnings=True,
     )
 
+    print("   Fit verdicts against match fields")
+    cases = json.loads((PROJECT_ROOT / "evaluation" / "report_cases.json").read_text(encoding="utf-8"))
+    r02 = [c for c in cases if c["id"] == "R02"][0]
+    result = fit.fit_scores(conn, {k: r02[k] for k in ("position_group", "weights", "min_minutes")}, top_n=3)
+    schuller = offline_report(build_fact_sheet(conn, result, int(result.table.iloc[1]["player_id"])))
+    weighted = {e["metric"]: e["match"] for e in schuller.fact_sheet["weighted_metrics"]}
+    check("Schüller: aerial duels is a 'no match', npxG a 'clear match'",
+          schuller.sections and weighted == {"aerial_duels_won": "no match", "npxg": "clear match"}, str(weighted))
+    phrases = [f"{e['phrase'][0].upper()}{e['phrase'][1:]}." for e in schuller.fact_sheet["weighted_metrics"]]
+    model_fit = " ".join(phrases + [
+        "She clearly meets the requirement for getting on the end of good chances, but she meets the aerial "
+        "duels requirement only partly."])
+    expect("Schüller: 'only partly' for a 'no match' metric (the model's wording in the last example)",
+           edited(schuller, fit_for_profile=model_fit), "failed",
+           'describes aerial duels won as only partly met, but its match is "no match"')
+    copied = " ".join(phrases + [schuller.fact_sheet["verdict"]])
+    check("Schüller: the copied verdict verifies", check_grounding(edited(schuller, fit_for_profile=copied)).status
+          == "verified", schuller.fact_sheet["verdict"])
+    expect("'clearly meets' for a 'no match' metric",
+           edited(schuller, fit_for_profile=" ".join(phrases + ["She clearly meets the request on aerial duels won."])),
+           "failed", "describes aerial duels won as clearly met")
+    expect("'not met' for a 'clear match' metric",
+           edited(schuller, fit_for_profile=" ".join(phrases + [
+               "She does not meet the request on non-penalty expected goals (npxG)."])),
+           "failed", "describes non-penalty expected goals (npxG) as not met")
+    kalma_fit = good.sections["fit_for_profile"]
+    check("Kalma: the verdict with a partial match verifies (clear, partly)", check_grounding(good).status == "verified"
+          and good.fact_sheet["verdict"] in str(kalma_fit), good.fact_sheet["verdict"])
+    expect("'clearly meets' for a 'partial match' metric",
+           edited(good, fit_for_profile=str(kalma_fit) + " She clearly meets the request on pressures."),
+           "failed", "describes pressures as clearly met")
+    check("phrases have no double brackets", all("(" + e["weight"] not in e["phrase"] and
+                                                  f", {e['weight']} of the score: " in e["phrase"]
+                                                  for e in schuller.fact_sheet["weighted_metrics"]),
+          schuller.fact_sheet["weighted_metrics"][1]["phrase"])
+
     print("   Sources the check allows")
     with_request = replace(
         edited(good, summary=good.sections["summary"] + " She suits the request for a pressing number 9."),

@@ -88,7 +88,7 @@ Sections:
 - strengths (her strongest areas): the metrics in the fact sheet's "strengths" list, her three highest-ranked metrics, one bullet each, starting with the item's "phrase". The phrase already states the item's level. Call an item a strength only if its level is "above the group"; otherwise say it is one of her highest-ranked areas but only around the middle of the group (or below the group).
 - weaknesses (her weakest areas): the metrics in the fact sheet's "weaknesses" list, her three lowest-ranked metrics, one bullet each, starting with the item's "phrase". The phrase already states the item's level. Call an item a weakness only if its level is "below the group"; otherwise say it is one of her lowest-ranked areas but still around the middle of the group (or above the group).
 - playing_style: the kind of player her metrics suggest, worded as an inference ("her numbers suggest ..."). Every claim must name a metric from the fact sheet by copying that metric's "phrase". Each sentence or bullet cites one metric only: never give numbers or ranks for two metrics in the same sentence. Describe only what that metric measures: successful dribbles are completed dribbles, not dribble attempts; non-penalty shots count shots, not their quality. Do not say "high volume", "a lot" or anything similar unless the metric's rank phrase puts her near the top of the group.
-- fit_for_profile: first, every weighted metric by its "phrase", which includes its weight and rank phrase (for example "pressures (31% of the score): 21.50 per 90, better than 12 of 22 other strikers"). Then one or two sentences saying which of the requested qualities she clearly meets and which she meets only partly or not. Base this only on each weighted metric's "match" field, which is computed from her rank: "clear match" (better than at least three quarters of the other players), "partial match" (better than at least half but less than three quarters) or "no match" (better than fewer than half). Mention every weighted metric, and never describe a "partial match" or "no match" metric as clearly met.
+- fit_for_profile: first, every weighted metric by its "phrase", which includes its weight and rank phrase (for example "pressures, 31% of the score: 21.50 per 90, better than 12 of 22 other strikers"). Then copy the fact sheet's "verdict" sentence word for word: it says which requested qualities she clearly meets, meets only partly or does not meet, computed from each weighted metric's "match" field. Do not add your own judgement of which qualities are met, and never describe a weighted metric as met differently from its "match" field.
 - caveats (shown to the scout as "Limitations"): every caveat in the fact sheet, word for word, and any low-reliability metric you relied on above.
 
 Rules:
@@ -177,8 +177,8 @@ def players_at_lowest(conn: sqlite3.Connection, group: str) -> dict[str, int]:
 
 def _weighted_phrase(entry: dict) -> str:
     """Return a weighted metric's ready-made phrase, e.g.
-    "pressures (31% of the score): 21.50 per 90, better than 12 of 22 other strikers"."""
-    return f"{entry['name']} ({entry['weight']} of the score): {entry['value']} {entry['unit']}, {entry['rank']}"
+    "pressures, 31% of the score: 21.50 per 90, better than 12 of 22 other strikers"."""
+    return f"{entry['name']}, {entry['weight']} of the score: {entry['value']} {entry['unit']}, {entry['rank']}"
 
 
 def _area_phrase(entry: dict, kind: str) -> str:
@@ -285,7 +285,9 @@ def build_fact_sheet(conn: sqlite3.Connection, fit_result: FitResult, player_id:
     and matches as whole numbers, the fit score to one decimal, per-90 values
     to two decimals, pass completion as a percentage to one decimal,
     percentiles as whole numbers from 0 to 100 and weights as each metric's
-    whole-percent share of the fit score. Every entry has a ready-made
+    whole-percent share of the fit score. "verdict" is the sentence saying
+    which weighted metrics are clearly, partly or not met, built from their
+    match labels (as in the offline template). Every entry has a ready-made
     "phrase" (name, value, rank phrase, plus the weight or the level) for the
     model to copy, so it never has to compose one. Each weighted metric also has a
     match label (clear, partial or no match) from its rank. Reliability
@@ -329,6 +331,7 @@ def build_fact_sheet(conn: sqlite3.Connection, fit_result: FitResult, player_id:
         return {**item, "phrase": _weighted_phrase(item)}
 
     weighted = [weighted_entry(metric, weight) for metric, weight in fit_result.weights.items()]
+    verdict = _fit_judgement({"player": {"position_group": group}, "weighted_metrics": weighted})
     order = {metric: index for index, metric in enumerate(ALLOWED_METRICS)}
     by_percentile = sorted(
         ALLOWED_METRICS,
@@ -355,6 +358,8 @@ def build_fact_sheet(conn: sqlite3.Connection, fit_result: FitResult, player_id:
         },
         "fit": {"score": f"{score:.{FIT_SCORE_DECIMALS}f}", "label": fit_label(score)},
         "weighted_metrics": weighted,
+        # Which requested qualities she meets, built in code from the match fields.
+        "verdict": verdict,
         "strengths": [leveled(metric, "strength") for metric in by_percentile[:PROFILE_METRICS]],
         "weaknesses": [leveled(metric, "weakness") for metric in lowest_first[:PROFILE_METRICS]],
         # The minutes the reliability tiers refer to, stated so reports may quote it.
@@ -643,7 +648,7 @@ def offline_report(fact_sheet: dict) -> ScoutingReport:
         f"and her lowest-ranked are {_names(weaknesses)}."
     )
     weighted = fact_sheet["weighted_metrics"]
-    judgement = _fit_judgement(fact_sheet)
+    judgement = fact_sheet["verdict"]
     # One sentence per weighted metric, so the fact check can attribute each one.
     lines = [f"{_sentence_start(entry['phrase'])}." for entry in weighted]
     if len(lines) + 1 <= MAX_BULLETS:
