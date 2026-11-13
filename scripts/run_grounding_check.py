@@ -54,14 +54,29 @@ def check(label: str, condition: bool, detail: str = "") -> None:
 def check_offline_reports(conn: sqlite3.Connection) -> None:
     print("1. Offline reports (no false alarms)")
     statuses, numbers = Counter(), 0
+    phrase_counts, phrase_total = Counter(), [0]
     for group, weights in REQUIREMENTS.items():
         result = fit.fit_scores(conn, {"position_group": group, "weights": weights}, top_n=500)
         for player_id, player in zip(result.table["player_id"], result.table["player"]):
-            grounding = check_grounding(offline_report(build_fact_sheet(conn, result, int(player_id))))
+            report = offline_report(build_fact_sheet(conn, result, int(player_id)))
+            grounding = check_grounding(report)
             statuses[grounding.status] += 1
             numbers += grounding.numbers_checked
+            # Each phrase on its own, one per bullet, as a model copying it would write it.
+            sheet = report.fact_sheet
+            phrases = [e["phrase"] for k in ("weighted_metrics", "strengths", "weaknesses") for e in sheet[k]]
+            alone = replace(report, sections={**report.sections, "playing_style": [f"{p}." for p in phrases]})
+            phrase_check = check_grounding(alone)
+            phrase_counts[phrase_check.status] += 1
+            phrase_total[0] += len(phrases)
+            if phrase_check.status != "verified":
+                print(f"    {player} phrases: {phrase_check.problems + phrase_check.warnings}")
             if grounding.status != "verified":
                 print(f"    {player}: {grounding.problems + grounding.warnings}")
+    check(
+        f"every fact-sheet phrase verifies on its own ({phrase_total[0]} phrases in {sum(phrase_counts.values())} sheets)",
+        set(phrase_counts) == {"verified"}, str(dict(phrase_counts)),
+    )
     total = sum(statuses.values())
     check(
         f"all {total} offline reports are verified",
@@ -119,8 +134,9 @@ def check_reliability_caveat(conn: sqlite3.Connection) -> None:
     single = {**good.sections, "caveats": NO_CAVEATS}
     sheet = {**good.fact_sheet, "caveats": []}
     completed = complete_reliability_caveat(single, sheet)
-    check("a 'no caveats' line is replaced", NO_CAVEATS not in str(completed["caveats"])
-          and "Low reliability at 600 minutes:" in str(completed["caveats"]), str(completed["caveats"]))
+    check("the fixed no-limitations sentence is kept and the line follows it",
+          completed["caveats"][0] == NO_CAVEATS and completed["caveats"][1].startswith("Low reliability at 600 minutes:"),
+          str(completed["caveats"]))
     full = {**good.sections, "caveats": caveats[:3] + ["An extra model caveat."]}
     completed = complete_reliability_caveat(full, good.fact_sheet)
     check("with 4 bullets already, the line joins the last bullet", len(completed["caveats"]) == 4
@@ -386,6 +402,9 @@ def check_regeneration(conn: sqlite3.Connection) -> None:
         and produced.notes[0].startswith("The first draft failed the fact check (1 problem(s))"),
         produced.notes[0],
     )
+    check("the failed first draft is kept as first_sections",
+          "4.38 per 90" in " ".join(produced.first_sections["strengths"])
+          and "4.38 per 90" not in " ".join(produced.sections["strengths"]))
     check(
         "the regeneration request feeds back the problem and the draft",
         "failed the fact check" in feedback

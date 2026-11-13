@@ -150,6 +150,7 @@ def run_report(conn, case: dict, run: int, shortlist, row, caller: PacedCaller) 
         "unavailable_calls": caller.unavailable - unavailable,
         "latency_s": round(elapsed, 3),
         "sections": report.sections,
+        "first_sections": report.first_sections,
     }
 
 

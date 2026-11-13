@@ -162,6 +162,11 @@ def check_fact_sheets(conn: sqlite3.Connection) -> list[dict]:
                     fail(f"{where} {metric}: percentile {entry['percentile']}")
                 if entry["reliability"] != tiers[metric]:
                     fail(f"{where} {metric}: tier")
+                phrase = entry.get("phrase", "")
+                own = [entry["name"], entry["value"], entry["unit"], entry["rank"]]
+                if not all(part in phrase for part in own) or not phrase.startswith(entry["name"]):
+                    fail(f"{where} {metric}: phrase {phrase!r} lacks its own name, value or rank")
+                entry_counts["phrases"] = entry_counts.get("phrases", 0) + 1
                 below, level = raw_counts(group_rows[column].to_numpy(), raw)
                 if entry["rank"] != expected_phrase(below, level, n, label):
                     fail(f"{where} {metric}: rank {entry['rank']!r}")
@@ -172,6 +177,8 @@ def check_fact_sheets(conn: sqlite3.Connection) -> list[dict]:
                 share = f"{weights[entry['metric']] / total * 100:.0f}%"
                 if entry["weight"] != share:
                     fail(f"{where} {entry['metric']}: weight {entry['weight']} != {share}")
+                if f"({entry['weight']} of the score)" not in entry["phrase"]:
+                    fail(f"{where} {entry['metric']}: weighted phrase lacks its weight")
                 column = fit.SEASON_COLUMNS[entry["metric"]]
                 below, _ = raw_counts(group_rows[column].to_numpy(), s[column])
                 match = (
@@ -200,6 +207,8 @@ def check_fact_sheets(conn: sqlite3.Connection) -> list[dict]:
                 )
                 if entry.get("level") != level:
                     fail(f"{where} {entry['metric']}: level {entry.get('level')!r} != {level!r}")
+                if not entry["phrase"].endswith(level):
+                    fail(f"{where} {entry['metric']}: area phrase does not end with its level")
                 entry_counts["level: " + level] = entry_counts.get("level: " + level, 0) + 1
             if any("level" in entry for entry in sheet["weighted_metrics"]):
                 fail(f"{where}: weighted metrics should not carry a level")
@@ -222,11 +231,14 @@ def check_fact_sheets(conn: sqlite3.Connection) -> list[dict]:
                 if expected[name] != present[name]:
                     fail(f"{where}: caveat {name} expected {expected[name]}")
                 caveat_counts[name] += present[name]
-            if len(sheet["caveats"]) != sum(expected.values()):
+            if not any(expected.values()) and sheet["caveats"] != [report.NO_CAVEATS]:
+                fail(f"{where}: no caveat applies, so the caveats should be the fixed sentence")
+            if any(expected.values()) and len(sheet["caveats"]) != sum(expected.values()):
                 fail(f"{where}: {len(sheet['caveats'])} caveats")
     print(f"  {sheets} fact sheets checked; caveats raised: {caveat_counts}")
     print(f"  {entry_counts['tied']} fact-sheet entries say 'tied for lowest', each confirmed from raw values")
-    matches = {k: v for k, v in entry_counts.items() if k != 'tied' and not k.startswith('level')}
+    matches = {k: v for k, v in entry_counts.items() if k not in ('tied', 'phrases') and not k.startswith('level')}
+    print(f"  {entry_counts.get('phrases', 0)} phrases contain their own name, value, rank and weight or level")
     levels = {k[7:]: v for k, v in entry_counts.items() if k.startswith('level')}
     print(f"  strongest/weakest area levels confirmed from raw counts: {levels}")
     print(f"  weighted-metric match labels confirmed from raw counts: {matches}")
@@ -274,15 +286,15 @@ def check_offline_reports(sheets: list[dict]) -> None:
         unflagged = {
             e["name"] for e in mentioned if e["reliability"] == "low" and e["name"] not in " ".join(sheet["caveats"])
         }
-        expected_caveats = list(sheet["caveats"]) or ([] if unflagged else [report.NO_CAVEATS])
+        expected_caveats = list(sheet["caveats"])
         for caveat in expected_caveats:
             if json.dumps(caveat, ensure_ascii=False)[1:-1] not in caveat_text:
                 fail(f"{name}: caveat missing from offline report")
         for metric_name in unflagged:
             if metric_name.lower() not in caveat_text.lower() or "low reliability at 600 minutes" not in caveat_text.lower():
                 fail(f"{name}: low-reliability {metric_name} not named in the caveats")
-        if unflagged and report.NO_CAVEATS in caveat_text:
-            fail(f"{name}: says no caveats while naming low-reliability metrics")
+        if "fact sheet" in text.lower():
+            fail(f"{name}: offline report mentions the fact sheet")
         # Caveats may mention percentiles as a concept; the template's own wording may not.
         own_text = json.dumps({k: v for k, v in sections.items() if k != "caveats"}, ensure_ascii=False)
         if "percentile" in own_text:
@@ -424,6 +436,9 @@ def check_generator(conn: sqlite3.Connection) -> None:
         'Call an item a weakness only if its level is "below the group"' in report.SYSTEM_PROMPT
         and 'Call an item a strength only if its level is "above the group"' in report.SYSTEM_PROMPT
         and "Do not mention the fact sheet" in report.SYSTEM_PROMPT
+        and 'copy that entry\'s "phrase" word for word' in report.SYSTEM_PROMPT
+        and "Each sentence or bullet cites one metric only" in report.SYSTEM_PROMPT
+        and "If the fact sheet lists no caveats" not in report.SYSTEM_PROMPT
     )
     print(f"  [{'ok' if prompt_ok else 'FAIL'}] system prompt names all six sections, uses the match field, bans percentiles and ordinals")
     if not prompt_ok:
