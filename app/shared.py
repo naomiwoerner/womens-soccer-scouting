@@ -69,3 +69,19 @@ def parse(text: str) -> ParseOutcome:
         return _cached_parse(text.strip(), label, has_key)
     except _NotCached as uncached:
         return uncached.outcome
+
+
+@st.cache_data(show_spinner=False)
+def profile_player_options(group: str | None = None):
+    """Return the player picker options (Player Profile), optionally for one group."""
+    from src.player_profile import player_options
+
+    return player_options(get_connection(), group)
+
+
+@st.cache_data(show_spinner=False)
+def profile_data(player_id: int) -> dict | None:
+    """Return one player's profile (Player Profile), or None if she is not in the pool."""
+    from src.player_profile import load_profile
+
+    return load_profile(get_connection(), player_id, reliability_tiers())

@@ -595,6 +595,73 @@ def check_time_budget() -> None:
         conn.close()
 
 
+def check_profile_page() -> None:
+    print("10. Player Profile page (AppTest, offline mode)")
+    from streamlit.testing.v1 import AppTest
+
+    from src import player_profile as pp
+
+    with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as conn:
+        ids = dict(conn.execute("SELECT player_name, player_id FROM player_season_p90").fetchall())
+    conn.close()
+    environment = {k: v for k, v in os.environ.items() if k not in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "LLM_PROVIDER")}
+    with mock.patch.dict(os.environ, environment, clear=True), \
+            mock.patch.object(llm, "SECRETS_PATH", PROJECT_ROOT / "no-such-dir" / "secrets.toml"), \
+            mock.patch.object(llm, "call_llm", no_model_calls), \
+            mock.patch.object(parser_module, "call_llm", no_model_calls), \
+            mock.patch.object(report_module, "call_llm", no_model_calls):
+        at = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=90).run()
+        at.switch_page("views/player_profile.py").run()
+
+        def clean(label):
+            check(f"{label}: no exception or error", not at.exception and not at.error,
+                  "; ".join([e.value for e in at.exception] + [e.value for e in at.error]))
+
+        clean("load")
+        check("page loads with the picker and a prompt to choose", [t.value for t in at.title] == ["Player Profile"]
+              and len(at.selectbox(key="profile_player").options) == 168
+              and any("Choose a player" in i.value for i in at.info))
+
+        at.selectbox(key="profile_player").set_value(ids["Lea Schüller"]).run()
+        clean("select a player")
+        check("player selected: header, pizza and 14-row table",
+              any(h.value == "Lea Schüller" for h in at.header) and len(at.get("plotly_chart")) == 1
+              and len(at.dataframe) == 1 and len(at.dataframe[0].value) == 14
+              and list(at.dataframe[0].value.columns) == list(pp.TABLE_COLUMNS))
+        captions = [c.value for c in at.caption]
+        check("small-group caption, lighter-slice caption and less-dependable note",
+              any(c.startswith("Small comparison group: she is compared with only 23 strikers") for c in captions)
+              and any(pp.LESS_DEPENDABLE_CHART_CAPTION in c for c in captions)
+              and any(i.value.startswith("Less dependable statistics:") for i in at.info))
+        compare = at.selectbox(key="profile_compare")
+        check("comparison: 22 other strikers, not her, empty by default",
+              len(compare.options) == 22 and compare.value is None
+              and not any(o.startswith("Lea Schüller") for o in compare.options))
+        compare.set_value(ids["Alexandra Popp"]).run()
+        clean("select a comparison player")
+        check("comparison: radar, axis-order caption and side-by-side table", len(at.get("plotly_chart")) == 2
+              and any(c.value == pp.RADAR_CAPTION for c in at.caption) and len(at.dataframe) == 2
+              and len(at.dataframe[1].value.columns) == 5)
+        shown = " ".join([m.value for m in at.markdown] + [c.value for c in at.caption] + [i.value for i in at.info])
+        check("no percentiles or ordinals on the page", "percentile" not in shown.lower()
+              and not pp.ORDINAL.search(shown))
+
+        at.selectbox(key="profile_group").set_value("Center Back").run()
+        clean("switch the group filter")
+        check("group filter: player and comparison reset, only center backs listed",
+              at.selectbox(key="profile_player").value is None
+              and ("profile_compare" not in at.session_state or at.session_state["profile_compare"] is None)
+              and len(at.selectbox(key="profile_player").options) == 37
+              and any("Choose a player" in i.value for i in at.info))
+
+        at.selectbox(key="profile_group").set_value("All positions").run()
+        at.selectbox(key="profile_player").set_value(ids["Sara Agrež"]).run()
+        clean("a mid-season transfer")
+        check("transfer player: both clubs in the header and the two-clubs caption",
+              any("VfL Wolfsburg WFC / Köln" in m.value for m in at.markdown)
+              and any(c.value.startswith("Two clubs in one season:") for c in at.caption))
+
+
 def main() -> None:
     with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as conn:
         check_controls()
@@ -606,6 +673,7 @@ def main() -> None:
     check_pitch()
     check_time_budget()
     check_manual_start()
+    check_profile_page()
     check_page()
     print()
     if failures:
