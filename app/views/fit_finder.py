@@ -28,6 +28,11 @@ from src.fit_finder import (
     REPLACED_MANUAL_CAPTION,
     NEW_METRIC_WEIGHT,
     OFFLINE_PREFIX,
+    CHANCE_QUALITY_NOTE,
+    EXPLAINER_TITLE,
+    METRIC_EXPLANATIONS,
+    METRICS_LABEL,
+    PER_90_CAPTION,
     SHORT_METRIC_NAMES,
     SHORTLIST_SIZE,
     SLIDER_MAX,
@@ -166,21 +171,30 @@ def weight_controls(pid: int) -> tuple[dict[str, int], int]:
         st.markdown("\n".join(f"- **{level}** = {meaning}" for level, meaning in IMPORTANCE_LEVELS.items()))
         st.markdown("Only the ratios between metrics matter: setting all metrics to 3 or all to 5 gives the "
                     "same result (equal weight). The percentages are the actual weights.")
+    st.caption(PER_90_CAPTION)
     metrics = st.multiselect(
-        "Metrics to weight",
+        METRICS_LABEL,
         ALLOWED_METRICS,
         key=f"metrics_{pid}",
         max_selections=MAX_WEIGHTED_METRICS,
         format_func=lambda metric: SHORT_METRIC_NAMES[metric],
-        help=f"Up to {MAX_WEIGHTED_METRICS} metrics.",
+        help=f"Choose up to {MAX_WEIGHTED_METRICS}. See \"{EXPLAINER_TITLE}\" below for what each one measures.",
     )
+    with st.expander(EXPLAINER_TITLE):
+        lines = []
+        for metric, text in METRIC_EXPLANATIONS.items():
+            lines.append(f"- **{SHORT_METRIC_NAMES[metric]}:** {text}")
+            if metric == "key_passes":
+                lines.append(f"  - {CHANCE_QUALITY_NOTE}")
+        st.markdown("\n".join(lines))
     sliders, share_slots = {}, {}
     for metric in metrics:
         key = f"w_{pid}_{metric}"
         if key not in state:
             state[key] = NEW_METRIC_WEIGHT
         slider_column, share_column = st.columns([4, 1], vertical_alignment="bottom")
-        sliders[metric] = slider_column.slider(METRIC_NAMES[metric], SLIDER_MIN, SLIDER_MAX, key=key)
+        sliders[metric] = slider_column.slider(METRIC_NAMES[metric], SLIDER_MIN, SLIDER_MAX, key=key,
+                                               help=METRIC_EXPLANATIONS[metric])
         share_slots[metric] = share_column.empty()
     for metric, share in weight_shares(sliders).items():
         share_slots[metric].markdown(f"weight: **{share:.0%}**")

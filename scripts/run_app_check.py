@@ -151,8 +151,18 @@ def check_display(conn) -> None:
     check("'tackles + interceptions' in the chart legend, hover and picker",
           "tackles + interceptions" in names and not any(" and " in name for name in names)
           and ff.SHORT_METRIC_NAMES["tackles_interceptions"] == "Tackles + interceptions")
-    check("short metric names for the picker", ff.SHORT_METRIC_NAMES["npxg"] == "npxG"
-          and max(len(name) for name in ff.SHORT_METRIC_NAMES.values()) <= 24)
+    from src.fit import ALLOWED_METRICS, METRIC_NAMES
+    check("every allowed metric has a chip name and an explanation",
+          set(ff.SHORT_METRIC_NAMES) == set(ALLOWED_METRICS) == set(ff.METRIC_EXPLANATIONS)
+          and all(ff.METRIC_EXPLANATIONS[m].strip() for m in ALLOWED_METRICS))
+    check("chip names are short and as specified", max(len(name) for name in ff.SHORT_METRIC_NAMES.values()) <= 24
+          and ff.SHORT_METRIC_NAMES["npxg"] == "npxG (expected goals)"
+          and ff.SHORT_METRIC_NAMES["pass_completion_pct"] == "Pass accuracy (%)"
+          and ff.SHORT_METRIC_NAMES["successful_dribbles"] == "Dribbles")
+    check("explanations are plain language", not any(word in text.lower() for text in ff.METRIC_EXPLANATIONS.values()
+                                                     for word in ("percentile", "x >=", "statsbomb", "yards")))
+    check("report names are unchanged", METRIC_NAMES["npxg"] == "non-penalty expected goals (npxG)"
+          and METRIC_NAMES["tackles_interceptions"] == "tackles + interceptions")
     check("example buttons have short labels", all(len(label) <= 26 for label, _ in ff.EXAMPLE_REQUESTS))
     moved_group = conn.execute(
         "SELECT position_group FROM player_season_p90 WHERE teams LIKE '%,%' LIMIT 1"
@@ -371,6 +381,18 @@ def check_manual_start() -> None:
         check("group and metrics: shortlist and chart appear", len(at.dataframe) == 1
               and len(at.dataframe[0].value) == 10 and len(at.get("plotly_chart")) == 2
               and at.slider(key="w_0_npxg").value == ff.NEW_METRIC_WEIGHT)
+        picker = at.multiselect(key="metrics_0")
+        check("picker: 'Performance metrics', per-90 caption, ⓘ pointing to the explainer",
+              picker.proto.label == ff.METRICS_LABEL and ff.EXPLAINER_TITLE in picker.proto.help
+              and any(c.value == ff.PER_90_CAPTION for c in at.caption))
+        check("explainer expander lists every metric and the key passes / xA note",
+              any(e.label == ff.EXPLAINER_TITLE for e in at.expander)
+              and all(any(f"**{ff.SHORT_METRIC_NAMES[m]}:** {ff.METRIC_EXPLANATIONS[m]}" in md.value
+                          for md in at.markdown) for m in ff.METRIC_EXPLANATIONS)
+              and any(ff.CHANCE_QUALITY_NOTE in md.value for md in at.markdown))
+        check("each weight slider has its explanation as the ⓘ tooltip",
+              at.slider(key="w_0_npxg").proto.help == ff.METRIC_EXPLANATIONS["npxg"]
+              and at.slider(key="w_0_pressures").proto.help == ff.METRIC_EXPLANATIONS["pressures"])
         check("manual profile: the report will use the position and weights",
               any(ff.BASIS_CAPTIONS[ff.BASIS_MANUAL] == c.value for c in at.caption))
         check("chart caption explains a segment's maximum", any("A segment's maximum is the metric's weight" in c.value

@@ -48,23 +48,75 @@ EXAMPLE_REQUESTS = (
     ("Ball-playing centre-back", "A ball-playing centre-back who progresses play and is strong in the air"),
     ("Creative winger", "A creative winger who beats players 1v1 and sets up chances"),
 )
-# Short names for the metric picker, where long names are cut off.
+# Short names for the metric picker, where long names are cut off. Display
+# only: reports and the fact sheet keep METRIC_NAMES.
 SHORT_METRIC_NAMES = {
-    "np_shots": "Shots (non-pen.)",
-    "npxg": "npxG",
-    "xa": "xA",
+    "npxg": "npxG (expected goals)",
+    "np_shots": "Shots (no penalties)",
+    "xa": "xA (expected assists)",
     "key_passes": "Key passes",
+    "successful_dribbles": "Dribbles",
     "passes_completed": "Passes completed",
-    "pass_completion_pct": "Pass completion %",
+    "pass_completion_pct": "Pass accuracy (%)",
     "progressive_passes": "Progressive passes",
-    "passes_into_final_third": "Final-third passes",
+    "passes_into_final_third": "Passes into final third",
     "progressive_carries": "Progressive carries",
-    "successful_dribbles": "Dribbles completed",
     "pressures": "Pressures",
-    "tackles_interceptions": "Tackles + interceptions",
     "ball_recoveries": "Ball recoveries",
+    "tackles_interceptions": "Tackles + interceptions",
     "aerial_duels_won": "Aerial duels won",
 }
+# Plain-language explanations for scouts, checked against metric_definitions
+# (src/metrics.py); the order is the one used in the explainer.
+METRIC_EXPLANATIONS = {
+    "npxg": (
+        "How many goals her chances would usually produce. Each shot is rated by how often a shot like it "
+        "becomes a goal: close-range shots rate high, long-range shots low. Penalties are left out. 0.5 means "
+        "the player is expected to score half a goal per 90-minute game."
+    ),
+    "np_shots": "How many shots she takes, not counting penalties. Counts attempts, not how good they were.",
+    "xa": (
+        "How many goals the chances she sets up for teammates would usually produce. Rated the same way as "
+        "expected goals, but for the shots her passes lead to directly. It credits her for creating a good "
+        "chance even if the teammate misses. 0.2 means the chances she creates are expected to lead to 0.2 "
+        "goals per 90-minute game."
+    ),
+    "key_passes": "Passes that lead directly to a teammate's shot, including passes that set up a goal.",
+    "successful_dribbles": "Times she takes on an opponent with the ball and gets past her.",
+    "passes_completed": (
+        "Passes that reach a teammate, including set pieces such as corners and free kicks. Shows how involved "
+        "she is when her team has the ball."
+    ),
+    "pass_completion_pct": (
+        "The share of her passes that reach a teammate. A high value can also mean she plays mostly safe, "
+        "short passes."
+    ),
+    "progressive_passes": (
+        "Completed passes that move the ball clearly closer to the opponent's goal. Passes played from deep "
+        "in her own third of the field don't count."
+    ),
+    "passes_into_final_third": "Completed passes from further back that reach the attacking third of the field.",
+    "progressive_carries": (
+        "Times she runs with the ball and moves it clearly closer to the opponent's goal. Runs that start deep "
+        "in her own third of the field don't count."
+    ),
+    "pressures": (
+        "Times she closes down an opponent who has the ball, to force a mistake or a rushed pass. A measure of "
+        "defensive work rate."
+    ),
+    "ball_recoveries": "Times she wins back a loose ball for her team.",
+    "tackles_interceptions": "Times she wins the ball from an opponent with a tackle, or cuts out an opponent's pass.",
+    "aerial_duels_won": "Headers or jumps for the ball that she wins against an opponent.",
+}
+# Shown in the explainer under key passes and xA.
+CHANCE_QUALITY_NOTE = (
+    "Key passes count how many chances she creates; xA measures how good those chances are. Two key passes, "
+    "one leading to a long-range shot and one to an unmarked shot in front of goal, might add up to about 0.6 xA."
+)
+assert set(METRIC_EXPLANATIONS) == set(METRIC_NAMES), "every allowed metric needs an explanation"
+PER_90_CAPTION = "All numbers are per 90 minutes, so players with different playing time can be compared."
+METRICS_LABEL = "Performance metrics"
+EXPLAINER_TITLE = "What do these metrics mean?"
 assert set(SHORT_METRIC_NAMES) == set(METRIC_NAMES)
 OFFLINE_MODE_NOTE = "Offline mode: no API key is configured, so the offline keyword rules were used."
 OFFLINE_REPORT_NOTE = "Offline mode: no API key is configured, so the offline report template was used."
