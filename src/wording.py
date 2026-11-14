@@ -83,3 +83,11 @@ LESS_DEPENDABLE_SUFFIX = (
 LESS_DEPENDABLE_SHARE = ", which make up {share} of the fit score"
 # Reports: the tag after a low-reliability bullet in the offline template.
 LESS_DEPENDABLE_TAG = " (less dependable statistic)"
+# Player Profile: the note above the table ({names} is a list) and the pizza caption.
+PROFILE_LESS_DEPENDABLE_NOTE = (
+    "Less dependable statistics: {names}. These vary a lot from one set of matches to another, "
+    "so treat small differences as ties."
+)
+PROFILE_LESS_DEPENDABLE_CAPTION = (
+    "Lighter slices are less dependable statistics: they swing a lot over a single season, for every player."
+)
