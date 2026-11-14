@@ -1,0 +1,104 @@
+{
+  "meta": {
+    "provider": "gemini",
+    "model": "gemini-3.5-flash-lite",
+    "date": "2026-11-12",
+    "stopped": false,
+    "calls": 31,
+    "unavailable": 2
+  },
+  "parser": null,
+  "reports": {
+    "reports": 30,
+    "first_attempt": {
+      "verified": 23,
+      "warnings": 4,
+      "no model draft": 2,
+      "failed": 1
+    },
+    "model_drafts": 28,
+    "first_attempt_without_failure": 0.9642857142857143,
+    "final": {
+      "verified": 25,
+      "warnings": 4,
+      "failed": 1
+    },
+    "regenerated": 0,
+    "offline": 3,
+    "model_calls": 31,
+    "latency": {
+      "median_s": 5.6665,
+      "p90_s": 9.031,
+      "n": 30
+    },
+    "first_attempt_failures": [
+      {
+        "case_id": "R09",
+        "rank": 3,
+        "player": "Linda Dallmann",
+        "problems": [
+          "In weaknesses, \"Aerial duels won stands at 0.67 per 90, which is better than 16 of 35 other attacking m...\" says aerial duels won is below the group, but it is around the middle of the group.",
+          "In weaknesses, \"Pressures stands at 18.08 per 90, which is better than 17 of 35 other attacking midfiel...\" says pressures is below the group, but it is around the middle of the group.",
+          "In weaknesses, \"Passes into the final third stands at 1.56 per 90, which is better than 21 of 35 other ...\" says passes into the final third is below the group, but it is around the middle of the group."
+        ]
+      }
+    ],
+    "offline_reports": [
+      {
+        "case_id": "R02",
+        "rank": 2,
+        "player": "Lea Schüller",
+        "notes": [
+          "Used the offline report template. Reason: The model gemini-3.5-flash-lite is temporarily unavailable (status 503). Try again later, or set GEMINI_MODEL to another model."
+        ]
+      },
+      {
+        "case_id": "R05",
+        "rank": 1,
+        "player": "Nina Lührßen",
+        "notes": [
+          "Used the offline report template. Reason: The model gemini-3.5-flash-lite is temporarily unavailable (status 503). Try again later, or set GEMINI_MODEL to another model."
+        ]
+      },
+      {
+        "case_id": "R09",
+        "rank": 3,
+        "player": "Linda Dallmann",
+        "notes": [
+          "Used the offline report template. Reason: The model's report failed the fact check twice; for example: In weaknesses, \"Aerial duels won stands at 0.67 per 90, which is better than 16 of 35 other attacking m...\" says aerial duels won is below the group, but it is around the middle of the group."
+        ]
+      }
+    ],
+    "warnings": {
+      "ball recoveries has low reliability and is mentioned, but the caveats section does not name it.": 2,
+      "caveats mentions \"fact sheet\"; write to the scout without internals.": 1,
+      "non-penalty expected goals (npxG) has low reliability and is mentioned, but the caveats section does not name it.": 1
+    }
+  },
+  "thresholds": [
+    {
+      "measure": "Parser group accuracy",
+      "value": null,
+      "target": "≥ 90%",
+      "result": "n/a"
+    },
+    {
+      "measure": "Parser quality recall",
+      "value": null,
+      "target": "≥ 80%",
+      "result": "n/a"
+    },
+    {
+      "measure": "First-attempt reports without failure",
+      "value": 0.9642857142857143,
+      "target": "≥ 90%",
+      "result": "PASS"
+    },
+    {
+      "measure": "Unavailable model calls",
+      "value": 0.06451612903225806,
+      "target": "≤ 10%",
+      "result": "PASS"
+    }
+  ]
+}

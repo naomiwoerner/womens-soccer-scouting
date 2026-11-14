@@ -1,0 +1,69 @@
+{
+  "meta": {
+    "provider": "gemini",
+    "model": "gemini-3.5-flash-lite",
+    "date": "2026-11-13",
+    "stopped": false,
+    "calls": 31,
+    "unavailable": 0
+  },
+  "parser": null,
+  "reports": {
+    "reports": 30,
+    "first_attempt": {
+      "verified": 29,
+      "failed": 1
+    },
+    "model_drafts": 30,
+    "first_attempt_without_failure": 0.9666666666666667,
+    "final": {
+      "verified": 30
+    },
+    "regenerated": 1,
+    "offline": 0,
+    "model_calls": 31,
+    "latency": {
+      "median_s": 2.2575000000000003,
+      "p90_s": 2.981,
+      "n": 30
+    },
+    "first_attempt_failures": [
+      {
+        "case_id": "R06",
+        "rank": 1,
+        "player": "Paulina Käte Krumbiegel",
+        "problems": [
+          "The number \"100\" in summary is not in the fact sheet."
+        ]
+      }
+    ],
+    "offline_reports": [],
+    "warnings": {}
+  },
+  "thresholds": [
+    {
+      "measure": "Parser group accuracy",
+      "value": null,
+      "target": "≥ 90%",
+      "result": "n/a"
+    },
+    {
+      "measure": "Parser quality recall",
+      "value": null,
+      "target": "≥ 80%",
+      "result": "n/a"
+    },
+    {
+      "measure": "First-attempt reports without failure",
+      "value": 0.9666666666666667,
+      "target": "≥ 90%",
+      "result": "PASS"
+    },
+    {
+      "measure": "Unavailable model calls",
+      "value": 0.0,
+      "target": "≤ 10%",
+      "result": "PASS"
+    }
+  ]
+}
