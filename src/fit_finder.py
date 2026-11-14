@@ -27,6 +27,7 @@ from src.fit import (
     validate_requirement,
 )
 from src.llm import deadline_in
+from src.wording import LESS_DEPENDABLE_BADGE, LESS_DEPENDABLE_CAPTION, LOW_RELIABILITY_NOTE  # noqa: F401
 from src.report import ScoutingReport, build_fact_sheet, generate_report, offline_report
 from src.requirement_parser import ParseResult, offline_parse, parse_requirement
 
@@ -119,11 +120,6 @@ METRIC_CATEGORIES = {
     "Carrying": ("progressive_carries", "successful_dribbles"),
     "Defending": ("pressures", "ball_recoveries", "tackles_interceptions", "aerial_duels_won"),
 }
-LESS_DEPENDABLE_BADGE = "less dependable"
-LESS_DEPENDABLE_CAPTION = (
-    "Less dependable: these statistics swing a lot over a single season, for every player. "
-    "Reports flag them when they mention them."
-)
 # Shown at the bottom of the "Creating chances" tab.
 CHANCE_QUALITY_NOTE = (
     "Key passes count how many chances she creates; xA measures how good those chances are. Two key passes, "
@@ -329,10 +325,7 @@ def low_reliability_note(weights: dict[str, float], tiers: dict[str, str]) -> st
     if share <= LOW_RELIABILITY_SHARE:
         return None
     names = ", ".join(METRIC_NAMES[m] for m in weights if tiers.get(m) == "low")
-    return (
-        f"{share:.0%} of the weight is on less dependable statistics ({names}). These vary a lot from "
-        "one set of matches to another, so treat close scores as ties."
-    )
+    return LOW_RELIABILITY_NOTE.format(share=share, names=names)
 
 
 def shortlist_table(fit_result: FitResult) -> pd.DataFrame:
