@@ -249,7 +249,7 @@ def check_fact_sheets(conn: sqlite3.Connection) -> list[dict]:
             }
             present = {
                 "minutes": "Based on limited playing time" in caveats,
-                "reliability": "The fit score leans on less dependable statistics" in caveats,
+                "reliability": "which make up" in caveats and "of the fit score" in caveats,
                 "pool": "Small comparison group" in caveats,
                 "transfer": "mid-season move" in caveats,
             }

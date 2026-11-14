@@ -30,6 +30,10 @@ from src.fit_finder import (
     OFFLINE_PREFIX,
     CHANCE_QUALITY_NOTE,
     EXPLAINER_TITLE,
+    LESS_DEPENDABLE_BADGE,
+    LESS_DEPENDABLE_CAPTION,
+    METRIC_CATEGORIES,
+    METRIC_EXAMPLES,
     METRIC_EXPLANATIONS,
     METRICS_LABEL,
     PER_90_CAPTION,
@@ -40,6 +44,7 @@ from src.fit_finder import (
     IMPORTANCE_LEVELS,
     breakdown,
     capitalise,
+    full_explanation,
     empty_shortlist_message,
     format_teams,
     grounding_badge,
@@ -163,6 +168,22 @@ def pitch_and_group(pid: int) -> str | None:
                         label_visibility="collapsed", **start)
 
 
+def metric_explainer() -> None:
+    """The "What do these metrics mean?" popover: one tab per category, plain-language explanations."""
+    tiers = reliability_tiers()
+    with st.popover(f"ⓘ {EXPLAINER_TITLE}", width="stretch"):
+        for tab, (category, metrics) in zip(st.tabs(list(METRIC_CATEGORIES)), METRIC_CATEGORIES.items()):
+            with tab:
+                for metric in metrics:
+                    tag = f" :gray-badge[{LESS_DEPENDABLE_BADGE}]" if tiers.get(metric) == "low" else ""
+                    st.markdown(f"**{SHORT_METRIC_NAMES[metric]}**{tag}  \n{METRIC_EXPLANATIONS[metric]}")
+                    if metric in METRIC_EXAMPLES:
+                        st.caption(METRIC_EXAMPLES[metric])
+                if category == "Creating chances":
+                    st.caption(CHANCE_QUALITY_NOTE)
+        st.caption(LESS_DEPENDABLE_CAPTION)
+
+
 def weight_controls(pid: int) -> tuple[dict[str, int], int]:
     st.markdown("**Relative importance**")
     st.caption("The sliders set ratios between metrics; the percentage next to each slider is its actual "
@@ -172,21 +193,17 @@ def weight_controls(pid: int) -> tuple[dict[str, int], int]:
         st.markdown("Only the ratios between metrics matter: setting all metrics to 3 or all to 5 gives the "
                     "same result (equal weight). The percentages are the actual weights.")
     st.caption(PER_90_CAPTION)
-    metrics = st.multiselect(
+    picker_column, explainer_column = st.columns([3, 2], vertical_alignment="bottom")
+    metrics = picker_column.multiselect(
         METRICS_LABEL,
         ALLOWED_METRICS,
         key=f"metrics_{pid}",
         max_selections=MAX_WEIGHTED_METRICS,
         format_func=lambda metric: SHORT_METRIC_NAMES[metric],
-        help=f"Choose up to {MAX_WEIGHTED_METRICS}. See \"{EXPLAINER_TITLE}\" below for what each one measures.",
+        help=f"Choose up to {MAX_WEIGHTED_METRICS}. \"{EXPLAINER_TITLE}\" next to this list explains each one.",
     )
-    with st.expander(EXPLAINER_TITLE):
-        lines = []
-        for metric, text in METRIC_EXPLANATIONS.items():
-            lines.append(f"- **{SHORT_METRIC_NAMES[metric]}:** {text}")
-            if metric == "key_passes":
-                lines.append(f"  - {CHANCE_QUALITY_NOTE}")
-        st.markdown("\n".join(lines))
+    with explainer_column:
+        metric_explainer()
     sliders, share_slots = {}, {}
     for metric in metrics:
         key = f"w_{pid}_{metric}"
@@ -194,7 +211,7 @@ def weight_controls(pid: int) -> tuple[dict[str, int], int]:
             state[key] = NEW_METRIC_WEIGHT
         slider_column, share_column = st.columns([4, 1], vertical_alignment="bottom")
         sliders[metric] = slider_column.slider(METRIC_NAMES[metric], SLIDER_MIN, SLIDER_MAX, key=key,
-                                               help=METRIC_EXPLANATIONS[metric])
+                                               help=full_explanation(metric))
         share_slots[metric] = share_column.empty()
     for metric, share in weight_shares(sliders).items():
         share_slots[metric].markdown(f"weight: **{share:.0%}**")

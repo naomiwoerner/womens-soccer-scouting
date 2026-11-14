@@ -71,15 +71,13 @@ SHORT_METRIC_NAMES = {
 METRIC_EXPLANATIONS = {
     "npxg": (
         "How many goals her chances would usually produce. Each shot is rated by how often a shot like it "
-        "becomes a goal: close-range shots rate high, long-range shots low. Penalties are left out. 0.5 means "
-        "the player is expected to score half a goal per 90-minute game."
+        "becomes a goal: close-range shots rate high, long-range shots low. Penalties are left out."
     ),
     "np_shots": "How many shots she takes, not counting penalties. Counts attempts, not how good they were.",
     "xa": (
         "How many goals the chances she sets up for teammates would usually produce. Rated the same way as "
         "expected goals, but for the shots her passes lead to directly. It credits her for creating a good "
-        "chance even if the teammate misses. 0.2 means the chances she creates are expected to lead to 0.2 "
-        "goals per 90-minute game."
+        "chance even if the teammate misses."
     ),
     "key_passes": "Passes that lead directly to a teammate's shot, including passes that set up a goal.",
     "successful_dribbles": "Times she takes on an opponent with the ball and gets past her.",
@@ -108,12 +106,37 @@ METRIC_EXPLANATIONS = {
     "tackles_interceptions": "Times she wins the ball from an opponent with a tackle, or cuts out an opponent's pass.",
     "aerial_duels_won": "Headers or jumps for the ball that she wins against an opponent.",
 }
-# Shown in the explainer under key passes and xA.
+# Worked examples, shown as a small caption in the explainer and appended to the tooltips.
+METRIC_EXAMPLES = {
+    "npxg": "0.5 means the player is expected to score half a goal per 90-minute game.",
+    "xa": "0.2 means the chances she creates are expected to lead to 0.2 goals per 90-minute game.",
+}
+# The explainer's tabs; every allowed metric is in exactly one.
+METRIC_CATEGORIES = {
+    "Shooting": ("npxg", "np_shots"),
+    "Creating chances": ("xa", "key_passes"),
+    "Passing": ("passes_completed", "pass_completion_pct", "progressive_passes", "passes_into_final_third"),
+    "Carrying": ("progressive_carries", "successful_dribbles"),
+    "Defending": ("pressures", "ball_recoveries", "tackles_interceptions", "aerial_duels_won"),
+}
+LESS_DEPENDABLE_BADGE = "less dependable"
+LESS_DEPENDABLE_CAPTION = (
+    "Less dependable: these statistics swing a lot over a single season, for every player. "
+    "Reports flag them when they mention them."
+)
+# Shown at the bottom of the "Creating chances" tab.
 CHANCE_QUALITY_NOTE = (
     "Key passes count how many chances she creates; xA measures how good those chances are. Two key passes, "
     "one leading to a long-range shot and one to an unmarked shot in front of goal, might add up to about 0.6 xA."
 )
 assert set(METRIC_EXPLANATIONS) == set(METRIC_NAMES), "every allowed metric needs an explanation"
+assert sorted(m for ms in METRIC_CATEGORIES.values() for m in ms) == sorted(METRIC_NAMES), "one tab per metric"
+
+
+def full_explanation(metric: str) -> str:
+    """Return a metric's explanation with its worked example, for the slider tooltip."""
+    example = METRIC_EXAMPLES.get(metric)
+    return f"{METRIC_EXPLANATIONS[metric]} {example}" if example else METRIC_EXPLANATIONS[metric]
 PER_90_CAPTION = "All numbers are per 90 minutes, so players with different playing time can be compared."
 METRICS_LABEL = "Performance metrics"
 EXPLAINER_TITLE = "What do these metrics mean?"

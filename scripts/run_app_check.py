@@ -385,13 +385,38 @@ def check_manual_start() -> None:
         check("picker: 'Performance metrics', per-90 caption, ⓘ pointing to the explainer",
               picker.proto.label == ff.METRICS_LABEL and ff.EXPLAINER_TITLE in picker.proto.help
               and any(c.value == ff.PER_90_CAPTION for c in at.caption))
-        check("explainer expander lists every metric and the key passes / xA note",
-              any(e.label == ff.EXPLAINER_TITLE for e in at.expander)
-              and all(any(f"**{ff.SHORT_METRIC_NAMES[m]}:** {ff.METRIC_EXPLANATIONS[m]}" in md.value
-                          for md in at.markdown) for m in ff.METRIC_EXPLANATIONS)
-              and any(ff.CHANCE_QUALITY_NOTE in md.value for md in at.markdown))
-        check("each weight slider has its explanation as the ⓘ tooltip",
-              at.slider(key="w_0_npxg").proto.help == ff.METRIC_EXPLANATIONS["npxg"]
+        popovers = at.get("popover")
+        check("explainer is a popover next to the picker, not an expander",
+              len(popovers) == 1 and popovers[0].proto.popover.label == f"ⓘ {ff.EXPLAINER_TITLE}"
+              and not any(e.label == ff.EXPLAINER_TITLE for e in at.expander),
+              popovers[0].proto.popover.label if popovers else "no popover")
+        tab_labels = [tab.label for tab in at.tabs]
+        check("one tab per category", tab_labels == list(ff.METRIC_CATEGORIES), str(tab_labels))
+        placed = {}
+        for tab in at.tabs:
+            text = " ".join(md.value for md in tab.markdown)
+            for metric in ff.METRIC_EXPLANATIONS:
+                if f"**{ff.SHORT_METRIC_NAMES[metric]}**" in text and ff.METRIC_EXPLANATIONS[metric] in text:
+                    placed.setdefault(metric, []).append(tab.label)
+        check("every metric appears in exactly one tab, its own category",
+              all(placed.get(m) == [c] for c, ms in ff.METRIC_CATEGORIES.items() for m in ms), str(placed))
+        from src.eda import metric_reliability
+        with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as tier_conn:
+            low = set(metric_reliability(tier_conn, 600).query("tier == 'low'")["metric"]) & set(ff.METRIC_EXPLANATIONS)
+        tier_conn.close()
+        tagged = {m for tab in at.tabs for md in tab.markdown for m in ff.METRIC_EXPLANATIONS
+                  if md.value.startswith(f"**{ff.SHORT_METRIC_NAMES[m]}** :gray-badge[{ff.LESS_DEPENDABLE_BADGE}]")}
+        check("'less dependable' tags on exactly the 7 low-reliability metrics", tagged == low and len(low) == 7,
+              str(sorted(tagged)))
+        captions = [c.value for c in at.caption]
+        check("examples, the key passes / xA note and the less-dependable caption are captions",
+              all(ex in captions for ex in ff.METRIC_EXAMPLES.values()) and ff.CHANCE_QUALITY_NOTE in captions
+              and ff.LESS_DEPENDABLE_CAPTION in captions
+              and not any(line.lstrip().startswith("- ") for tab in at.tabs for md in tab.markdown
+                          for line in md.value.splitlines()))
+        check("each weight slider keeps the full explanation as the ⓘ tooltip",
+              at.slider(key="w_0_npxg").proto.help == ff.full_explanation("npxg")
+              and ff.METRIC_EXAMPLES["npxg"] in at.slider(key="w_0_npxg").proto.help
               and at.slider(key="w_0_pressures").proto.help == ff.METRIC_EXPLANATIONS["pressures"])
         check("manual profile: the report will use the position and weights",
               any(ff.BASIS_CAPTIONS[ff.BASIS_MANUAL] == c.value for c in at.caption))

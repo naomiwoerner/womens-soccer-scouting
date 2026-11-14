@@ -77,8 +77,10 @@ NO_CAVEATS = "No limitations were flagged for her playing time, the size of the 
 # The Limitations line naming the low-reliability metrics a report mentions.
 LESS_DEPENDABLE_PREFIX = "Less dependable statistics: "
 LESS_DEPENDABLE_SUFFIX = (
-    ". These numbers vary a lot from one set of matches to another, so treat them as rough indications."
+    ". Over a single season these numbers swing a lot from one set of matches to another, so treat them "
+    "as rough indications. This applies to every player in the data, not just her."
 )
+LESS_DEPENDABLE_SHARE = ", which make up {share} of the fit score"
 LESS_DEPENDABLE_TAG = " (less dependable statistic)"
 
 SYSTEM_PROMPT = f"""You write short scouting reports for a professional football scout. Each report is about one outfield player from the 2023/24 Frauen-Bundesliga, whom a tactical-fit tool has shortlisted for the scout's request.
@@ -225,6 +227,11 @@ def _metric_entry(
     }
 
 
+def _join_and(items: list[str]) -> str:
+    """Return "a", "a and b" or "a, b and c"."""
+    return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} and {items[-1]}"
+
+
 def _caveats(
     season: dict, fit_result: FitResult, group_label: str, tiers: dict
 ) -> list[str]:
@@ -239,11 +246,11 @@ def _caveats(
     low = [metric for metric in fit_result.weights if tiers[metric] == "low"]
     low_share = sum(fit_result.weights[metric] for metric in low)
     if low_share > LOW_RELIABILITY_SHARE:
-        names = ", ".join(METRIC_NAMES[metric] for metric in low)
+        # The first half of the Limitations bullet; build_limitations completes it
+        # (", plus ..." and the common ending), so it appears word for word.
+        names = _join_and([METRIC_NAMES[metric] for metric in low])
         caveats.append(
-            f"The fit score leans on less dependable statistics: {_format_share(low_share)} of it comes "
-            f"from {names}. These vary a lot from one set of matches to another, so the score is a "
-            "rougher guide than it looks."
+            f"{LESS_DEPENDABLE_PREFIX}{names}{LESS_DEPENDABLE_SHARE.format(share=_format_share(low_share))}"
         )
     if fit_result.pool_size < SMALL_POOL:
         caveats.append(
@@ -610,9 +617,11 @@ def _text(value) -> str:
 def build_limitations(sections: dict, fact_sheet: dict) -> list[str] | str:
     """Return the Limitations section, built entirely in code.
 
-    The fact sheet's caveats word for word, then one line naming the
-    low-reliability metrics the other sections mention (found as in the
-    grounding check) that no caveat already names. Two to MAX_BULLETS
+    The fact sheet's caveats word for word, plus one "Less dependable
+    statistics" bullet: the fit-score share caveat (when over half of the
+    score rests on such metrics) completed with ", plus" the other
+    low-reliability metrics the report mentions (found as in the grounding
+    check), or a bullet of its own naming just those. Two to MAX_BULLETS
     bullets: the line joins the last bullet if there are already
     MAX_BULLETS, and a single item is returned as a paragraph.
     """
@@ -627,8 +636,13 @@ def build_limitations(sections: dict, fact_sheet: dict) -> list[str] | str:
         entry["name"] for metric, entry in entries.items()
         if entry["reliability"] == "low" and metric in mentioned and metric not in named
     ]
-    if missing:
-        line = f"{LESS_DEPENDABLE_PREFIX}{', '.join(missing)}{LESS_DEPENDABLE_SUFFIX}"
+    share_index = next((i for i, item in enumerate(caveats) if item.startswith(LESS_DEPENDABLE_PREFIX)), None)
+    if share_index is not None:
+        # One bullet: the share of the fit score, then any other mentioned metrics.
+        plus = f", plus {_join_and(missing)}" if missing else ""
+        caveats[share_index] = f"{caveats[share_index]}{plus}{LESS_DEPENDABLE_SUFFIX}"
+    elif missing:
+        line = f"{LESS_DEPENDABLE_PREFIX}{_join_and(missing)}{LESS_DEPENDABLE_SUFFIX}"
         if len(caveats) >= MAX_BULLETS:
             caveats[-1] = f"{caveats[-1]} {line}"
         else:

@@ -116,10 +116,17 @@ def check_reliability_caveat(conn: sqlite3.Connection) -> None:
     good = kalma_report(conn)
     sheet = good.fact_sheet
     caveats = good.sections["caveats"]
-    line = (f"{LESS_DEPENDABLE_PREFIX}successful dribbles, tackles + interceptions. These numbers vary a lot from "
-            "one set of matches to another, so treat them as rough indications.")
-    check("Kalma: the fact-sheet limitations word for word, then the less-dependable line",
-          caveats == list(sheet["caveats"]) + [line], str(caveats))
+    ending = (". Over a single season these numbers swing a lot from one set of matches to another, so treat them "
+              "as rough indications. This applies to every player in the data, not just her.")
+    share = next(c for c in sheet["caveats"] if c.startswith(LESS_DEPENDABLE_PREFIX))
+    merged = f"{share}, plus successful dribbles and tackles + interceptions{ending}"
+    check("Kalma: share and list merged into one bullet, in the share caveat's place",
+          caveats == [merged if c == share else c for c in sheet["caveats"]], str(caveats))
+    check("the merged bullet reads as specified", merged == (
+        "Less dependable statistics: non-penalty expected goals (npxG), non-penalty shots and ball recoveries, "
+        "which make up 69% of the fit score, plus successful dribbles and tackles + interceptions" + ending), merged)
+    check("the fact-sheet caveat (with its 69%) appears word for word", share in merged and "69%" in share)
+    check("no separate, repeated less-dependable line", sum(c.startswith(LESS_DEPENDABLE_PREFIX) for c in caveats) == 1)
     check("the display name is 'tackles + interceptions', and both wordings are recognised",
           METRIC_NAMES["tackles_interceptions"] == "tackles + interceptions"
           and metrics_named("Tackles + interceptions: 0.66 per 90 minutes.") == {"tackles_interceptions"}
@@ -133,17 +140,19 @@ def check_reliability_caveat(conn: sqlite3.Connection) -> None:
     body = {k: v for k, v in good.sections.items() if k != "caveats"}
     quiet = {**body, "playing_style": "Her numbers suggest a pressing forward.", "fit_for_profile": "She fits.",
              "strengths": [good.sections["strengths"][2]], "weaknesses": [good.sections["weaknesses"][0]]}
-    check("only low-reliability metrics the report mentions are listed",
-          build_limitations(quiet, sheet) == list(sheet["caveats"]), str(build_limitations(quiet, sheet)))
+    only_share = [f"{share}{ending}" if c == share else c for c in sheet["caveats"]]
+    check("only the share applies: the share half with the same ending",
+          build_limitations(quiet, sheet) == only_share, str(build_limitations(quiet, sheet)))
     alone = {**sheet, "caveats": [NO_CAVEATS]}
     built = build_limitations(body, alone)
-    check("with no caveat, the fixed sentence comes first and the line follows",
-          built[0] == NO_CAVEATS and built[1].startswith(LESS_DEPENDABLE_PREFIX), str(built))
+    check("only the list applies: its own bullet after the fixed sentence, same ending",
+          built == [NO_CAVEATS, f"{LESS_DEPENDABLE_PREFIX}non-penalty expected goals (npxG), non-penalty shots, "
+                                f"ball recoveries, successful dribbles and tackles + interceptions{ending}"], str(built))
     check("one item is a paragraph", build_limitations(quiet, alone) == NO_CAVEATS)
-    four = {**sheet, "caveats": list(sheet["caveats"]) + ["A fourth limitation."]}
+    four = {**sheet, "caveats": [c for c in sheet["caveats"] if c != share] + ["A third.", "A fourth limitation."]}
     built = build_limitations(body, four)
-    check("never more than 4 bullets: the line joins the last one", len(built) == 4 and built[-1].endswith(line),
-          built[-1])
+    check("never more than 4 bullets: a list-only line joins the last one", len(built) == 4
+          and built[-1].startswith("A fourth limitation. Less dependable statistics:"), built[-1])
     check("no jargon in the limitations", not any(word in " ".join(caveats).lower()
                                                   for word in ("percentile", "sample size", "reliability")))
     check("offline bullets say '(less dependable statistic)'",
@@ -321,7 +330,7 @@ def check_bad_reports(conn: sqlite3.Connection) -> None:
     )
     expect(
         "8 warnings: a low-reliability metric not named in the caveats",
-        edited(good, caveats=caveats[:3]),
+        edited(good, caveats=list(good.fact_sheet["caveats"])),
         "warnings",
         "successful dribbles has low reliability and is mentioned, but the Limitations section does not name it",
         in_warnings=True,
