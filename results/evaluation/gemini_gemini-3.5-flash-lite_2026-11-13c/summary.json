@@ -1,0 +1,59 @@
+{
+  "meta": {
+    "provider": "gemini",
+    "model": "gemini-3.5-flash-lite",
+    "date": "2026-11-13",
+    "stopped": false,
+    "calls": 30,
+    "unavailable": 0
+  },
+  "parser": null,
+  "reports": {
+    "reports": 30,
+    "first_attempt": {
+      "verified": 30
+    },
+    "model_drafts": 30,
+    "first_attempt_without_failure": 1.0,
+    "final": {
+      "verified": 30
+    },
+    "regenerated": 0,
+    "offline": 0,
+    "model_calls": 30,
+    "latency": {
+      "median_s": 2.0975,
+      "p90_s": 6.67,
+      "n": 30
+    },
+    "first_attempt_failures": [],
+    "offline_reports": [],
+    "warnings": {}
+  },
+  "thresholds": [
+    {
+      "measure": "Parser group accuracy",
+      "value": null,
+      "target": "≥ 90%",
+      "result": "n/a"
+    },
+    {
+      "measure": "Parser quality recall",
+      "value": null,
+      "target": "≥ 80%",
+      "result": "n/a"
+    },
+    {
+      "measure": "First-attempt reports without failure",
+      "value": 1.0,
+      "target": "≥ 90%",
+      "result": "PASS"
+    },
+    {
+      "measure": "Unavailable model calls",
+      "value": 0.0,
+      "target": "≤ 10%",
+      "result": "PASS"
+    }
+  ]
+}

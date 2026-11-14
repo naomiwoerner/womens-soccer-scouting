@@ -60,7 +60,8 @@ METRIC_NAMES = {
     "progressive_carries": "progressive carries",
     "successful_dribbles": "successful dribbles",
     "pressures": "pressures",
-    "tackles_interceptions": "tackles won and interceptions",
+    # "+" rather than "and", so lists of metrics stay unambiguous.
+    "tackles_interceptions": "tackles + interceptions",
     "ball_recoveries": "ball recoveries",
     "aerial_duels_won": "aerial duels won",
 }
@@ -241,6 +242,17 @@ def rank_phrase(
         prefix = "tied for lowest" if tied_for_lowest else "lowest"
         return f"{prefix} of {pool_size} {group_label}"
     return f"better than {below} of {others} other {group_label}"
+
+
+def rank_text(better: int, tied: bool, pool_size: int, group_label: str) -> str:
+    """Return a plain rank such as "#2 of 37 center backs" (or "tied #2 of 37 center backs").
+
+    better is how many players in the pool have a strictly better value, so
+    k = better + 1; tied means at least one other player shares her value.
+    """
+    if isinstance(better, bool) or not isinstance(better, int) or not 0 <= better < pool_size:
+        raise ValueError("better must be a whole number from 0 to pool_size - 1")
+    return f"{'tied ' if tied else ''}#{better + 1} of {pool_size} {group_label}"
 
 
 def _check_database_matches(conn: sqlite3.Connection) -> None:

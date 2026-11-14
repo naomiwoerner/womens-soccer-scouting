@@ -27,8 +27,16 @@ sys.path.insert(0, str(PROJECT_ROOT))
 from src import fit  # noqa: E402
 from src import report as report_module  # noqa: E402
 from src.llm import LLMError  # noqa: E402
-from src.grounding import check_grounding  # noqa: E402
-from src.report import build_fact_sheet, offline_report  # noqa: E402
+from src.fit import METRIC_NAMES  # noqa: E402
+from src.grounding import check_grounding, metrics_named  # noqa: E402
+from src.report import (  # noqa: E402
+    LESS_DEPENDABLE_PREFIX,
+    NO_CAVEATS,
+    build_fact_sheet,
+    build_limitations,
+    offline_report,
+    with_limitations,
+)
 
 DB_PATH = PROJECT_ROOT / "data" / "scouting.db"
 REQUEST_TEXT = "A pressing number 9 who works hard off the ball and gets plenty of shots away"
@@ -53,14 +61,29 @@ def check(label: str, condition: bool, detail: str = "") -> None:
 def check_offline_reports(conn: sqlite3.Connection) -> None:
     print("1. Offline reports (no false alarms)")
     statuses, numbers = Counter(), 0
+    phrase_counts, phrase_total = Counter(), [0]
     for group, weights in REQUIREMENTS.items():
         result = fit.fit_scores(conn, {"position_group": group, "weights": weights}, top_n=500)
         for player_id, player in zip(result.table["player_id"], result.table["player"]):
-            grounding = check_grounding(offline_report(build_fact_sheet(conn, result, int(player_id))))
+            report = offline_report(build_fact_sheet(conn, result, int(player_id)))
+            grounding = check_grounding(report)
             statuses[grounding.status] += 1
             numbers += grounding.numbers_checked
+            # Each phrase on its own, one per bullet, as a model copying it would write it.
+            sheet = report.fact_sheet
+            phrases = [e["phrase"] for k in ("weighted_metrics", "strengths", "weaknesses") for e in sheet[k]]
+            alone = replace(report, sections={**report.sections, "playing_style": [f"{p}." for p in phrases]})
+            phrase_check = check_grounding(alone)
+            phrase_counts[phrase_check.status] += 1
+            phrase_total[0] += len(phrases)
+            if phrase_check.status != "verified":
+                print(f"    {player} phrases: {phrase_check.problems + phrase_check.warnings}")
             if grounding.status != "verified":
                 print(f"    {player}: {grounding.problems + grounding.warnings}")
+    check(
+        f"every fact-sheet phrase verifies on its own ({phrase_total[0]} phrases in {sum(phrase_counts.values())} sheets)",
+        set(phrase_counts) == {"verified"}, str(dict(phrase_counts)),
+    )
     total = sum(statuses.values())
     check(
         f"all {total} offline reports are verified",
@@ -68,6 +91,92 @@ def check_offline_reports(conn: sqlite3.Connection) -> None:
         f"{dict(statuses)}, {numbers} numbers checked",
     )
 
+
+def check_evaluation_cases(conn: sqlite3.Connection) -> None:
+    print("1b. Offline reports for every eligible player in every evaluation report case")
+    cases = json.loads((PROJECT_ROOT / "evaluation" / "report_cases.json").read_text(encoding="utf-8"))
+    statuses, problems = Counter(), []
+    for case in cases:
+        requirement = {key: case[key] for key in ("position_group", "weights", "min_minutes")}
+        result = fit.fit_scores(conn, requirement, top_n=500)
+        for player_id, player in zip(result.table["player_id"], result.table["player"]):
+            grounding = check_grounding(offline_report(build_fact_sheet(conn, result, int(player_id))))
+            statuses[grounding.status] += 1
+            if grounding.status != "verified":
+                problems.append(f"{case['id']} {player}: {grounding.problems + grounding.warnings}")
+    total = sum(statuses.values())
+    for problem in problems[:5]:
+        print(f"    {problem}")
+    check(f"all {total} offline reports across the {len(cases)} cases verify (900 and 1,200 minutes included)",
+          statuses == Counter({"verified": total}), str(dict(statuses)))
+
+
+def check_reliability_caveat(conn: sqlite3.Connection) -> None:
+    print("4. Limitations built in code")
+    good = kalma_report(conn)
+    sheet = good.fact_sheet
+    caveats = good.sections["caveats"]
+    ending = (". Over a single season these numbers swing a lot from one set of matches to another, so treat them "
+              "as rough indications. This applies to every player in the data, not just her.")
+    share = next(c for c in sheet["caveats"] if c.startswith(LESS_DEPENDABLE_PREFIX))
+    merged = f"{share}, plus successful dribbles and tackles + interceptions{ending}"
+    check("Kalma: share and list merged into one bullet, in the share caveat's place",
+          caveats == [merged if c == share else c for c in sheet["caveats"]], str(caveats))
+    check("the merged bullet reads as specified", merged == (
+        "Less dependable statistics: non-penalty expected goals (npxG), non-penalty shots and ball recoveries, "
+        "which make up 69% of the fit score, plus successful dribbles and tackles + interceptions" + ending), merged)
+    check("the fact-sheet caveat (with its 69%) appears word for word", share in merged and "69%" in share)
+    check("no separate, repeated less-dependable line", sum(c.startswith(LESS_DEPENDABLE_PREFIX) for c in caveats) == 1)
+    check("the display name is 'tackles + interceptions', and both wordings are recognised",
+          METRIC_NAMES["tackles_interceptions"] == "tackles + interceptions"
+          and metrics_named("Tackles + interceptions: 0.66 per 90 minutes.") == {"tackles_interceptions"}
+          and metrics_named("tackles won and interceptions") == {"tackles_interceptions"}
+          and metrics_named("tackles and interceptions") == {"tackles_interceptions"}
+          and metrics_named("successful dribbles, tackles + interceptions") == {"successful_dribbles",
+                                                                               "tackles_interceptions"})
+    written = {**good.sections, "caveats": ["Note that npxG has low reliability."] * 6}
+    rebuilt = with_limitations(written, sheet)
+    check("a model's own limitations are replaced by the code-built ones", rebuilt["caveats"] == caveats)
+    body = {k: v for k, v in good.sections.items() if k != "caveats"}
+    quiet = {**body, "playing_style": "Her numbers suggest a pressing forward.", "fit_for_profile": "She fits.",
+             "strengths": [good.sections["strengths"][2]], "weaknesses": [good.sections["weaknesses"][0]]}
+    only_share = [f"{share}{ending}" if c == share else c for c in sheet["caveats"]]
+    check("only the share applies: the share half with the same ending",
+          build_limitations(quiet, sheet) == only_share, str(build_limitations(quiet, sheet)))
+    alone = {**sheet, "caveats": [NO_CAVEATS]}
+    built = build_limitations(body, alone)
+    check("only the list applies: its own bullet after the fixed sentence, same ending",
+          built == [NO_CAVEATS, f"{LESS_DEPENDABLE_PREFIX}non-penalty expected goals (npxG), non-penalty shots, "
+                                f"ball recoveries, successful dribbles and tackles + interceptions{ending}"], str(built))
+    check("one item is a paragraph", build_limitations(quiet, alone) == NO_CAVEATS)
+    four = {**sheet, "caveats": [c for c in sheet["caveats"] if c != share] + ["A third.", "A fourth limitation."]}
+    built = build_limitations(body, four)
+    check("never more than 4 bullets: a list-only line joins the last one", len(built) == 4
+          and built[-1].startswith("A fourth limitation. Less dependable statistics:"), built[-1])
+    check("no jargon in the limitations", not any(word in " ".join(caveats).lower()
+                                                  for word in ("percentile", "sample size", "reliability")))
+    check("offline bullets say '(less dependable statistic)'",
+          "(less dependable statistic)" in good.sections["strengths"][0]
+          and "low reliability" not in str(good.sections["strengths"]))
+
+    result = fit.fit_scores(conn, {"position_group": "Striker", "weights": STRIKER}, top_n=500)
+    player_id = int(result.table.loc[result.table["player"] == "Fenna Kalma", "player_id"].iloc[0])
+    for label, draft in (("model draft without Limitations", body), ("model draft with its own Limitations", written)):
+        with mock.patch.object(report_module, "call_llm", side_effect=[json.dumps(draft)]), \
+                mock.patch.object(report_module, "active_model", return_value=("gemini", "gemini-test")):
+            produced = report_module.generate_report(conn, REQUEST_TEXT, result, player_id)
+        check(f"{label}: Limitations built in code before the fact check, no warning",
+              produced.source == "llm" and produced.first_grounding.status == "verified"
+              and produced.grounding.status == "verified" and produced.sections["caveats"] == caveats)
+
+def tied_report(conn: sqlite3.Connection):
+    """Return an offline report for the first center back whose strongest or weakest areas include a tie."""
+    result = fit.fit_scores(conn, {"position_group": "Center Back", "weights": {"aerial_duels_won": 1}}, top_n=500)
+    for player_id in result.table["player_id"]:
+        report = offline_report(build_fact_sheet(conn, result, int(player_id)))
+        if any(e["rank"].startswith("tied ") for k in ("strengths", "weaknesses") for e in report.fact_sheet[k]):
+            return report
+    raise AssertionError("no tied rank among center backs")
 
 def kalma_report(conn: sqlite3.Connection):
     result = fit.fit_scores(conn, {"position_group": "Striker", "weights": STRIKER}, top_n=500)
@@ -131,25 +240,51 @@ def check_bad_reports(conn: sqlite3.Connection) -> None:
     )
     expect(
         "2 attribution: another metric's rank phrase",
-        edited(good, playing_style="Her pressures are best of 23 strikers."),
+        edited(good, playing_style="Her pressures are #1 of 23 strikers."),
         "failed",
         "rank phrase that belongs to another metric",
     )
     expect(
         "3 rank phrases: an invented phrase",
-        replaced(good, "strengths", "better than 20 of 22 other strikers", "better than 19 of 22 other strikers"),
+        replaced(good, "strengths", "#3 of 23 strikers", "#4 of 23 strikers"),
         "failed",
         "does not match any rank phrase",
     )
     expect(
         "2+3: a real rank phrase on the wrong metric",
-        replaced(good, "strengths", "better than 20 of 22 other strikers", "better than 21 of 22 other strikers"),
+        replaced(good, "strengths", "#3 of 23 strikers", "#2 of 23 strikers"),
         "failed",
         "rank phrase that belongs to another metric",
     )
     expect(
-        "3 rank phrases: 'other' dropped",
-        replaced(good, "strengths", "better than 20 of 22 other strikers", "better than 20 of 22 strikers"),
+        "3 rank phrases: the group dropped",
+        replaced(good, "strengths", "#3 of 23 strikers", "#3 of 23"),
+        "failed",
+        "does not match any rank phrase",
+    )
+    expect(
+        "3 rank phrases: an old-style phrase is not in the fact sheet",
+        replaced(good, "strengths", "#3 of 23 strikers", "better than 20 of 22 other strikers"),
+        "failed",
+        "does not match any rank phrase",
+    )
+    tied_case = tied_report(conn)
+    tied_rank = next(e["rank"] for k in ("strengths", "weaknesses") for e in tied_case.fact_sheet[k]
+                     if e["rank"].startswith("tied "))
+    check(f"a tied rank ({tied_rank}) verifies", check_grounding(tied_case).status == "verified")
+    expect(
+        "3 rank phrases: 'tied' dropped",
+        replaced(tied_case, "weaknesses" if tied_rank in str(tied_case.sections["weaknesses"]) else "strengths",
+                 tied_rank, tied_rank[len("tied "):]),
+        "failed",
+        "rank phrase",
+    )
+    shortlist_rank = good.fact_sheet["shortlist"]["rank_text"]
+    check(f"the shortlist rank ({shortlist_rank}) is allowed in the summary",
+          shortlist_rank in good.sections["summary"] and check_grounding(good).status == "verified")
+    expect(
+        "an invented shortlist rank fails",
+        replaced(good, "summary", shortlist_rank, "#2 of 23 on the shortlist"),
         "failed",
         "does not match any rank phrase",
     )
@@ -158,7 +293,7 @@ def check_bad_reports(conn: sqlite3.Connection) -> None:
         "4 caveats: one left out",
         edited(good, caveats=caveats[1:]),
         "failed",
-        "missing the caveat",
+        "The Limitations section is missing the limitation",
     )
     expect(
         "5 weighted metrics: one left out of fit_for_profile",
@@ -175,7 +310,7 @@ def check_bad_reports(conn: sqlite3.Connection) -> None:
     )
     expect(
         "6 warnings: an ordinal (the number itself is in the fact sheet)",
-        replaced(good, "summary", "She ranks 1 of 23", "She ranks 1st of 23"),
+        replaced(good, "summary", "She ranks #1 of 23", "She ranks 1st of 23"),
         "warnings",
         'ordinal "1st"',
         in_warnings=True,
@@ -195,11 +330,102 @@ def check_bad_reports(conn: sqlite3.Connection) -> None:
     )
     expect(
         "8 warnings: a low-reliability metric not named in the caveats",
-        edited(good, caveats=caveats[:3]),
+        edited(good, caveats=list(good.fact_sheet["caveats"])),
         "warnings",
-        "successful dribbles has low reliability",
+        "successful dribbles has low reliability and is mentioned, but the Limitations section does not name it",
         in_warnings=True,
     )
+    expect(
+        "messages call the caveats section 'Limitations'",
+        edited(good, caveats=list(good.sections["caveats"]) + ["This rests on 33 matches."]),
+        "failed",
+        'The number "33" in Limitations is not in the fact sheet.',
+    )
+
+    def with_level(report, metric: str, level: str):
+        """Return a copy whose fact sheet gives a strongest/weakest area another level."""
+        sheet = copy.deepcopy(report.fact_sheet)
+        for key in ("strengths", "weaknesses"):
+            for entry in sheet[key]:
+                if entry["metric"] == metric:
+                    entry["level"] = level
+        return replace(report, fact_sheet=sheet)
+
+    middle = "around the middle of the group"
+    # Reports whose bullets already describe these areas as mid-table.
+    mid_dribbles = replaced(good, "weaknesses", "0.13 per 90 minutes, #23 of 23 strikers, below the group",
+                            "0.13 per 90 minutes, #23 of 23 strikers, one of her lowest-ranked areas but around the middle "
+                            "of the group")
+    mid_aerial = replaced(good, "strengths", "#3 of 23 strikers, above the group",
+                          "#3 of 23 strikers, one of her highest-ranked areas but around the middle "
+                          "of the group")
+    expect(
+        "levels: 'below the group' for a mid-table weakest area",
+        with_level(good, "successful_dribbles", middle),
+        "failed",
+        "says successful dribbles is below the group, but it is around the middle of the group",
+    )
+    expect(
+        "levels: 'a weakness' for a mid-table weakest area",
+        with_level(edited(mid_dribbles, playing_style="Successful dribbles are a clear weakness."),
+                   "successful_dribbles", middle),
+        "warnings",
+        "calls successful dribbles a weakness",
+        in_warnings=True,
+    )
+    expect(
+        "levels: 'a strength' for a mid-table strongest area",
+        with_level(edited(mid_aerial, playing_style="Aerial duels won are a real strength."), "aerial_duels_won", middle),
+        "warnings",
+        "calls aerial duels won a strength",
+        in_warnings=True,
+    )
+    honest = with_level(mid_aerial, "aerial_duels_won", middle)
+    check("levels: a mid-table area described by its own level verifies", check_grounding(honest).status == "verified",
+          str(check_grounding(honest).problems + check_grounding(honest).warnings))
+    expect(
+        "internals: mentioning the fact sheet",
+        edited(good, summary=good.sections["summary"] + " The fact sheet lists no injuries."),
+        "warnings",
+        'mentions "fact sheet"',
+        in_warnings=True,
+    )
+
+    print("   Fit verdicts against match fields")
+    cases = json.loads((PROJECT_ROOT / "evaluation" / "report_cases.json").read_text(encoding="utf-8"))
+    r02 = [c for c in cases if c["id"] == "R02"][0]
+    result = fit.fit_scores(conn, {k: r02[k] for k in ("position_group", "weights", "min_minutes")}, top_n=3)
+    schuller = offline_report(build_fact_sheet(conn, result, int(result.table.iloc[1]["player_id"])))
+    weighted = {e["metric"]: e["match"] for e in schuller.fact_sheet["weighted_metrics"]}
+    check("Schüller: aerial duels is a 'no match', npxG a 'clear match'",
+          schuller.sections and weighted == {"aerial_duels_won": "no match", "npxg": "clear match"}, str(weighted))
+    phrases = [f"{e['phrase'][0].upper()}{e['phrase'][1:]}." for e in schuller.fact_sheet["weighted_metrics"]]
+    model_fit = " ".join(phrases + [
+        "She clearly meets the requirement for getting on the end of good chances, but she meets the aerial "
+        "duels requirement only partly."])
+    expect("Schüller: 'only partly' for a 'no match' metric (the model's wording in the last example)",
+           edited(schuller, fit_for_profile=model_fit), "failed",
+           'describes aerial duels won as only partly met, but its match is "no match"')
+    copied = " ".join(phrases + [schuller.fact_sheet["verdict"]])
+    check("Schüller: the copied verdict verifies", check_grounding(edited(schuller, fit_for_profile=copied)).status
+          == "verified", schuller.fact_sheet["verdict"])
+    expect("'clearly meets' for a 'no match' metric",
+           edited(schuller, fit_for_profile=" ".join(phrases + ["She clearly meets the request on aerial duels won."])),
+           "failed", "describes aerial duels won as clearly met")
+    expect("'not met' for a 'clear match' metric",
+           edited(schuller, fit_for_profile=" ".join(phrases + [
+               "She does not meet the request on non-penalty expected goals (npxG)."])),
+           "failed", "describes non-penalty expected goals (npxG) as not met")
+    kalma_fit = good.sections["fit_for_profile"]
+    check("Kalma: the verdict with a partial match verifies (clear, partly)", check_grounding(good).status == "verified"
+          and good.fact_sheet["verdict"] in str(kalma_fit), good.fact_sheet["verdict"])
+    expect("'clearly meets' for a 'partial match' metric",
+           edited(good, fit_for_profile=str(kalma_fit) + " She clearly meets the request on pressures."),
+           "failed", "describes pressures as clearly met")
+    check("phrases have no double brackets", all("(" + e["weight"] not in e["phrase"] and
+                                                  f", {e['weight']} of the score: " in e["phrase"]
+                                                  for e in schuller.fact_sheet["weighted_metrics"]),
+          schuller.fact_sheet["weighted_metrics"][1]["phrase"])
 
     print("   Sources the check allows")
     with_request = replace(
@@ -228,7 +454,7 @@ def check_regeneration(conn: sqlite3.Connection) -> None:
     good = kalma_report(conn)
     grounded = json.dumps(good.sections)
     wrong = json.dumps(replaced(good, "strengths", "4.33 per 90", "4.38 per 90").sections)
-    ordinal = json.dumps(replaced(good, "summary", "She ranks 1 of 23", "She ranks 1st of 23").sections)
+    ordinal = json.dumps(replaced(good, "summary", "She ranks #1 of 23", "She ranks 1st of 23").sections)
 
     def run(replies):
         with (
@@ -263,6 +489,9 @@ def check_regeneration(conn: sqlite3.Connection) -> None:
         and produced.notes[0].startswith("The first draft failed the fact check (1 problem(s))"),
         produced.notes[0],
     )
+    check("the failed first draft is kept as first_sections",
+          "4.38 per 90" in " ".join(produced.first_sections["strengths"])
+          and "4.38 per 90" not in " ".join(produced.sections["strengths"]))
     check(
         "the regeneration request feeds back the problem and the draft",
         "failed the fact check" in feedback
@@ -310,8 +539,10 @@ def check_regeneration(conn: sqlite3.Connection) -> None:
 def main() -> None:
     with sqlite3.connect(DB_PATH) as conn:
         check_offline_reports(conn)
+        check_evaluation_cases(conn)
         check_bad_reports(conn)
         check_regeneration(conn)
+        check_reliability_caveat(conn)
     conn.close()
     print()
     if failures:

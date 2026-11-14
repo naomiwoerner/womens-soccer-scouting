@@ -15,7 +15,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.fit import fit_scores  # noqa: E402
 from src.llm import KEY_NAMES, LLMError, active_model, has_api_key  # noqa: E402
-from src.report import SECTIONS, build_fact_sheet, generate_report, offline_report  # noqa: E402
+from src.report import SECTION_TITLES, SECTIONS, build_fact_sheet, generate_report, offline_report  # noqa: E402
 
 DB_PATH = PROJECT_ROOT / "data" / "scouting.db"
 REQUEST_TEXT = "A pressing number 9 who works hard off the ball and gets plenty of shots away"
@@ -34,7 +34,7 @@ def print_report(title: str, report) -> None:
         print(f"Note: {note}")
     for name in SECTIONS:
         value = report.sections[name]
-        print(f"\n{name.replace('_', ' ').capitalize()}")
+        print(f"\n{SECTION_TITLES[name]}")
         if isinstance(value, list):
             for item in value:
                 print(f"  - {item}")

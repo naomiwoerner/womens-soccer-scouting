@@ -47,6 +47,10 @@ TIMEOUT_SECONDS = 30.0  # per attempt
 GEMINI_RETRY_STATUS = 503
 GEMINI_RETRY_DELAY_SECONDS = 2.0
 DEFAULT_MAX_TOKENS = 4096
+# With a deadline (an overall time budget), a retry of any kind is only
+# started if at least this much time is left.
+MIN_RETRY_SECONDS = 8.0
+TIME_BUDGET_REACHED = "The time budget for this request was reached"
 # Neither model is given a temperature: Haiku 5.5 rejects sampling settings,
 # so both use a low reasoning setting instead, which suits short extraction.
 ANTHROPIC_EFFORT = "low"
@@ -70,6 +74,32 @@ CODE_FENCE = re.compile(r"^```[A-Za-z]*\s*(.*?)\s*```$", re.DOTALL)
 
 class LLMError(RuntimeError):
     """Raised when the model cannot be reached or gives no usable reply."""
+
+
+class ModelTimeoutError(LLMError):
+    """The model did not answer within the per-attempt timeout."""
+
+
+class TimeBudgetError(LLMError):
+    """A deadline (overall time budget) ran out before the model gave a usable reply."""
+
+
+_clock = time.monotonic  # replaced in checks to simulate slow calls
+
+
+def deadline_in(seconds: float) -> float:
+    """Return a deadline that many seconds from now, for call_llm(deadline=...)."""
+    return _clock() + seconds
+
+
+def time_left(deadline: float | None) -> float | None:
+    """Return the seconds left before a deadline, or None without one."""
+    return None if deadline is None else deadline - _clock()
+
+
+def budget_allows_retry(deadline: float | None) -> bool:
+    """Return True if a retry may start: no deadline, or at least MIN_RETRY_SECONDS left."""
+    return deadline is None or time_left(deadline) >= MIN_RETRY_SECONDS
 
 
 def strip_code_fence(text: str) -> str:
@@ -150,14 +180,26 @@ def has_api_key() -> bool:
         return False
 
 
-def call_llm(system: str, user: str, max_tokens: int = DEFAULT_MAX_TOKENS) -> str:
+def call_llm(
+    system: str,
+    user: str,
+    max_tokens: int = DEFAULT_MAX_TOKENS,
+    timeout: float | None = None,
+    deadline: float | None = None,
+) -> str:
     """Send one system prompt and user message to the model and return the reply text.
 
-    Uses the configured provider's model with a TIMEOUT_SECONDS timeout per
-    attempt. The only retry is one more Gemini attempt after a 503, two
-    seconds later, so a caller waits at most about 62 seconds. Raises
+    Uses the configured provider's model with a timeout of timeout seconds
+    per attempt (default TIMEOUT_SECONDS). The only retry is one more Gemini
+    attempt after a 503, two seconds later, so a caller waits at most about
+    2 x timeout + 2 seconds (62 s at the default). Raises
     LLMError if there is no key, the request fails, the model declines or the
     reply is empty or cut off.
+
+    deadline (from deadline_in) is an overall time budget shared with the
+    caller's other calls: each attempt gets min(timeout, time left), the 503
+    retry is skipped when less than MIN_RETRY_SECONDS is left, and running
+    out raises TimeBudgetError. Without a deadline nothing changes.
     """
     provider = get_provider()
     api_key = get_api_key(provider)
@@ -166,18 +208,31 @@ def call_llm(system: str, user: str, max_tokens: int = DEFAULT_MAX_TOKENS) -> st
             f"No {PROVIDER_LABELS[provider]} API key found. Set {KEY_NAMES[provider]} "
             "or add it to .streamlit/secrets.toml."
         )
-    if provider == "gemini":
-        return _call_gemini(api_key, get_model("gemini"), system, user, max_tokens)
-    return _call_anthropic(api_key, system, user, max_tokens)
+    seconds = TIMEOUT_SECONDS if timeout is None else float(timeout)
+    capped = False
+    if deadline is not None:
+        left = time_left(deadline)
+        if left <= 0:
+            raise TimeBudgetError(f"{TIME_BUDGET_REACHED} before the model could be asked.")
+        if left < seconds:
+            seconds, capped = left, True
+    try:
+        if provider == "gemini":
+            return _call_gemini(api_key, get_model("gemini"), system, user, max_tokens, seconds, deadline)
+        return _call_anthropic(api_key, system, user, max_tokens, seconds)
+    except ModelTimeoutError:
+        if deadline is not None and (capped or not budget_allows_retry(deadline)):
+            raise TimeBudgetError(f"{TIME_BUDGET_REACHED} while waiting for the model.") from None
+        raise
 
 
-def _timeout_error() -> LLMError:
-    return LLMError(f"The model did not respond within {TIMEOUT_SECONDS:g} seconds.")
+def _timeout_error(seconds: float) -> ModelTimeoutError:
+    return ModelTimeoutError(f"The model did not respond within {seconds:g} seconds.")
 
 
-def _call_anthropic(api_key: str, system: str, user: str, max_tokens: int) -> str:
+def _call_anthropic(api_key: str, system: str, user: str, max_tokens: int, seconds: float) -> str:
     """Return the reply text from one Anthropic Messages API call."""
-    client = anthropic.Anthropic(api_key=api_key, timeout=TIMEOUT_SECONDS, max_retries=0)
+    client = anthropic.Anthropic(api_key=api_key, timeout=seconds, max_retries=0)
     try:
         response = client.messages.create(
             model=ANTHROPIC_MODEL,
@@ -195,7 +250,7 @@ def _call_anthropic(api_key: str, system: str, user: str, max_tokens: int) -> st
     except anthropic.RateLimitError:
         raise LLMError("The Anthropic API rate limit was reached. Try again shortly.") from None
     except anthropic.APITimeoutError:
-        raise _timeout_error() from None
+        raise _timeout_error(seconds) from None
     except anthropic.APIConnectionError:
         raise LLMError("Could not connect to the Anthropic API. Check the internet connection.") from None
     except anthropic.APIStatusError as error:
@@ -213,7 +268,7 @@ def _call_anthropic(api_key: str, system: str, user: str, max_tokens: int) -> st
     return text
 
 
-def _gemini_status_error(error: genai_errors.APIError, model: str) -> LLMError:
+def _gemini_status_error(error: genai_errors.APIError, model: str, seconds: float) -> LLMError:
     """Return a readable LLMError for a Gemini HTTP error status."""
     code = error.code
     # A bad key comes back as 400 INVALID_ARGUMENT with reason API_KEY_INVALID.
@@ -231,32 +286,48 @@ def _gemini_status_error(error: genai_errors.APIError, model: str) -> LLMError:
             f"or set {GEMINI_MODEL_SETTING} to another model."
         )
     if code in (408, 504):
-        return _timeout_error()
+        return _timeout_error(seconds)
     return LLMError(f"The Gemini API returned an error (status {code}).")
 
 
-def _generate_with_retry(client, model: str, user: str, config):
+def _generate_with_retry(client, model: str, user: str, config, seconds: float, deadline: float | None = None):
     """Call generate_content, retrying once after a short wait if the reply is 503.
 
     The SDK's own retries are off, so this is the only retry; every other
-    error, and a second 503, propagates.
+    error, and a second 503, propagates. With a deadline, the retry is
+    skipped (TimeBudgetError) unless MIN_RETRY_SECONDS are left after the
+    wait, and it gets min(seconds, time left) as its timeout.
     """
     try:
         return client.models.generate_content(model=model, contents=user, config=config)
     except genai_errors.APIError as error:
         if error.code != GEMINI_RETRY_STATUS:
             raise
+    if deadline is not None and time_left(deadline) - GEMINI_RETRY_DELAY_SECONDS < MIN_RETRY_SECONDS:
+        raise TimeBudgetError(
+            f"{TIME_BUDGET_REACHED}: the model was temporarily unavailable (status 503) "
+            "and there was not enough time left to retry."
+        )
     time.sleep(GEMINI_RETRY_DELAY_SECONDS)
+    if deadline is not None:
+        attempt = min(seconds, time_left(deadline))
+        config = config.model_copy(
+            update={"http_options": genai_types.HttpOptions(
+                timeout=int(attempt * 1000), retry_options=genai_types.HttpRetryOptions(attempts=1)
+            )}
+        )
     return client.models.generate_content(model=model, contents=user, config=config)
 
 
-def _call_gemini(api_key: str, model: str, system: str, user: str, max_tokens: int) -> str:
+def _call_gemini(
+    api_key: str, model: str, system: str, user: str, max_tokens: int, seconds: float, deadline: float | None = None
+) -> str:
     """Return the reply text from a Gemini generate_content call (one retry on 503)."""
     try:
         client = genai.Client(
             api_key=api_key,
             http_options=genai_types.HttpOptions(
-                timeout=int(TIMEOUT_SECONDS * 1000),  # milliseconds, per attempt
+                timeout=int(seconds * 1000),  # milliseconds, per attempt
                 retry_options=genai_types.HttpRetryOptions(attempts=1),
             ),
         )
@@ -265,11 +336,13 @@ def _call_gemini(api_key: str, model: str, system: str, user: str, max_tokens: i
             max_output_tokens=max_tokens,
             thinking_config=genai_types.ThinkingConfig(thinking_level=GEMINI_THINKING_LEVEL),
         )
-        response = _generate_with_retry(client, model, user, config)
+        response = _generate_with_retry(client, model, user, config, seconds, deadline)
+    except LLMError:
+        raise
     except genai_errors.APIError as error:
-        raise _gemini_status_error(error, model) from None
+        raise _gemini_status_error(error, model, seconds) from None
     except _HTTP_TIMEOUTS:
-        raise _timeout_error() from None
+        raise _timeout_error(seconds) from None
     except _HTTP_ERRORS:
         raise LLMError("Could not connect to the Gemini API. Check the internet connection.") from None
     except Exception:  # anything else from the SDK, e.g. a reply it cannot parse

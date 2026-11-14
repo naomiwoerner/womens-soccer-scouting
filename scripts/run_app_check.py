@@ -1,0 +1,618 @@
+"""Check the app's logic (src/fit_finder.py, src/pitch.py) and smoke-test the page offline.
+
+No real API calls: model calls are replaced by simulated replies or by a
+function that fails the check if it is ever called. The page smoke test uses
+streamlit.testing.v1.AppTest with no API key configured.
+
+Run from the project root with: python scripts/run_app_check.py
+"""
+
+import json
+import os
+import sqlite3
+import sys
+from dataclasses import replace
+from pathlib import Path
+from unittest import mock
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJECT_ROOT))
+
+import src.llm as llm  # noqa: E402
+import src.report as report_module  # noqa: E402
+import src.requirement_parser as parser_module  # noqa: E402
+from src import fit_finder as ff  # noqa: E402
+from src import pitch  # noqa: E402
+from src.fit import OUTFIELD_GROUPS, RequirementError, fit_scores  # noqa: E402
+
+DB_PATH = PROJECT_ROOT / "data" / "scouting.db"
+failures: list[str] = []
+
+
+def check(label: str, condition: bool, detail: str = "") -> None:
+    print(f"  [{'ok' if condition else 'FAIL'}] {label}{f': {detail}' if detail else ''}")
+    if not condition:
+        failures.append(label)
+
+
+def no_model_calls(*args, **kwargs):
+    raise AssertionError("a model call was made during the offline check")
+
+
+def check_controls() -> None:
+    print("1. Sliders, shares and requirements")
+    check("parser weights 5/4/4/3 come back exactly",
+          ff.slider_weights({"a": 5 / 16, "b": 4 / 16, "c": 4 / 16, "d": 3 / 16}) == {"a": 5, "b": 4, "c": 4, "d": 3})
+    check("ratio 4:2 keeps its ratio", ff.slider_weights({"a": 4 / 6, "b": 2 / 6}) == {"a": 4, "b": 2})
+    check("equal weights stay equal", len(set(ff.slider_weights({"a": 0.5, "b": 0.5}).values())) == 1)
+    odd = ff.slider_weights({"a": 0.7, "b": 0.3})
+    check("unrepresentable ratio is rounded within 1-5", odd == {"a": 5, "b": 2}, str(odd))
+    check("shares", ff.weight_shares({"a": 5, "b": 3}) == {"a": 0.625, "b": 0.375} and ff.weight_shares({}) == {})
+    requirement = ff.requirement_from_controls("Striker", {"npxg": 4, "pressures": 4}, 900)
+    check("controls become a validated requirement",
+          requirement == {"position_group": "Striker", "weights": {"npxg": 0.5, "pressures": 0.5}, "min_minutes": 900})
+    for label, args, needle in (
+        ("no metrics", ("Striker", {}, 600), "at least one metric"),
+        ("seven metrics", ("Striker", {m: 3 for m in ("npxg", "xa", "key_passes", "pressures", "np_shots",
+                                                       "ball_recoveries", "aerial_duels_won")}, 600), "at most 6"),
+        ("unknown group", ("Goalkeeper", {"npxg": 3}, 600), "position_group must be one of"),
+        ("minutes out of range", ("Striker", {"npxg": 3}, 1500), "min_minutes must be from 600 to 1200"),
+    ):
+        try:
+            ff.requirement_from_controls(*args)
+            check(f"{label}: readable error", False)
+        except RequirementError as error:
+            check(f"{label}: readable error", needle in str(error), str(error))
+
+
+def check_edits() -> None:
+    print("2. Edited or not, and which request goes to the report")
+    parsed = {"position_group": "Striker", "weights": {"pressures": 5 / 16, "npxg": 4 / 16, "np_shots": 4 / 16,
+                                                       "ball_recoveries": 3 / 16}, "min_minutes": 600}
+    sliders = {"pressures": 5, "npxg": 4, "np_shots": 4, "ball_recoveries": 3}
+    check("unchanged", not ff.weights_edited(parsed, "Striker", sliders))
+    check("same proportions on another scale count as unchanged",
+          not ff.weights_edited({**parsed, "weights": {"a": 0.5, "b": 0.5}}, "Striker", {"a": 2, "b": 2}))
+    check("group changed", ff.weights_edited(parsed, "Center Back", sliders))
+    check("weight changed", ff.weights_edited(parsed, "Striker", {**sliders, "npxg": 5}))
+    check("metric added", ff.weights_edited(parsed, "Striker", {**sliders, "xa": 3}))
+    check("metric removed", ff.weights_edited(parsed, "Striker", {k: v for k, v in sliders.items() if k != "npxg"}))
+    text = "A pressing number 9"
+    check("report gets the request when unchanged", ff.request_for_report(text, parsed, "Striker", sliders) == text)
+    check("report gets None when edited", ff.request_for_report(text, parsed, "Striker", {**sliders, "npxg": 1}) is None)
+    check("report gets None without a parse", ff.request_for_report(text, None, "Striker", sliders) is None)
+    check("report basis", (ff.report_basis(None, None), ff.report_basis(parsed, None), ff.report_basis(parsed, text))
+          == ("manual", "edited", "request"))
+    check("profile hint until a position and a metric are chosen",
+          ff.profile_hint(None, {}).startswith("Pick a position on the pitch and add at least one metric")
+          and "Pick a position" in ff.profile_hint(None, {"npxg": 3})
+          and ff.profile_hint("Striker", {}) == "Add at least one metric to see the shortlist."
+          and ff.profile_hint("Striker", {"npxg": 3}) is None)
+    check("manual profile detection", ff.has_manual_profile("manual", "Striker", [])
+          and ff.has_manual_profile("manual", None, ["npxg"]) and not ff.has_manual_profile("manual", None, [])
+          and not ff.has_manual_profile("request", "Striker", ["npxg"]))
+
+
+def check_display(conn) -> None:
+    print("3. Labels, flags, breakdown")
+    check("teams after a move", ff.format_teams("VfL Wolfsburg WFC,Köln") == "VfL Wolfsburg WFC / Köln"
+          and ff.format_teams("Köln") == "Köln")
+    check("Fit column: label and score only", ff.fit_text(78.69) == "Strong fit · 78.7/100")
+    check("label agrees with the one-decimal score", ff.fit_text(84.96) == "Excellent fit · 85.0/100"
+          and ff.fit_text(84.94) == "Strong fit · 84.9/100")
+    check("importance levels 1-5 named", list(ff.IMPORTANCE_LEVELS) == [1, 2, 3, 4, 5]
+          and ff.IMPORTANCE_LEVELS[5] == "most important")
+    tiers = {"npxg": "low", "np_shots": "low", "pressures": "moderate", "progressive_passes": "high"}
+    note = ff.low_reliability_note({"npxg": 0.4, "np_shots": 0.2, "pressures": 0.4}, tiers)
+    check("low-reliability note above 50%", note is not None and note.startswith("60% of the weight"), note or "")
+    check("no note at exactly 50%", ff.low_reliability_note({"npxg": 0.5, "pressures": 0.5}, tiers) is None)
+
+    requirement = {"position_group": "Striker", "weights": {"pressures": 5, "npxg": 4, "np_shots": 4,
+                                                            "ball_recoveries": 3}, "min_minutes": 600}
+    result = fit_scores(conn, requirement, top_n=10)
+    table = ff.shortlist_table(result)
+    check("shortlist columns and rows", list(table.columns) == ["Rank", "Player", "Team", "Minutes", "Fit", "Flag"]
+          and len(table) == 10)
+    check("Fit column has no rank or minutes", all(" · " in fit and "#" not in fit and "min" not in fit
+                                                    for fit in table["Fit"]), table["Fit"].iloc[0])
+    check("pool caption at 600", ff.pool_caption(result) == "23 strikers with at least 600 minutes · top 10 shown",
+          ff.pool_caption(result))
+    at_900 = fit_scores(conn, {**requirement, "min_minutes": 900}, top_n=10)
+    check("pool caption at 900", ff.pool_caption(at_900) == "15 strikers with at least 900 minutes · top 10 shown",
+          ff.pool_caption(at_900))
+    check("pool caption when fewer than 10 qualify",
+          ff.pool_caption(replace(at_900, eligible_players=7)) == "7 strikers with at least 900 minutes · all 7 shown")
+    flagged = set(table.loc[table["Flag"] == ff.LIMITED_MINUTES_FLAG, "Player"])
+    check("short flag text", ff.LIMITED_MINUTES_FLAG == "< 900 min")
+    check("capitalise only the first letter", ff.capitalise("non-penalty expected goals (npxG): 0.73")
+          == "Non-penalty expected goals (npxG): 0.73" and ff.capitalise("") == "" and ff.capitalise("A") == "A")
+    check("plain-language note above the shortlist", "less dependable statistics" in (note or "")
+          and "reliability" not in (note or ""))
+    expected = set(result.table.loc[result.table["minutes"] < 900, "player"])
+    check("limited-minutes flag matches minutes < 900", flagged == expected and "Fenna Kalma" in flagged, str(flagged))
+    parts = ff.breakdown(result)
+    sums = parts.groupby("player")["contribution"].sum()
+    scores = result.table.set_index("player")["fit_score"]
+    check("breakdown segments add up to each fit score",
+          all(abs(sums[p] - scores[p]) < 1e-9 for p in scores.index) and len(parts) == 40)
+    from src.report import rank_texts
+    parts = ff.breakdown(result, rank_texts(conn, "Striker"))
+    kalma = parts[(parts["player"] == "Fenna Kalma") & (parts["metric"] == "np_shots")]["rank_phrase"].iloc[0]
+    check("breakdown hover uses the plain rank, not a percentile", kalma == "#1 of 23 strikers", kalma)
+    sheet = report_module.build_fact_sheet(conn, result, int(result.table.loc[result.table["player"] == "Fenna Kalma",
+                                                                               "player_id"].iloc[0]))
+    sheet_phrases = {e["metric"]: e["rank"] for e in sheet["weighted_metrics"]}
+    chart_phrases = dict(zip(parts[parts["player"] == "Fenna Kalma"]["metric"],
+                             parts[parts["player"] == "Fenna Kalma"]["rank_phrase"]))
+    check("chart and report use the same rank phrases", chart_phrases == sheet_phrases)
+    tackles = fit_scores(conn, {"position_group": "Center Back", "weights": {"tackles_interceptions": 3,
+                                                                          "aerial_duels_won": 2}}, top_n=3)
+    names = set(ff.breakdown(tackles)["metric_name"])
+    check("'tackles + interceptions' in the chart legend, hover and picker",
+          "tackles + interceptions" in names and not any(" and " in name for name in names)
+          and ff.SHORT_METRIC_NAMES["tackles_interceptions"] == "Tackles + interceptions")
+    from src.fit import ALLOWED_METRICS, METRIC_NAMES
+    check("every allowed metric has a chip name and an explanation",
+          set(ff.SHORT_METRIC_NAMES) == set(ALLOWED_METRICS) == set(ff.METRIC_EXPLANATIONS)
+          and all(ff.METRIC_EXPLANATIONS[m].strip() for m in ALLOWED_METRICS))
+    check("chip names are short and as specified", max(len(name) for name in ff.SHORT_METRIC_NAMES.values()) <= 24
+          and ff.SHORT_METRIC_NAMES["npxg"] == "npxG (expected goals)"
+          and ff.SHORT_METRIC_NAMES["pass_completion_pct"] == "Pass accuracy (%)"
+          and ff.SHORT_METRIC_NAMES["successful_dribbles"] == "Dribbles")
+    check("explanations are plain language", not any(word in text.lower() for text in ff.METRIC_EXPLANATIONS.values()
+                                                     for word in ("percentile", "x >=", "statsbomb", "yards")))
+    check("report names are unchanged", METRIC_NAMES["npxg"] == "non-penalty expected goals (npxG)"
+          and METRIC_NAMES["tackles_interceptions"] == "tackles + interceptions")
+    check("example buttons have short labels", all(len(label) <= 26 for label, _ in ff.EXAMPLE_REQUESTS))
+    moved_group = conn.execute(
+        "SELECT position_group FROM player_season_p90 WHERE teams LIKE '%,%' LIMIT 1"
+    ).fetchone()[0]
+    transfer = fit_scores(conn, {"position_group": moved_group, "weights": {"tackles_interceptions": 1},
+                                 "min_minutes": 600}, top_n=60)
+    teams = ff.shortlist_table(transfer)["Team"]
+    check("a mid-season move shows both teams", any(" / " in team for team in teams))
+    empty = replace(result, eligible_players=0, min_minutes=1200)
+    check("empty shortlist message", "Lower the minimum minutes" in (ff.empty_shortlist_message(empty) or ""))
+    check("no message for a normal shortlist", ff.empty_shortlist_message(result) is None)
+
+
+def check_parse_rules() -> None:
+    print("4. Parsing and what may be cached")
+    reply = '{"position_group": "Striker", "weights": {"pressures": 5}, "min_minutes": 600, "notes": "ok"}'
+    with mock.patch.object(parser_module, "call_llm", side_effect=[reply]) as call:
+        outcome = ff.parse_request("pressing striker", has_key=True, timeout=18)
+    check("model answer: cached", (outcome.status, outcome.source, outcome.cacheable) == ("ok", "llm", True))
+    check("the app timeout reaches call_llm", call.call_args.kwargs.get("timeout") == 18)
+    with mock.patch.object(parser_module, "call_llm", side_effect=['{"error": "Goalkeepers are excluded."}']):
+        outcome = ff.parse_request("a goalkeeper", has_key=True)
+    check("model rejection: cached", (outcome.status, outcome.source, outcome.cacheable, outcome.message)
+          == ("rejected", "llm", True, "Goalkeepers are excluded."))
+    timeout = llm.LLMError("The model did not respond within 18 seconds.")
+    with mock.patch.object(parser_module, "call_llm", side_effect=[timeout]):
+        outcome = ff.parse_request("pressing striker", has_key=True)
+    check("timeout fallback: not cached, reason shown",
+          (outcome.status, outcome.source, outcome.cacheable) == ("ok", "offline", False)
+          and outcome.fallback_reason == "The model did not respond within 18 seconds.")
+    with mock.patch.object(parser_module, "call_llm", side_effect=[timeout]):
+        outcome = ff.parse_request("a goalkeeper", has_key=True)
+    check("offline rejection after a failure: not cached, reason kept",
+          (outcome.status, outcome.source, outcome.cacheable) == ("rejected", "offline", False)
+          and outcome.fallback_reason == "The model did not respond within 18 seconds.")
+    with mock.patch.object(parser_module, "call_llm", side_effect=["not json", "still not json"]):
+        outcome = ff.parse_request("pressing striker", has_key=True)
+    check("unusable replies fallback: not cached", (outcome.source, outcome.cacheable) == ("offline", False))
+    with mock.patch.object(parser_module, "call_llm", no_model_calls):
+        outcome = ff.parse_request("pressing striker", has_key=False)
+        rejected = ff.parse_request("What's the weather?", has_key=False)
+    check("no key: offline, cached, with a clear note", (outcome.source, outcome.cacheable) == ("offline", True)
+          and outcome.result.notes[0] == ff.OFFLINE_MODE_NOTE)
+    check("no key: rejection is readable and cached", rejected.status == "rejected" and rejected.cacheable
+          and "position" in rejected.message)
+
+
+def check_reports(conn) -> None:
+    print("5. Reports")
+    requirement = {"position_group": "Striker", "weights": {"pressures": 5, "npxg": 4}, "min_minutes": 600}
+    result = fit_scores(conn, requirement, top_n=3)
+    player_id = int(result.table["player_id"].iloc[0])
+    with mock.patch.object(report_module, "call_llm", no_model_calls):
+        report = ff.write_report(conn, None, result, player_id, has_key=False)
+    check("no key: offline template with a clear note, fact-checked",
+          report.source == "offline" and report.notes == [ff.OFFLINE_REPORT_NOTE] and report.grounding.status == "verified")
+    check("badge and source label", ff.grounding_badge(report) == ("Fact check: verified", "green")
+          and ff.report_source_label(report) == "Offline template")
+    grounded = json.dumps(report.sections)
+    with mock.patch.object(report_module, "call_llm", side_effect=[grounded]) as call, \
+            mock.patch.object(report_module, "active_model", return_value=("gemini", "test-model")):
+        report = ff.write_report(conn, "pressing striker", result, player_id, has_key=True, timeout=18)
+    check("with a key: model report, timeout passed", report.source == "llm"
+          and call.call_args.kwargs.get("timeout") == 18
+          and ff.report_source_label(report) == "AI model (gemini, test-model)")
+    with mock.patch.object(report_module, "call_llm", side_effect=[llm.LLMError("The model did not respond within 18 seconds.")]):
+        report = ff.write_report(conn, "pressing striker", result, player_id, has_key=True)
+    check("timeout: offline template with the reason in the notes", report.source == "offline"
+          and "did not respond within 18 seconds" in report.notes[0])
+
+
+def check_pitch() -> None:
+    print("6. Pitch")
+    check("one zone per group in the data", set(pitch.ZONES) == set(OUTFIELD_GROUPS))
+    area = sum((x1 - x0) * (y1 - y0) for rects in pitch.ZONES.values() for x0, x1, y0, y1 in rects)
+    check("zones tile the pitch exactly", abs(area - pitch.WIDTH * pitch.LENGTH) < 1e-9, f"{area:.0f} m²")
+    for (x, y), group in {(34, 10): "Center Back", (5, 20): "Full Back/Wing Back", (63, 40): "Full Back/Wing Back",
+                          (34, 45): "Defensive/Central Midfield", (34, 70): "Attacking Midfield/Winger",
+                          (5, 95): "Attacking Midfield/Winger", (34, 100): "Striker"}.items():
+        check(f"({x}, {y}) is {group}", pitch.group_at(x, y) == group)
+    check("off the pitch is no group", pitch.group_at(-5, 10) is None)
+    figure = pitch.pitch_figure("Striker")
+    traces = {trace.name: trace for trace in figure.data}
+    check("one clickable trace per group, each point labelled with its group",
+          set(traces) == set(OUTFIELD_GROUPS)
+          and all(set(trace.customdata) == {name} and len(trace.x) > 0 for name, trace in traces.items()))
+    check("every clickable point lies in its own zone",
+          all(pitch.group_at(x, y) == name for name, trace in traces.items() for x, y in zip(trace.x, trace.y)))
+    fills = [shape.fillcolor for shape in figure.layout.shapes if shape.fillcolor]
+    check("the selected zone is highlighted", fills.count(pitch.SELECTED_FILL) == 1)
+    events = (
+        ({"selection": {"points": [{"x": 34.5, "y": 100.5, "customdata": "Striker"}]}}, "Striker"),
+        ({"selection": {"points": [{"x": 4.5, "y": 20.5, "customdata": ["Full Back/Wing Back"]}]}}, "Full Back/Wing Back"),
+        ({"selection": {"points": [{"x": 34.5, "y": 10.5}]}}, "Center Back"),
+        ({"selection": {"points": []}}, None),
+        (None, None),
+    )
+    for event, expected in events:
+        check(f"selection event -> {expected}", pitch.group_from_selection(event) == expected)
+
+
+def check_page() -> None:
+    print("7. Page smoke test (AppTest, offline mode)")
+    from streamlit.testing.v1 import AppTest
+
+    environment = {k: v for k, v in os.environ.items() if k not in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "LLM_PROVIDER")}
+    with mock.patch.dict(os.environ, environment, clear=True), \
+            mock.patch.object(llm, "SECRETS_PATH", PROJECT_ROOT / "no-such-dir" / "secrets.toml"), \
+            mock.patch.object(llm, "call_llm", no_model_calls), \
+            mock.patch.object(parser_module, "call_llm", no_model_calls), \
+            mock.patch.object(report_module, "call_llm", no_model_calls):
+        at = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=90).run()
+
+        def clean(label):
+            check(f"{label}: no exception or error", not at.exception and not at.error,
+                  "; ".join([e.value for e in at.exception] + [e.value for e in at.error]))
+
+        clean("first load")
+        check("sidebar says offline mode", any("Offline mode" in c.value for c in at.sidebar.caption))
+        check("title", [t.value for t in at.title] == ["Tactical-Fit Finder"])
+
+        at.button[0].click().run()
+        clean("empty search")
+        check("empty search gives a friendly message", any("Type a short description" in i.value for i in at.info))
+
+        at.button[1].click().run()  # first example
+        clean("example search")
+        check("example fills the text box with the full request",
+              at.text_area(key="request_text").value == ff.EXAMPLE_REQUESTS[0][1]
+              and at.button[1].label == ff.EXAMPLE_REQUESTS[0][0])
+        check("offline badge and note", any("Offline keyword rules" in m.value for m in at.markdown)
+              and any(ff.OFFLINE_MODE_NOTE[:40] in m.value for m in at.markdown))
+        check("pool caption above the table",
+              any(c.value == "23 strikers with at least 600 minutes · top 10 shown" for c in at.caption))
+        check("sliders explained: relative importance, actual weights, levels",
+              any(m.value == "**Relative importance**" for m in at.markdown)
+              and any(c.value.startswith("The sliders set ratios between metrics") for c in at.caption)
+              and any(m.value.startswith("weight: **") for m in at.markdown)
+              and any(e.label == "What do the levels mean?" for e in at.expander))
+        check("shortlist of 10 strikers", len(at.dataframe) == 1 and len(at.dataframe[0].value) == 10
+              and any("Shortlist: top 10 strikers" == s.value for s in at.subheader))
+
+        pid = at.session_state["parse_id"]
+        first = at.dataframe[0].value["Player"].tolist()
+        at.slider(key=f"w_{pid}_pressures").set_value(1).run()
+        clean("weight change")
+        check("the shortlist updates when a weight changes", at.dataframe[0].value["Player"].tolist() != first)
+        check("edited weights: report will use the weights",
+              any("report will describe the profile from the weights" in c.value for c in at.caption))
+
+        at.slider(key=f"min_{pid}").set_value(1200).run()
+        clean("minutes 1200")
+        check("minutes 1200 still lists players", len(at.dataframe[0].value) > 0
+              and (at.dataframe[0].value["Minutes"] >= 1200).all())
+
+        at.selectbox(key=f"group_{pid}").set_value("Center Back").run()
+        clean("group change")
+        check("group dropdown switches the shortlist", any("center backs" in s.value for s in at.subheader))
+
+        report_button = [b for b in at.button if b.label == "Write scouting report"][0]
+        report_button.click().run()
+        clean("offline report")
+        titles = [s.value for s in at.subheader]
+        check("report: six sections shown, renamed", all(t in titles for t in (
+            "Summary", "Strongest areas", "Weakest areas", "Playing style", "Fit for the profile", "Limitations")), str(titles))
+        check("no 'Caveats' heading is shown", "Caveats" not in titles)
+        check("report: offline template and verified badge",
+              any("Offline template" in m.value for m in at.markdown)
+              and any("Fact check: verified" in m.value for m in at.markdown))
+        bullets = [line[2:] for m in at.markdown for line in m.value.splitlines() if line.startswith("- ")]
+        check("report bullets start with a capital letter", bullets and all(b[:1].isupper() or not b[:1].isalpha()
+                                                                            for b in bullets), str(bullets[:3]))
+        check("report uses 'per 90 minutes'", any("per 90 minutes" in b for b in bullets)
+              and not any("per 90," in b or b.endswith("per 90") for b in bullets))
+
+        at.multiselect(key=f"metrics_{pid}").set_value([]).run()
+        clean("no metrics")
+        check("no metrics: hint instead of a shortlist", not at.dataframe
+              and any("Add at least one metric" in i.value for i in at.info))
+
+        at.text_area(key="request_text").input("We need a goalkeeper who is good with her feet").run()
+        [b for b in at.button if b.label == "Find players"][0].click().run()
+        clean("goalkeeper")
+        check("goalkeeper: clear rejection; the profile is kept (no metrics, so a hint, no shortlist)",
+              any("Goalkeepers are excluded" in w.value for w in at.warning) and not at.dataframe)
+
+
+
+def check_manual_start() -> None:
+    print("9. Manual start without a request (AppTest, offline mode)")
+    from streamlit.testing.v1 import AppTest
+
+    environment = {k: v for k, v in os.environ.items() if k not in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "LLM_PROVIDER")}
+    with mock.patch.dict(os.environ, environment, clear=True), \
+            mock.patch.object(llm, "SECRETS_PATH", PROJECT_ROOT / "no-such-dir" / "secrets.toml"), \
+            mock.patch.object(llm, "call_llm", no_model_calls), \
+            mock.patch.object(parser_module, "call_llm", no_model_calls), \
+            mock.patch.object(report_module, "call_llm", no_model_calls):
+        at = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=90).run()
+        clean = lambda label: check(f"{label}: no exception or error", not at.exception and not at.error,
+                                    "; ".join([e.value for e in at.exception] + [e.value for e in at.error]))
+        clean("first load")
+        charts = at.get("plotly_chart")
+        check("first load shows the pitch, group list, metric picker and minutes slider without a search",
+              len(charts) == 1 and at.selectbox(key="group_0").value is None
+              and at.multiselect(key="metrics_0").value == [] and at.slider(key="min_0").value == 600)
+        check("first load: hint, no shortlist", not at.dataframe
+              and any("Pick a position on the pitch and add at least one metric" in i.value for i in at.info))
+
+        at.selectbox(key="group_0").set_value("Striker").run()
+        clean("group picked")
+        check("group only: asks for a metric", not at.dataframe
+              and any("Add at least one metric" in i.value for i in at.info))
+        at.multiselect(key="metrics_0").set_value(["npxg", "pressures"]).run()
+        clean("metrics picked")
+        check("group and metrics: shortlist and chart appear", len(at.dataframe) == 1
+              and len(at.dataframe[0].value) == 10 and len(at.get("plotly_chart")) == 2
+              and at.slider(key="w_0_npxg").value == ff.NEW_METRIC_WEIGHT)
+        picker = at.multiselect(key="metrics_0")
+        check("picker: 'Performance metrics', per-90 caption, ⓘ pointing to the explainer",
+              picker.proto.label == ff.METRICS_LABEL and ff.EXPLAINER_TITLE in picker.proto.help
+              and any(c.value == ff.PER_90_CAPTION for c in at.caption))
+        popovers = at.get("popover")
+        check("explainer is a popover next to the picker, not an expander",
+              len(popovers) == 1 and popovers[0].proto.popover.label == f"ⓘ {ff.EXPLAINER_TITLE}"
+              and not any(e.label == ff.EXPLAINER_TITLE for e in at.expander),
+              popovers[0].proto.popover.label if popovers else "no popover")
+        tab_labels = [tab.label for tab in at.tabs]
+        check("one tab per category", tab_labels == list(ff.METRIC_CATEGORIES), str(tab_labels))
+        placed = {}
+        for tab in at.tabs:
+            text = " ".join(md.value for md in tab.markdown)
+            for metric in ff.METRIC_EXPLANATIONS:
+                if f"**{ff.SHORT_METRIC_NAMES[metric]}**" in text and ff.METRIC_EXPLANATIONS[metric] in text:
+                    placed.setdefault(metric, []).append(tab.label)
+        check("every metric appears in exactly one tab, its own category",
+              all(placed.get(m) == [c] for c, ms in ff.METRIC_CATEGORIES.items() for m in ms), str(placed))
+        from src.eda import metric_reliability
+        with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as tier_conn:
+            low = set(metric_reliability(tier_conn, 600).query("tier == 'low'")["metric"]) & set(ff.METRIC_EXPLANATIONS)
+        tier_conn.close()
+        tagged = {m for tab in at.tabs for md in tab.markdown for m in ff.METRIC_EXPLANATIONS
+                  if md.value.startswith(f"**{ff.SHORT_METRIC_NAMES[m]}** :gray-badge[{ff.LESS_DEPENDABLE_BADGE}]")}
+        check("'less dependable' tags on exactly the 7 low-reliability metrics", tagged == low and len(low) == 7,
+              str(sorted(tagged)))
+        captions = [c.value for c in at.caption]
+        check("examples, the key passes / xA note and the less-dependable caption are captions",
+              all(ex in captions for ex in ff.METRIC_EXAMPLES.values()) and ff.CHANCE_QUALITY_NOTE in captions
+              and ff.LESS_DEPENDABLE_CAPTION in captions
+              and not any(line.lstrip().startswith("- ") for tab in at.tabs for md in tab.markdown
+                          for line in md.value.splitlines()))
+        check("each weight slider keeps the full explanation as the ⓘ tooltip",
+              at.slider(key="w_0_npxg").proto.help == ff.full_explanation("npxg")
+              and ff.METRIC_EXAMPLES["npxg"] in at.slider(key="w_0_npxg").proto.help
+              and at.slider(key="w_0_pressures").proto.help == ff.METRIC_EXPLANATIONS["pressures"])
+        check("manual profile: the report will use the position and weights",
+              any(ff.BASIS_CAPTIONS[ff.BASIS_MANUAL] == c.value for c in at.caption))
+        check("chart caption explains a segment's maximum", any("A segment's maximum is the metric's weight" in c.value
+                                                                for c in at.caption))
+        [b for b in at.button if b.label == "Write scouting report"][0].click().run()
+        clean("manual report")
+        check("manual profile: offline report written", any("Offline template" in m.value for m in at.markdown)
+              and "Strongest areas" in [s.value for s in at.subheader])
+
+        at.button[1].click().run()  # an example search
+        clean("search after a manual profile")
+        pid = at.session_state["parse_id"]
+        check("the search replaces the manual profile, and says so", pid == 1
+              and any(ff.REPLACED_MANUAL_CAPTION == c.value for c in at.caption)
+              and at.selectbox(key="group_1").value == "Striker"
+              and set(at.multiselect(key="metrics_1").value) != {"npxg", "pressures"}
+              and not any("Offline template" in m.value for m in at.markdown))
+        at.button[1].click().run()
+        check("a second search does not claim to replace a manual profile",
+              not any(ff.REPLACED_MANUAL_CAPTION == c.value for c in at.caption))
+
+class FakeClock:
+    """A clock the simulated slow calls move forward, so no check waits for real."""
+
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+def check_time_budget() -> None:
+    print("8. Time budget (fake clock, simulated slow calls)")
+    import httpx2
+    from google.genai import errors as genai_errors
+    from google.genai import types as gt
+
+    clock = FakeClock()
+    ok = gt.GenerateContentResponse(candidates=[gt.Candidate(
+        content=gt.Content(role="model", parts=[gt.Part(text="ok")]), finish_reason="STOP")])
+    unavailable = genai_errors.ServerError(503, {"error": {"code": 503, "status": "UNAVAILABLE", "message": "busy"}})
+    request = httpx2.Request("POST", "https://generativelanguage.googleapis.com/")
+
+    def gemini(steps):
+        """Return a fake client whose calls each take some seconds, then return or raise."""
+        client = mock.MagicMock()
+
+        def generate(**kwargs):
+            seconds, outcome = steps.pop(0)
+            clock.now += seconds
+            if isinstance(outcome, BaseException):
+                raise outcome
+            return outcome
+        client.models.generate_content.side_effect = generate
+        return client
+
+    def call(steps, timeout=18, deadline=None):
+        client = gemini(list(steps))
+        with mock.patch.object(llm, "_clock", clock), mock.patch.object(llm.time, "sleep", clock.sleep), \
+                mock.patch.object(llm, "get_provider", return_value="gemini"), \
+                mock.patch.object(llm, "get_api_key", return_value="FAKE-KEY"), \
+                mock.patch.object(llm, "get_model", return_value="gemini-test"), \
+                mock.patch.object(llm.genai, "Client", return_value=client) as constructor:
+            try:
+                result = llm.call_llm("s", "u", timeout=timeout, deadline=deadline)
+            except llm.LLMError as error:
+                result = error
+        return result, constructor, client
+
+    start = clock.now
+    result, constructor, client = call([(1, unavailable), (1, ok)])
+    second = client.models.generate_content.call_args_list[1].kwargs["config"]
+    check("no deadline: 18 s timeout, 503 retried after 2 s, unchanged",
+          result == "ok" and constructor.call_args.kwargs["http_options"].timeout == 18000
+          and client.models.generate_content.call_count == 2 and second.http_options is None
+          and clock.now - start == 4)
+    result, constructor, _ = call([(1, ok)], deadline=clock.now + 10)
+    check("deadline 10 s away: this call gets 10 s", result == "ok"
+          and constructor.call_args.kwargs["http_options"].timeout == 10000)
+    result, constructor, _ = call([(1, ok)], deadline=clock.now - 1)
+    check("deadline passed: no call, time budget error", isinstance(result, llm.TimeBudgetError)
+          and not constructor.called and "time budget" in str(result))
+    result, _, client = call([(1, unavailable), (1, ok)], deadline=clock.now + 10)
+    check("503 with too little time left: no retry", isinstance(result, llm.TimeBudgetError)
+          and client.models.generate_content.call_count == 1 and "503" in str(result))
+    result, _, client = call([(1, unavailable), (1, ok)], deadline=clock.now + 25)
+    retry = client.models.generate_content.call_args_list[1].kwargs["config"]
+    check("503 with time left: retried with min(18 s, time left)", result == "ok"
+          and retry.http_options.timeout == 18000)
+    result, _, client = call([(1, unavailable), (1, ok)], deadline=clock.now + 16)
+    retry = client.models.generate_content.call_args_list[1].kwargs["config"]
+    check("retry timeout shrinks to the time left", result == "ok" and retry.http_options.timeout == 13000,
+          str(retry.http_options.timeout))
+    result, _, _ = call([(12, httpx2.ReadTimeout("slow", request=request))], deadline=clock.now + 12)
+    check("timeout of a capped call: time budget error", isinstance(result, llm.TimeBudgetError)
+          and "while waiting for the model" in str(result))
+    result, _, _ = call([(18, httpx2.ReadTimeout("slow", request=request))], deadline=clock.now + 100)
+    check("ordinary timeout with plenty left: ordinary message",
+          isinstance(result, llm.ModelTimeoutError) and not isinstance(result, llm.TimeBudgetError)
+          and "within 18 seconds" in str(result))
+
+    def slow(steps):
+        """A call_llm stand-in: each call takes some seconds, then returns a reply."""
+        calls = []
+
+        def fake(system, user, *args, **kwargs):
+            seconds, reply = steps.pop(0)
+            clock.now += seconds
+            calls.append(kwargs)
+            if isinstance(reply, BaseException):
+                raise reply
+            return reply
+        return fake, calls
+
+    with mock.patch.object(llm, "_clock", clock):
+        fake, calls = slow([(14, "not json"), (1, "never used")])
+        with mock.patch.object(parser_module, "call_llm", fake):
+            outcome = ff.parse_request("pressing striker", has_key=True)
+        check("parse: slow bad reply leaves < 8 s, so no JSON retry; budget in the note",
+              outcome.source == "offline" and len(calls) == 1 and calls[0]["deadline"] is not None
+              and "time budget" in outcome.fallback_reason and not outcome.cacheable, outcome.fallback_reason)
+        fake, calls = slow([(2, "not json"), (2, '{"position_group": "Striker", "weights": {"pressures": 5}}')])
+        with mock.patch.object(parser_module, "call_llm", fake):
+            outcome = ff.parse_request("pressing striker", has_key=True)
+        check("parse: fast bad reply still gets its JSON retry", outcome.source == "llm" and len(calls) == 2)
+        fake, calls = slow([(14, "not json"), (1, '{"position_group": "Striker", "weights": {"pressures": 5}}')])
+        with mock.patch.object(parser_module, "call_llm", fake):
+            result = parser_module.parse_requirement("pressing striker")
+        check("parse without a deadline: unchanged, the retry still happens",
+              result.source == "llm" and len(calls) == 2 and calls[0]["deadline"] is None)
+
+        with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as conn:
+            requirement = {"position_group": "Striker", "weights": {"pressures": 5, "npxg": 4}, "min_minutes": 600}
+            result = fit_scores(conn, requirement, top_n=1)
+            player_id = int(result.table["player_id"].iloc[0])
+            good = report_module.offline_report(report_module.build_fact_sheet(conn, result, player_id)).sections
+            grounded = json.dumps(good)
+            wrong = json.dumps({**good, "summary": good["summary"] + " She scored 99 goals."})
+            with mock.patch.object(report_module, "active_model", return_value=("gemini", "test")):
+                fake, calls = slow([(24, wrong), (1, grounded)])
+                with mock.patch.object(report_module, "call_llm", fake):
+                    report = ff.write_report(conn, None, result, player_id, has_key=True)
+                check("report: failed draft with < 8 s left is not regenerated; budget in the note",
+                      report.source == "offline" and len(calls) == 1 and report.first_grounding.status == "failed"
+                      and "time budget" in report.notes[0] and "regenerated" in report.notes[0], report.notes[0])
+                fake, calls = slow([(23, "not json"), (1, grounded)])
+                with mock.patch.object(report_module, "call_llm", fake):
+                    report = ff.write_report(conn, None, result, player_id, has_key=True)
+                check("report: slow unusable reply is not retried", report.source == "offline" and len(calls) == 1
+                      and "time budget" in report.notes[0])
+                fake, calls = slow([(5, wrong), (5, grounded)])
+                with mock.patch.object(report_module, "call_llm", fake):
+                    report = ff.write_report(conn, None, result, player_id, has_key=True, basis=ff.BASIS_EDITED)
+                check("report: with time left the failed draft is regenerated", report.source == "llm"
+                      and len(calls) == 2 and report.grounding.status == "verified"
+                      and calls[0]["deadline"] is not None and calls[1]["deadline"] == calls[0]["deadline"])
+                check("edited note replaces 'No request text was given'",
+                      any(n.startswith("The group or weights were edited") for n in report.notes)
+                      and not any(n.startswith("No request text") for n in report.notes))
+                fake, calls = slow([(2, grounded)])
+                with mock.patch.object(report_module, "call_llm", fake):
+                    report = ff.write_report(conn, None, result, player_id, has_key=True, basis=ff.BASIS_MANUAL)
+                check("manual profile: the note says the report is based on the position and weights",
+                      report.source == "llm" and any(
+                          n.startswith("This report is based on the selected position and weights (Striker; weights:")
+                          for n in report.notes), str(report.notes))
+                fake, calls = slow([(24, wrong), (1, grounded)])
+                with mock.patch.object(report_module, "call_llm", fake):
+                    report = report_module.generate_report(conn, None, result, player_id)
+                check("report without a deadline: unchanged, the regeneration still happens",
+                      report.source == "llm" and len(calls) == 2 and calls[0]["deadline"] is None)
+        conn.close()
+
+
+def main() -> None:
+    with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as conn:
+        check_controls()
+        check_edits()
+        check_display(conn)
+        check_parse_rules()
+        check_reports(conn)
+    conn.close()
+    check_pitch()
+    check_time_budget()
+    check_manual_start()
+    check_page()
+    print()
+    if failures:
+        print(f"{len(failures)} check(s) failed: {', '.join(failures)}")
+        sys.exit(1)
+    print("All app checks passed.")
+
+
+if __name__ == "__main__":
+    main()

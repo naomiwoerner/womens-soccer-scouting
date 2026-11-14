@@ -97,6 +97,31 @@ def check_rank_phrases(conn: sqlite3.Connection) -> None:
                 tied_best += below + level == n - 1 and level > 0
                 checked += 1
     print(f"  {checked} player-metric pairs checked across {season['position_group'].nunique()} groups")
+    ranked = tied = agrees = 0
+    for group, players in season.groupby("position_group"):
+        n, label = len(players), fit.GROUP_LABELS[group]
+        ranks = report.rank_texts(conn, group)
+        for metric in fit.ALLOWED_METRICS:
+            column = fit.SEASON_COLUMNS[metric]
+            values = players[column].to_numpy()
+            for player_id, value in zip(players["player_id"], values):
+                better = int((values > value).sum())
+                level = int((values == value).sum()) - 1
+                expected = f"{'tied ' if level else ''}#{better + 1} of {n} {label}"
+                text = ranks[int(player_id)][metric]
+                if text != expected:
+                    fail(f"{group} {metric} {player_id}: rank {text!r} != {expected!r}")
+                below = fit.players_ranked_below(pctl.at[player_id, f"{column}_pctl"], n)
+                if not level:
+                    agrees += better + 1 == n - below
+                    if better + 1 != n - below:
+                        fail(f"{group} {metric} {player_id}: #{better + 1} disagrees with better than {below} of {n - 1}")
+                tied += bool(level)
+                ranked += 1
+                if ORDINAL.search(text):
+                    fail(f"{group} {metric} {player_id}: ordinal in {text!r}")
+    print(f"  {ranked} plain ranks ('#k of N') match raw values; {agrees} untied ones agree with the percentile "
+          f"(k = N - players below); {tied} are ties ('tied #k of N')")
     print(f"  {outright_lowest} pairs are outright 'lowest', {tied_lowest} are 'tied for lowest'")
     print(f"  {tied_best} pairs are tied at the top, so none of them is called 'best'")
     if not outright_lowest or not tied_lowest:
@@ -162,16 +187,24 @@ def check_fact_sheets(conn: sqlite3.Connection) -> list[dict]:
                     fail(f"{where} {metric}: percentile {entry['percentile']}")
                 if entry["reliability"] != tiers[metric]:
                     fail(f"{where} {metric}: tier")
+                phrase = entry.get("phrase", "")
+                own = [entry["name"], entry["value"], entry["unit"], entry["rank"]]
+                if not all(part in phrase for part in own) or not phrase.startswith(entry["name"]):
+                    fail(f"{where} {metric}: phrase {phrase!r} lacks its own name, value or rank")
+                entry_counts["phrases"] = entry_counts.get("phrases", 0) + 1
                 below, level = raw_counts(group_rows[column].to_numpy(), raw)
-                if entry["rank"] != expected_phrase(below, level, n, label):
+                expected_rank = f"{'tied ' if level else ''}#{n - below - level} of {n} {label}"
+                if entry["rank"] != expected_rank:
                     fail(f"{where} {metric}: rank {entry['rank']!r}")
-                entry_counts["tied"] += entry["rank"].startswith("tied for lowest")
+                entry_counts["tied"] += entry["rank"].startswith("tied #")
 
             for entry in sheet["weighted_metrics"]:
                 check_entry(entry)
                 share = f"{weights[entry['metric']] / total * 100:.0f}%"
                 if entry["weight"] != share:
                     fail(f"{where} {entry['metric']}: weight {entry['weight']} != {share}")
+                if f", {entry['weight']} of the score: " not in entry["phrase"] or "(" + entry["weight"] in entry["phrase"]:
+                    fail(f"{where} {entry['metric']}: weighted phrase should read 'name, x% of the score: ...'")
                 column = fit.SEASON_COLUMNS[entry["metric"]]
                 below, _ = raw_counts(group_rows[column].to_numpy(), s[column])
                 match = (
@@ -191,6 +224,20 @@ def check_fact_sheets(conn: sqlite3.Connection) -> list[dict]:
                 fail(f"{where}: strengths or weaknesses are not the 3 highest / lowest")
             for entry in sheet["strengths"] + sheet["weaknesses"]:
                 check_entry(entry)
+                column = fit.SEASON_COLUMNS[entry["metric"]]
+                below, _ = raw_counts(group_rows[column].to_numpy(), s[column])
+                level = (
+                    "below the group" if 3 * below < n - 1
+                    else "above the group" if 3 * below > 2 * (n - 1)
+                    else "around the middle of the group"
+                )
+                if entry.get("level") != level:
+                    fail(f"{where} {entry['metric']}: level {entry.get('level')!r} != {level!r}")
+                if not entry["phrase"].endswith(level):
+                    fail(f"{where} {entry['metric']}: area phrase does not end with its level")
+                entry_counts["level: " + level] = entry_counts.get("level: " + level, 0) + 1
+            if any("level" in entry for entry in sheet["weighted_metrics"]):
+                fail(f"{where}: weighted metrics should not carry a level")
 
             caveats = " ".join(sheet["caveats"])
             low_share = sum(weights[m] for m in weights if tiers[m] == "low") / total
@@ -201,23 +248,42 @@ def check_fact_sheets(conn: sqlite3.Connection) -> list[dict]:
                 "transfer": "," in s["teams"],
             }
             present = {
-                "minutes": "limited minutes" in caveats,
-                "reliability": "low reliability" in caveats,
-                "pool": "Small reference pool" in caveats,
+                "minutes": "Based on limited playing time" in caveats,
+                "reliability": "which make up" in caveats and "of the fit score" in caveats,
+                "pool": "Small comparison group" in caveats,
                 "transfer": "mid-season move" in caveats,
             }
             for name in expected:
                 if expected[name] != present[name]:
                     fail(f"{where}: caveat {name} expected {expected[name]}")
                 caveat_counts[name] += present[name]
-            if len(sheet["caveats"]) != sum(expected.values()):
+            jargon = [word for word in ("percentile", "sample size", "reliability tier", "reliability")
+                      if word in " ".join(sheet["caveats"]).lower()]
+            if jargon:
+                fail(f"{where}: limitation wording uses jargon {jargon}")
+            if any(e["unit"] == "per 90" for k in ("weighted_metrics", "strengths", "weaknesses") for e in sheet[k]):
+                fail(f"{where}: unit should read 'per 90 minutes'")
+            verdict_clear = [e["name"] for e in sheet["weighted_metrics"] if e["match"] == "clear match"]
+            if verdict_clear and not sheet["verdict"].startswith("She clearly meets the request on"):
+                fail(f"{where}: verdict should start with the clearly met metrics")
+            if not verdict_clear and "clearly meets the request" in sheet["verdict"]:
+                fail(f"{where}: verdict claims a clear match that no metric has")
+            if offline_report(sheet).sections["fit_for_profile"][-1:] != [sheet["verdict"]] and not str(
+                    offline_report(sheet).sections["fit_for_profile"]).endswith(sheet["verdict"]):
+                fail(f"{where}: the offline report should end fit_for_profile with the verdict")
+            if not any(expected.values()) and sheet["caveats"] != [report.NO_CAVEATS]:
+                fail(f"{where}: no caveat applies, so the caveats should be the fixed sentence")
+            if any(expected.values()) and len(sheet["caveats"]) != sum(expected.values()):
                 fail(f"{where}: {len(sheet['caveats'])} caveats")
     print(f"  {sheets} fact sheets checked; caveats raised: {caveat_counts}")
-    print(f"  {entry_counts['tied']} fact-sheet entries say 'tied for lowest', each confirmed from raw values")
-    matches = {k: v for k, v in entry_counts.items() if k != 'tied'}
+    print(f"  {entry_counts['tied']} fact-sheet entries are ties ('tied #k of N'), each confirmed from raw values")
+    matches = {k: v for k, v in entry_counts.items() if k not in ('tied', 'phrases') and not k.startswith('level')}
+    print(f"  {entry_counts.get('phrases', 0)} phrases contain their own name, value, rank and weight or level")
+    levels = {k[7:]: v for k, v in entry_counts.items() if k.startswith('level')}
+    print(f"  strongest/weakest area levels confirmed from raw counts: {levels}")
     print(f"  weighted-metric match labels confirmed from raw counts: {matches}")
     if not entry_counts["tied"]:
-        fail("no fact sheet exercised the 'tied for lowest' wording")
+        fail("no fact sheet exercised the 'tied #k of N' wording")
     return all_sheets
 
 
@@ -225,14 +291,14 @@ ORDINAL = re.compile(r"\b\d+(?:st|nd|rd|th)\b")
 RANK_COUNT = re.compile(r"^better than (\d+) of (\d+) other ")
 
 
-def share_from_phrase(phrase: str) -> float:
-    """Return the share of other players she ranks above, read back from a rank phrase."""
-    if phrase.startswith("best of "):
-        return 1.0
-    if phrase.startswith(("lowest of ", "tied for lowest of ")):
-        return 0.0
-    below, others = RANK_COUNT.match(phrase).groups()
-    return int(below) / int(others)
+def share_from_percentile(entry: dict, pool_size: int) -> float:
+    """Return the share of other players she ranks above, from the entry's percentile string.
+
+    Independent of the rank text and match label under test. With fewer than
+    101 players, rounding back to a multiple of 1 / (n - 1) recovers the exact count.
+    """
+    others = pool_size - 1
+    return round(int(entry["percentile"]) / 100 * others) / others
 
 
 def join_names(names: list[str]) -> str:
@@ -260,15 +326,15 @@ def check_offline_reports(sheets: list[dict]) -> None:
         unflagged = {
             e["name"] for e in mentioned if e["reliability"] == "low" and e["name"] not in " ".join(sheet["caveats"])
         }
-        expected_caveats = list(sheet["caveats"]) or ([] if unflagged else [report.NO_CAVEATS])
+        expected_caveats = list(sheet["caveats"])
         for caveat in expected_caveats:
             if json.dumps(caveat, ensure_ascii=False)[1:-1] not in caveat_text:
                 fail(f"{name}: caveat missing from offline report")
         for metric_name in unflagged:
-            if metric_name.lower() not in caveat_text.lower() or "low reliability at 600 minutes" not in caveat_text:
+            if metric_name.lower() not in caveat_text.lower() or "less dependable statistics" not in caveat_text.lower():
                 fail(f"{name}: low-reliability {metric_name} not named in the caveats")
-        if unflagged and report.NO_CAVEATS in caveat_text:
-            fail(f"{name}: says no caveats while naming low-reliability metrics")
+        if "fact sheet" in text.lower():
+            fail(f"{name}: offline report mentions the fact sheet")
         # Caveats may mention percentiles as a concept; the template's own wording may not.
         own_text = json.dumps({k: v for k, v in sections.items() if k != "caveats"}, ensure_ascii=False)
         if "percentile" in own_text:
@@ -281,7 +347,7 @@ def check_offline_reports(sheets: list[dict]) -> None:
         fit_text = json.dumps(sections["fit_for_profile"], ensure_ascii=False)
         verdicts = {"clear": [], "partly": [], "not": []}
         for entry in sheet["weighted_metrics"]:
-            share = share_from_phrase(entry["rank"])
+            share = share_from_percentile(entry, int(sheet["shortlist"]["reference_pool"]))
             key = "clear" if share >= 0.75 else "not" if share < 0.5 else "partly"
             verdicts[key].append(entry["name"])
             verdict_counts[key] += 1
@@ -332,7 +398,7 @@ def check_generator(conn: sqlite3.Connection) -> None:
     VALID_REPORT.clear()
     VALID_REPORT.update(offline_report(build_fact_sheet(conn, result, player_id)).sections)
     valid = json.dumps(VALID_REPORT)
-    bad_json, missing = "not json", json.dumps({k: v for k, v in VALID_REPORT.items() if k != "caveats"})
+    bad_json, missing = "not json", json.dumps({k: v for k, v in VALID_REPORT.items() if k != "summary"})
     empty_list = json.dumps({**VALID_REPORT, "strengths": []})
     extra_key = json.dumps({**VALID_REPORT, "rating": "A"})
     non_string = json.dumps({**VALID_REPORT, "weaknesses": ["One.", 2]})
@@ -372,7 +438,7 @@ def check_generator(conn: sqlite3.Connection) -> None:
     expect("valid reply", [valid], "llm", 1, sends_request_and_sheet)
     expect("fenced reply", [f"```json\n{valid}\n```"], "llm", 1)
     expect("invalid JSON, then valid", [bad_json, valid], "llm", 2, retry_explains("not valid JSON"))
-    expect("missing section, then valid", [missing, valid], "llm", 2, retry_explains("Missing section(s): caveats"))
+    expect("missing section, then valid", [missing, valid], "llm", 2, retry_explains("Missing section(s): summary"))
     expect("unexpected key, then valid", [extra_key, valid], "llm", 2, retry_explains("Unexpected key(s): rating"))
     expect("non-string bullet, then valid", [non_string, valid], "llm", 2, retry_explains('"weaknesses" must be'))
     expect(
@@ -404,10 +470,23 @@ def check_generator(conn: sqlite3.Connection) -> None:
 
     expect("no request text: description from weights", [valid], "llm", 1, uses_description, request_text=None)
     expect("blank request text: description from weights", [valid], "llm", 1, uses_description, request_text="  ")
-    prompt_ok = all(f'"{name}"' in report.SYSTEM_PROMPT for name in report.SECTIONS) and (
+    prompt_ok = all(f'"{name}"' in report.SYSTEM_PROMPT for name in report.MODEL_SECTIONS) and (
+        '"caveats": ...' not in report.SYSTEM_PROMPT
+        and "Do not write a limitations or caveats section" in report.SYSTEM_PROMPT
+        and "Her numbers suggest a striker who gets into good scoring positions:" in report.SYSTEM_PROMPT
+        and "per 90 minutes" in report.SYSTEM_PROMPT
+    ) and (
         'Do not quote the "percentile" fields' in report.SYSTEM_PROMPT
-    ) and "Never use ordinals" in report.SYSTEM_PROMPT and "\"match\" field" in report.SYSTEM_PROMPT
-    print(f"  [{'ok' if prompt_ok else 'FAIL'}] system prompt names all six sections, uses the match field, bans percentiles and ordinals")
+    ) and "Never use ordinals" in report.SYSTEM_PROMPT and "\"match\" field" in report.SYSTEM_PROMPT and (
+        'Call an item a weakness only if its level is "below the group"' in report.SYSTEM_PROMPT
+        and 'Call an item a strength only if its level is "above the group"' in report.SYSTEM_PROMPT
+        and "Do not mention the fact sheet" in report.SYSTEM_PROMPT
+        and 'copy that entry\'s "phrase" word for word' in report.SYSTEM_PROMPT
+        and "One metric per bullet" in report.SYSTEM_PROMPT
+        and "If the fact sheet lists no caveats" not in report.SYSTEM_PROMPT
+        and 'copy the fact sheet\'s "verdict" sentence word for word' in report.SYSTEM_PROMPT
+    )
+    print(f"  [{'ok' if prompt_ok else 'FAIL'}] system prompt names the five model sections (Limitations built in code), copies phrases and the verdict, bans percentiles and ordinals")
     if not prompt_ok:
         fail("system prompt")
 

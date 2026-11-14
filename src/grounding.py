@@ -2,7 +2,7 @@
 
 check_grounding returns "failed" when the report states something the fact
 sheet does not support (a number, a rank phrase, a number on the wrong
-metric, a missing caveat or weighted metric), "warnings" for softer problems
+metric, a missing caveat (the Limitations section) or weighted metric), "warnings" for softer problems
 (ordinals, quoted percentiles, outside-knowledge terms, a low-reliability
 metric not named in the caveats), and "verified" otherwise. Nothing here
 calls a model or reads the database.
@@ -27,7 +27,8 @@ METRIC_ALIASES = {
     "progressive_carries": ("progressive carries",),
     "successful_dribbles": ("successful dribbles",),
     "pressures": ("pressures",),
-    "tackles_interceptions": ("tackles won and interceptions", "tackles and interceptions"),
+    # The display name, plus the older wording a model may still use.
+    "tackles_interceptions": ("tackles + interceptions", "tackles won and interceptions", "tackles and interceptions"),
     "ball_recoveries": ("ball recoveries",),
     "aerial_duels_won": ("aerial duels won", "aerial duels"),
 }
@@ -46,8 +47,11 @@ PERCENTILE_NUMBER = re.compile(
     r"\d+(?:\.\d+)?(?:%|st|nd|rd|th)?\s*(?:-\s*)?percentile|percentile\s+(?:of\s+|rank\s+(?:of\s+)?)?\d+",
     re.IGNORECASE,
 )
+# Rank wording: the plain "#k of N" form the fact sheet uses, and the older
+# phrases, so a report that still writes those is checked (and fails) too.
 RANK_PHRASE = re.compile(
-    r"tied for lowest of \d+|lowest of \d+|best of \d+|better than \d+ of \d+", re.IGNORECASE
+    r"tied #\d+ of \d+|#\d+ of \d+|tied for lowest of \d+|lowest of \d+|best of \d+|better than \d+ of \d+",
+    re.IGNORECASE,
 )
 OUTSIDE_TERMS = (
     "age", "aged", "born", "birthday", "years old", "year-old", "nationality", "national team",
@@ -58,6 +62,30 @@ OUTSIDE_TERMS = (
 OUTSIDE_PATTERN = re.compile(
     r"\b(?:" + "|".join(re.escape(term) for term in OUTSIDE_TERMS) + r")\b", re.IGNORECASE
 )
+# Levels of a strongest or weakest area (see src.report), and wording that
+# calls something a weakness or a strength.
+LEVEL_PHRASES = ("below the group", "around the middle of the group", "above the group")
+LEVEL_PATTERN = re.compile(r"below the group|around the middle|above the group", re.IGNORECASE)
+WEAKNESS_WORDS = re.compile(
+    r"\b(?:weakness(?:es)?|weak spot|poor|struggles?|struggling|deficien\w*|lacking|lacks)\b", re.IGNORECASE
+)
+STRENGTH_WORDS = re.compile(r"\b(?:strengths?|excels?|elite|outstanding|stands? out)\b", re.IGNORECASE)
+# Verdict wording in fit_for_profile, checked against each weighted metric's
+# match field. Earlier patterns win where they overlap, so "does not clearly
+# meet" counts as not met.
+VERDICT_PATTERNS = (
+    ("none", re.compile(
+        r"does not clearly meet|does not meet|doesn't meet|not met|no match|not at all|fails? to meet|"
+        r"lower half|\bnot on\b", re.IGNORECASE)),
+    ("clear", re.compile(r"clearly meets?|clearly met|clear match|fully meets?|fully met", re.IGNORECASE)),
+    ("partial", re.compile(r"only partly|partly|partially|partial match|to some extent", re.IGNORECASE)),
+)
+VERDICT_CLAUSES = re.compile(r", but |; |: | while |, whereas | but |(?= and not on )", re.IGNORECASE)
+MATCH_VERDICTS = {"clear match": "clear", "partial match": "partial", "no match": "none"}
+VERDICT_WORDS = {"clear": "clearly met", "partial": "only partly met", "none": "not met"}
+INTERNAL_TERMS = re.compile(r"\b(?:fact sheet|json|system prompt)\b", re.IGNORECASE)
+# Section names as the scout sees them, used in messages; the keys are unchanged.
+SECTION_LABELS = {"caveats": "Limitations"}
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
 # Fact-sheet fields a report may not quote, so they are not sources for numbers.
 UNQUOTABLE_FIELDS = ("percentile",)
@@ -101,7 +129,8 @@ def _units(sections: dict) -> list[tuple[str, str]]:
     units = []
     for name, value in sections.items():
         items = value if isinstance(value, list) else SENTENCE_END.split(value)
-        units.extend((name, item.strip()) for item in items if item.strip())
+        label = SECTION_LABELS.get(name, name)
+        units.extend((label, item.strip()) for item in items if item.strip())
     return units
 
 
@@ -123,6 +152,43 @@ def _metric_entries(fact_sheet: dict) -> dict[str, dict]:
     return entries
 
 
+def _verdict_spans(clause: str) -> list[tuple[int, int, str]]:
+    """Return (start, end, verdict) for the verdict wording in a clause, without overlaps."""
+    spans: list[tuple[int, int, str]] = []
+    for verdict, pattern in VERDICT_PATTERNS:
+        for match in pattern.finditer(clause):
+            if not any(match.start() < end and start < match.end() for start, end, _ in spans):
+                spans.append((match.start(), match.end(), verdict))
+    return spans
+
+
+def verdict_problems(text: str, entries: dict[str, dict]) -> list[tuple[str, str, str]]:
+    """Return (metric, stated verdict, clause) where fit wording contradicts a match field.
+
+    Each clause (split at "but", ";", ":", "while" and "and not on") that has
+    verdict wording assigns it to the weighted metrics it names, each taking
+    the nearest verdict wording in that clause.
+    """
+    found = []
+    for clause in VERDICT_CLAUSES.split(text):
+        spans = _verdict_spans(clause)
+        if not spans:
+            continue
+        for metric, pattern in _ALIAS_PATTERNS.items():
+            match_field = entries.get(metric, {}).get("match")
+            if match_field is None:
+                continue
+            for mention in pattern.finditer(clause):
+                def distance(span):
+                    start, end, _ = span
+                    return max(start - mention.end(), mention.start() - end, 0)
+                stated = min(spans, key=distance)[2]
+                if stated != MATCH_VERDICTS[match_field]:
+                    found.append((metric, stated, clause.strip()))
+                break
+    return found
+
+
 def _short(text: str, limit: int = 90) -> str:
     return text if len(text) <= limit else text[: limit - 3] + "..."
 
@@ -135,9 +201,16 @@ def check_grounding(report) -> GroundingResult:
     one metric, a number or rank phrase that belongs to a different metric; a
     rank phrase that is not in the fact sheet; a fact-sheet caveat missing
     from the caveats section; a weighted metric not named in fit_for_profile.
+    Also a failure: in fit_for_profile, describing a weighted metric as
+    clearly met, partly met or not met when its match field says otherwise.
+    Also a failure: in a sentence or bullet naming exactly one strongest or
+    weakest area, a level ("below the group", "around the middle", "above
+    the group") that is not that metric's level.
     Warnings: an ordinal or a number next to "percentile"; an
     outside-knowledge term; a low-reliability metric mentioned in the report
-    but not named in the caveats section.
+    but not named in the caveats section; calling a metric a weakness (or a
+    strength) when its level is not below (or above) the group; mentioning
+    the fact sheet or other internals.
     """
     sheet, sections = report.fact_sheet, report.sections
     problems: list[str] = []
@@ -161,7 +234,10 @@ def check_grounding(report) -> GroundingResult:
         problems.append(f'The number "{number}" in {section} is not in the fact sheet.')
 
     # 3. Rank phrases must match a fact-sheet rank phrase exactly.
-    phrases = sorted({entry["rank"] for entry in entries.values()}, key=len, reverse=True)
+    metric_ranks = {entry["rank"] for entry in entries.values()}
+    shortlist_rank = sheet["shortlist"].get("rank_text")
+    phrases = sorted(metric_ranks | ({shortlist_rank} if shortlist_rank else set()), key=len, reverse=True)
+    metric_phrases = sorted(metric_ranks, key=len, reverse=True)
     for section, text in units:
         for match in RANK_PHRASE.finditer(text):
             rest = text[match.start():].lower()
@@ -175,7 +251,7 @@ def check_grounding(report) -> GroundingResult:
     # phrases must be that metric's.
     general = {
         number
-        for key in ("player", "shortlist", "fit", "caveats")
+        for key in ("player", "shortlist", "fit", "reliability_minutes", "caveats")
         for text in _strings(sheet[key])
         for number in _numbers(text)
     }
@@ -200,16 +276,49 @@ def check_grounding(report) -> GroundingResult:
         own_rank = entries.get(metric, {}).get("rank", "").lower()
         for match in RANK_PHRASE.finditer(text):
             rest = text[match.start():].lower()
-            if any(rest.startswith(p.lower()) for p in phrases) and not (own_rank and rest.startswith(own_rank)):
+            if any(rest.startswith(p.lower()) for p in metric_phrases) and not (own_rank and rest.startswith(own_rank)):
                 problems.append(
                     f"In {section}, \"{_short(text)}\" gives {name} a rank phrase that belongs to another metric."
                 )
+
+    # Levels of strongest and weakest areas.
+    for section, text in units:
+        named = metrics_named(text)
+        if len(named) != 1:
+            continue
+        (metric,) = named
+        level = entries.get(metric, {}).get("level")
+        if level is None:
+            continue
+        name = METRIC_NAMES[metric]
+        stated = {match.group().lower() for match in LEVEL_PATTERN.finditer(text)}
+        own = "around the middle" if level == LEVEL_PHRASES[1] else level
+        wrong = sorted(stated - {own})
+        if wrong:
+            problems.append(
+                f'In {section}, "{_short(text)}" says {name} is {wrong[0]}, but it is {level}.'
+            )
+        elif own not in stated:
+            if WEAKNESS_WORDS.search(text) and level != LEVEL_PHRASES[0]:
+                warnings.append(f"{section} calls {name} a weakness, but it is {level}.")
+            if STRENGTH_WORDS.search(text) and level != LEVEL_PHRASES[2]:
+                warnings.append(f"{section} calls {name} a strength, but it is {level}.")
+
+    # Fit verdicts: wording in fit_for_profile must agree with each weighted metric's match.
+    for section, text in units:
+        if section != "fit_for_profile":
+            continue
+        for metric, stated, clause in verdict_problems(text, entries):
+            problems.append(
+                f'In fit_for_profile, "{_short(clause)}" describes {METRIC_NAMES[metric]} as '
+                f'{VERDICT_WORDS[stated]}, but its match is "{entries[metric]["match"]}".'
+            )
 
     # 4. Every caveat appears verbatim in the caveats section.
     caveat_text = " ".join(_section_text(sections.get("caveats", "")).split())
     for caveat in sheet["caveats"]:
         if " ".join(caveat.split()) not in caveat_text:
-            problems.append(f'The caveats section is missing the caveat: "{caveat}"')
+            problems.append(f'The Limitations section is missing the limitation: "{caveat}"')
 
     # 5. Every weighted metric is named in fit_for_profile.
     fit_named = metrics_named(_section_text(sections.get("fit_for_profile", "")))
@@ -223,6 +332,8 @@ def check_grounding(report) -> GroundingResult:
             warnings.append(f'{section} uses the ordinal "{match.group()}"; write ranks as numbers.')
         for match in PERCENTILE_NUMBER.finditer(text):
             warnings.append(f'{section} quotes a percentile ("{match.group()}"); use rank phrases instead.')
+        for match in INTERNAL_TERMS.finditer(text):
+            warnings.append(f'{section} mentions "{match.group()}"; write to the scout without internals.')
         for match in OUTSIDE_PATTERN.finditer(text):
             warnings.append(
                 f'{section} mentions "{match.group()}", which the fact sheet does not cover.'
@@ -233,7 +344,7 @@ def check_grounding(report) -> GroundingResult:
         if entries.get(metric, {}).get("reliability") == "low":
             warnings.append(
                 f"{METRIC_NAMES[metric]} has low reliability and is mentioned, "
-                "but the caveats section does not name it."
+                "but the Limitations section does not name it."
             )
 
     status = "failed" if problems else "warnings" if warnings else "verified"

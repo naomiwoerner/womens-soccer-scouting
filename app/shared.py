@@ -1,0 +1,71 @@
+"""Streamlit-specific helpers shared by the app's pages: cached resources and data."""
+
+import sqlite3
+from pathlib import Path
+
+import streamlit as st
+
+from src import llm
+from src.eda import metric_reliability
+from src.fit import DEFAULT_MIN_MINUTES
+from src.fit_finder import APP_TIMEOUT_SECONDS, ParseOutcome, parse_request
+
+DB_PATH = Path(__file__).resolve().parents[1] / "data" / "scouting.db"
+
+
+@st.cache_resource
+def get_connection() -> sqlite3.Connection:
+    """Return one read-only connection to scouting.db, shared across reruns and sessions.
+
+    mode=ro makes SQLite refuse every write. check_same_thread=False because
+    Streamlit runs each rerun in a worker thread.
+    """
+    return sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True, check_same_thread=False)
+
+
+@st.cache_data(show_spinner=False)
+def reliability_tiers() -> dict[str, str]:
+    """Return each metric's reliability tier at 600 minutes (slow to compute, so cached)."""
+    table = metric_reliability(get_connection(), DEFAULT_MIN_MINUTES)
+    return dict(zip(table["metric"], table["tier"]))
+
+
+def model_status() -> tuple[bool, str]:
+    """Return (has_key, label): the active provider and model, or why the app is offline."""
+    try:
+        provider, model = llm.active_model()
+        if llm.has_api_key():
+            return True, f"{provider} · {model}"
+        return False, f"Offline mode (no {llm.KEY_NAMES[provider]})"
+    except llm.LLMError as error:
+        return False, f"Offline mode ({error})"
+
+
+class _NotCached(Exception):
+    """Carries a parse outcome out of the cached function so Streamlit does not cache it."""
+
+    def __init__(self, outcome: ParseOutcome):
+        super().__init__("not cached")
+        self.outcome = outcome
+
+
+@st.cache_data(show_spinner=False, max_entries=500)
+def _cached_parse(text: str, provider_model: str, has_key: bool) -> ParseOutcome:
+    outcome = parse_request(text, has_key, timeout=APP_TIMEOUT_SECONDS)
+    if not outcome.cacheable:
+        raise _NotCached(outcome)  # exceptions are never cached
+    return outcome
+
+
+def parse(text: str) -> ParseOutcome:
+    """Parse a request, cached by text and model.
+
+    Cached: model answers, model rejections and offline results when no key
+    is configured. Not cached: an offline fallback after a failed or
+    timed-out model call, so the next click tries the model again.
+    """
+    has_key, label = model_status()
+    try:
+        return _cached_parse(text.strip(), label, has_key)
+    except _NotCached as uncached:
+        return uncached.outcome
