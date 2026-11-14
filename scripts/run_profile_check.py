@@ -10,6 +10,10 @@
    player herself; a choice that is no longer valid resets to None.
 4. Hover and table texts contain no "%" outside pass completion, no
    "percentile" and no ordinals.
+5. Clubs: the display-name mapping covers all 12 teams; the club filter
+   includes mid-season transfers under either club; the "all clubs" logic
+   and labels; players sorted A-Z by first name ignoring accents; the start
+   table and its caption.
 
 Run from the project root with: python scripts/run_profile_check.py
 """
@@ -27,6 +31,7 @@ from src import player_profile as pp  # noqa: E402
 from src.eda import metric_reliability  # noqa: E402
 from src.fit import ALLOWED_METRICS, OUTFIELD_GROUPS, SEASON_COLUMNS  # noqa: E402
 from src.fit_finder import METRIC_CATEGORIES  # noqa: E402
+from src.clubs import CLUB_NAMES, alphabetical_key, club_name  # noqa: E402
 from src.metrics import METRICS  # noqa: E402
 from src.report import rank_texts  # noqa: E402
 from src.wording import LEVEL_BOUNDARIES, LEVELS, level  # noqa: E402
@@ -145,8 +150,74 @@ def check_comparisons(conn: sqlite3.Connection) -> None:
     check("the group filter only lists that group", set(pp.player_options(conn, "Striker")["position_group"])
           == {"Striker"} and len(pp.player_options(conn, "Striker")) == 23)
     transfers = options[options["label"].str.contains(" / ")]
-    check("mid-season transfers show their combined teams", len(transfers) == 4, ", ".join(transfers["label"]))
+    check("mid-season transfers show their combined clubs", len(transfers) == 4, ", ".join(transfers["label"]))
     check("an unknown player gives None", pp.load_profile(conn, -1, {}) is None)
+
+
+def check_clubs(conn: sqlite3.Connection) -> None:
+    print("5. Clubs, filter and sort order")
+    teams = {row[0] for row in conn.execute("SELECT team_name FROM teams")}
+    check("the display-name mapping covers all 12 teams, with 12 distinct names",
+          set(CLUB_NAMES) == teams and len(teams) == 12 and len(set(CLUB_NAMES.values())) == 12,
+          ", ".join(f"{k} -> {v}" for k, v in sorted(CLUB_NAMES.items())))
+    choices = pp.club_choices(conn)
+    shown = [club_name(team) for team in choices]
+    check("club chips sorted A-Z by display name", shown == sorted(shown, key=alphabetical_key), ", ".join(shown))
+    options = pp.player_options(conn)
+    check("labels use display names only", not any(raw in label for label in options["label"]
+                                                    for raw in ("WFC", "Bayern München W", "Hoffenheim W")))
+
+    bad = 0
+    for group in options["position_group"].unique():
+        everyone = pp.filter_players(options, group, None)
+        if len(everyone) != (options["position_group"] == group).sum():
+            bad += 1
+        for team in choices:
+            picked = pp.filter_players(options, group, [team])
+            expected = {pid for pid, g, ts in zip(options["player_id"], options["position_group"], options["teams"])
+                        if g == group and team in ts}
+            if set(picked["player_id"]) != expected:
+                bad += 1
+        pair = pp.filter_players(options, group, choices[:2])
+        union = set(pp.filter_players(options, group, [choices[0]])["player_id"]) | set(
+            pp.filter_players(options, group, [choices[1]])["player_id"])
+        if set(pair["player_id"]) != union:
+            bad += 1
+    check("club filter: each club, and two clubs as a union, in every group", bad == 0, f"{bad} problems")
+    agrez = options[options["name"] == "Sara Agrež"].iloc[0]
+    in_both = [team for team in agrez["teams"]
+               if agrez["player_id"] in set(pp.filter_players(options, agrez["position_group"], [team])["player_id"])]
+    check("a mid-season transfer matches either of her clubs", sorted(in_both) == sorted(agrez["teams"])
+          and len(in_both) == 2, ", ".join(in_both))
+
+    check("all clubs: ticked, or no chip chosen", pp.selected_clubs(True, ["Köln"]) is None
+          and pp.selected_clubs(False, []) is None and pp.selected_clubs(False, ["Köln"]) == ["Köln"])
+    check("club button labels", (pp.clubs_label(True, []), pp.clubs_label(False, ["Köln"]),
+                                 pp.clubs_label(False, ["Köln", "SC Freiburg", "Hoffenheim W"]))
+          == ("All clubs", "1. FC Köln", "3 clubs"))
+
+    names = list(options["name"])
+    check("players sorted A-Z by first name, accents and case ignored", names == sorted(names, key=alphabetical_key))
+    check("accent-aware order: Ü with U, č with c, é with e, ß as ss",
+          alphabetical_key("Tina") < alphabetical_key("Ülla") < alphabetical_key("Vera")
+          and alphabetical_key("Bruna") < alphabetical_key("čarna") < alphabetical_key("Dana")
+          and alphabetical_key("Ada") < alphabetical_key("Amélie") < alphabetical_key("Amy")
+          and alphabetical_key("Grosa") < alphabetical_key("Große") < alphabetical_key("Grosz"))
+    check("byte order would differ (so the accent rule matters)", sorted(names) != names)
+
+    strikers = pp.filter_players(options, "Striker", None)
+    table = pp.start_table(strikers)
+    check("start table: Player, Club, Minutes, Matches in the list's order",
+          list(table.columns) == ["Player", "Club", "Minutes", "Matches"] and list(table["Player"]) == list(strikers["name"])
+          and len(table) == 23)
+    check("start caption", pp.start_caption(23, "Striker", True, []) ==
+          "23 strikers · all clubs · click a row to open her profile"
+          and pp.start_caption(4, "Center Back", False, ["Köln"]).startswith("4 center backs · 1. FC Köln ·"))
+    empty_club = next(team for team in choices if pp.filter_players(options, "Striker", [team]).empty) if any(
+        pp.filter_players(options, "Striker", [team]).empty for team in choices) else None
+    check("a club with no strikers gives a friendly message", empty_club is None or
+          pp.no_players_message("Striker", False, [empty_club]).startswith("No strikers with at least 600 minutes"),
+          club_name(empty_club) if empty_club else "every club has a striker")
 
 
 def main() -> None:
@@ -155,6 +226,7 @@ def main() -> None:
         tiers = dict(zip(*[metric_reliability(conn, 600)[c] for c in ("metric", "tier")]))
         check_players(conn, tiers)
         check_comparisons(conn)
+        check_clubs(conn)
     conn.close()
     print()
     if failures:

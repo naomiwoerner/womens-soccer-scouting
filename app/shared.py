@@ -85,3 +85,11 @@ def profile_data(player_id: int) -> dict | None:
     from src.player_profile import load_profile
 
     return load_profile(get_connection(), player_id, reliability_tiers())
+
+
+@st.cache_data(show_spinner=False)
+def profile_club_choices() -> list[str]:
+    """Return the clubs for the Player Profile's club filter, A-Z by display name."""
+    from src.player_profile import club_choices
+
+    return club_choices(get_connection())

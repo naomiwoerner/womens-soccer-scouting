@@ -8,11 +8,21 @@ import sqlite3
 
 import streamlit as st
 
-from app.shared import DB_PATH, profile_data, profile_player_options
+from app.shared import DB_PATH, profile_club_choices, profile_data, profile_player_options
+from src.clubs import club_name
 from src.fit import GROUP_LABELS, OUTFIELD_GROUPS
 from src.player_profile import (
+    COMPARE_NOTE,
     LESS_DEPENDABLE_CHART_CAPTION,
     RADAR_CAPTION,
+    STEPS_HINT,
+    clicked_player,
+    clubs_label,
+    filter_players,
+    no_players_message,
+    selected_clubs,
+    start_caption,
+    start_table,
     comparison_options,
     comparison_table,
     header_captions,
@@ -25,30 +35,82 @@ from src.player_profile import (
 
 logger = logging.getLogger(__name__)
 state = st.session_state
-ALL_GROUPS = "All positions"
 PLAYER_KEY, GROUP_KEY, COMPARE_KEY = "profile_player", "profile_group", "profile_compare"
+ALL_CLUBS_KEY, CLUBS_KEY, TABLE_NONCE = "profile_all_clubs", "profile_clubs", "profile_table_nonce"
+state.setdefault(ALL_CLUBS_KEY, True)
+state.setdefault(CLUBS_KEY, [])
+state.setdefault(TABLE_NONCE, 0)
+
+
+def _all_clubs_changed() -> None:
+    """Ticking "all clubs" clears the chips; unticking with no chip chosen keeps all clubs."""
+    if state[ALL_CLUBS_KEY]:
+        state[CLUBS_KEY] = []
+    elif not state[CLUBS_KEY]:
+        state[ALL_CLUBS_KEY] = True
+
+
+def _clubs_changed() -> None:
+    """Choosing a chip turns "all clubs" off; clearing every chip turns it back on."""
+    state[ALL_CLUBS_KEY] = not state[CLUBS_KEY]
+
+
+def club_filter() -> list[str] | None:
+    """Show the club popover; return the clubs to filter by, or None for all clubs."""
+    choices = profile_club_choices()
+    label = clubs_label(state[ALL_CLUBS_KEY], state[CLUBS_KEY])
+    with st.popover(label, icon=":material/shield:", width="stretch"):
+        st.checkbox("Show players from all clubs", key=ALL_CLUBS_KEY, on_change=_all_clubs_changed)
+        st.pills("Clubs", choices, key=CLUBS_KEY, selection_mode="multi", format_func=club_name,
+                 on_change=_clubs_changed, label_visibility="collapsed")
+    return selected_clubs(state[ALL_CLUBS_KEY], state[CLUBS_KEY])
 
 
 def choose_player():
-    """Show the group filter and player picker; return (options, chosen player id or None)."""
-    group = st.selectbox("Position group", [ALL_GROUPS, *OUTFIELD_GROUPS], key=GROUP_KEY)
-    options = profile_player_options(None if group == ALL_GROUPS else group)
-    if options.empty:
-        st.info("No players with at least 600 minutes in this position group.")
-        return options, None
-    labels = dict(zip(options["player_id"], options["label"]))
-    state[PLAYER_KEY] = valid_choice(state.get(PLAYER_KEY), options)  # reset if the filter removed her
-    player_id = st.selectbox(
-        "Player", list(labels), key=PLAYER_KEY, index=None, placeholder="Type a name to search",
-        format_func=lambda pid: labels[pid],
-    )
-    return options, player_id
+    """Show the filter row; return (group, clubs, matching players, chosen player id or None)."""
+    group_column, clubs_column, player_column = st.columns(3, vertical_alignment="bottom")
+    with group_column:
+        group = st.selectbox("Position group", OUTFIELD_GROUPS, key=GROUP_KEY, index=None,
+                             placeholder="Choose a position group")
+    if group is None:
+        return None, None, None, None
+    with clubs_column:
+        clubs = club_filter()
+    players = filter_players(profile_player_options(None), group, clubs)
+    state[PLAYER_KEY] = valid_choice(state.get(PLAYER_KEY), players)  # reset if she no longer matches
+    labels = dict(zip(players["player_id"], players["label"]))
+    with player_column:
+        player_id = st.selectbox("Player", list(labels), key=PLAYER_KEY, index=None,
+                                 placeholder="Type a name to search", format_func=lambda pid: labels[pid],
+                                 disabled=players.empty)
+    return group, clubs, players, player_id
+
+
+def _row_clicked() -> None:
+    """Table callback: open the clicked player's profile (runs before the widgets are drawn)."""
+    key = f"profile_table_{state[TABLE_NONCE]}"
+    rows = list(state[key]["selection"]["rows"]) if key in state else []
+    player_id = clicked_player(state.get("profile_table_ids", []), rows)
+    if player_id is not None:
+        state[PLAYER_KEY] = player_id
+        state[TABLE_NONCE] += 1  # a fresh table next time, so an old click is not replayed
+
+
+def start_list(group: str, clubs: list[str] | None, players) -> None:
+    """Show the matching players as a table; clicking a row opens her profile."""
+    if players.empty:
+        st.info(no_players_message(group, state[ALL_CLUBS_KEY], state[CLUBS_KEY]))
+        return
+    st.caption(start_caption(len(players), group, state[ALL_CLUBS_KEY], state[CLUBS_KEY]))
+    state["profile_table_ids"] = [int(pid) for pid in players["player_id"]]
+    st.dataframe(start_table(players), hide_index=True, width="stretch", on_select=_row_clicked,
+                 selection_mode="single-row", key=f"profile_table_{state[TABLE_NONCE]}")
 
 
 def header(profile: dict) -> None:
     st.header(profile["name"], anchor=False)
     st.markdown(
-        f"{' / '.join(profile['teams'])} · {profile['position_group']} · "
+        f"{' / '.join(profile['clubs'])} · {profile['position_group']} · "
         f"{profile['minutes']} minutes · {profile['matches']} matches"
     )
     for caption in header_captions(profile):
@@ -62,8 +124,9 @@ def comparison(profile: dict) -> None:
     labels = dict(zip(options["player_id"], options["label"]))
     state[COMPARE_KEY] = valid_choice(state.get(COMPARE_KEY), options)  # reset if no longer valid
     other_id = st.selectbox(
-        f"Another player from the {GROUP_LABELS[profile['position_group']]}", list(labels), key=COMPARE_KEY,
-        index=None, placeholder="Choose a player to compare", format_func=lambda pid: labels[pid],
+        f"Another player from the {GROUP_LABELS[profile['position_group']]} (all clubs)", list(labels),
+        key=COMPARE_KEY, index=None, placeholder="Choose a player to compare", format_func=lambda pid: labels[pid],
+        help=COMPARE_NOTE,
     )
     if other_id is None:
         return
@@ -84,13 +147,16 @@ def render() -> None:
         st.error("The database (data/scouting.db) was not found. Rebuild it with scripts/build_db.py.")
         return
     try:
-        _, player_id = choose_player()
+        group, clubs, players, player_id = choose_player()
     except sqlite3.Error:
         logger.exception("Player Profile: database read failed")
         st.error("The player list could not be read from the database.")
         return
+    if group is None:
+        st.caption(STEPS_HINT)
+        return
     if player_id is None:
-        st.info("Choose a player to see her profile.")
+        start_list(group, clubs, players)
         return
     profile = profile_data(int(player_id))
     if profile is None:

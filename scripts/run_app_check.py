@@ -95,8 +95,8 @@ def check_edits() -> None:
 
 def check_display(conn) -> None:
     print("3. Labels, flags, breakdown")
-    check("teams after a move", ff.format_teams("VfL Wolfsburg WFC,Köln") == "VfL Wolfsburg WFC / Köln"
-          and ff.format_teams("Köln") == "Köln")
+    check("teams after a move, with display club names", ff.format_teams("VfL Wolfsburg WFC,Köln")
+          == "VfL Wolfsburg / 1. FC Köln" and ff.format_teams("Köln") == "1. FC Köln")
     check("Fit column: label and score only", ff.fit_text(78.69) == "Strong fit · 78.7/100")
     check("label agrees with the one-decimal score", ff.fit_text(84.96) == "Excellent fit · 85.0/100"
           and ff.fit_text(84.94) == "Strong fit · 84.9/100")
@@ -617,16 +617,54 @@ def check_profile_page() -> None:
             check(f"{label}: no exception or error", not at.exception and not at.error,
                   "; ".join([e.value for e in at.exception] + [e.value for e in at.error]))
 
-        clean("load")
-        check("page loads with the picker and a prompt to choose", [t.value for t in at.title] == ["Player Profile"]
-              and len(at.selectbox(key="profile_player").options) == 168
-              and any("Choose a player" in i.value for i in at.info))
+        def player_box():
+            return at.selectbox(key="profile_player")
 
-        at.selectbox(key="profile_player").set_value(ids["Lea Schüller"]).run()
+        def club_label():
+            return at.get("popover")[0].proto.popover.label
+
+        clean("load")
+        check("no group: only the steps line, nothing below",
+              any(c.value == pp.STEPS_HINT for c in at.caption) and not at.get("popover") and not at.dataframe
+              and not at.get("plotly_chart") and len(at.selectbox) == 1
+              and at.selectbox(key="profile_group").value is None
+              and "All positions" not in at.selectbox(key="profile_group").options)
+
+        at.selectbox(key="profile_group").set_value("Striker").run()
+        clean("pick a group")
+        check("group picked: club button 'All clubs', 23 strikers in the picker and the start table",
+              club_label() == "All clubs" and len(player_box().options) == 23 and len(at.dataframe) == 1
+              and len(at.dataframe[0].value) == 23 and list(at.dataframe[0].value.columns) == list(pp.TABLE_START)
+              and any(c.value == "23 strikers · all clubs · click a row to open her profile" for c in at.caption))
+
+        at.button_group(key="profile_clubs").set_value(["Bayern München W", "VfL Wolfsburg WFC"]).run()
+        clean("pick two clubs")
+        allowed = {"FC Bayern München", "VfL Wolfsburg"}
+        check("two clubs via the chips: 'all clubs' off, button '2 clubs', only their players",
+              at.checkbox(key="profile_all_clubs").value is False and club_label() == "2 clubs"
+              and len(player_box().options) > 0
+              and all(set(label[label.index("(") + 1:-1].split(" / ")) & allowed for label in player_box().options))
+        at.checkbox(key="profile_all_clubs").check().run()
+        clean("select all clubs")
+        check("ticking 'all clubs' clears the chips", at.button_group(key="profile_clubs").value == []
+              and club_label() == "All clubs" and len(player_box().options) == 23)
+
+        table = at.dataframe[0]
+        from streamlit.proto.Dataframe_pb2 import Dataframe
+        check("start table rows are clickable (single-row selection)",
+              list(table.proto.selection_mode) == [Dataframe.SINGLE_ROW], str(list(table.proto.selection_mode)))
+        table_ids = at.session_state["profile_table_ids"]
+        check("a clicked row maps to that row's player (the click itself is a browser test)",
+              pp.clicked_player(table_ids, [0]) == ids[table.value["Player"].iloc[0]]
+              and pp.clicked_player(table_ids, [5]) == ids[table.value["Player"].iloc[5]]
+              and pp.clicked_player(table_ids, []) is None and pp.clicked_player(table_ids, [99]) is None)
+
+        player_box().set_value(ids["Lea Schüller"]).run()
         clean("select a player")
-        check("player selected: header, pizza and 14-row table",
-              any(h.value == "Lea Schüller" for h in at.header) and len(at.get("plotly_chart")) == 1
-              and len(at.dataframe) == 1 and len(at.dataframe[0].value) == 14
+        check("player selected: header with display club, pizza and 14-row table",
+              any(h.value == "Lea Schüller" for h in at.header)
+              and any("FC Bayern München · Striker" in m.value for m in at.markdown)
+              and len(at.get("plotly_chart")) == 1 and len(at.dataframe) == 1 and len(at.dataframe[0].value) == 14
               and list(at.dataframe[0].value.columns) == list(pp.TABLE_COLUMNS))
         captions = [c.value for c in at.caption]
         check("small-group caption, lighter-slice caption and less-dependable note",
@@ -634,8 +672,8 @@ def check_profile_page() -> None:
               and any(pp.LESS_DEPENDABLE_CHART_CAPTION in c for c in captions)
               and any(i.value.startswith("Less dependable statistics:") for i in at.info))
         compare = at.selectbox(key="profile_compare")
-        check("comparison: 22 other strikers, not her, empty by default",
-              len(compare.options) == 22 and compare.value is None
+        check("comparison: 22 other strikers from all clubs, not her, empty by default",
+              len(compare.options) == 22 and compare.value is None and "(all clubs)" in compare.proto.label
               and not any(o.startswith("Lea Schüller") for o in compare.options))
         compare.set_value(ids["Alexandra Popp"]).run()
         clean("select a comparison player")
@@ -646,20 +684,25 @@ def check_profile_page() -> None:
         check("no percentiles or ordinals on the page", "percentile" not in shown.lower()
               and not pp.ORDINAL.search(shown))
 
-        at.selectbox(key="profile_group").set_value("Center Back").run()
-        clean("switch the group filter")
-        check("group filter: player and comparison reset, only center backs listed",
-              at.selectbox(key="profile_player").value is None
+        at.button_group(key="profile_clubs").set_value(["VfL Wolfsburg WFC"]).run()
+        clean("club filter that excludes her")
+        check("she no longer matches: player and comparison reset, start table for VfL Wolfsburg",
+              player_box().value is None and club_label() == "VfL Wolfsburg"
               and ("profile_compare" not in at.session_state or at.session_state["profile_compare"] is None)
-              and len(at.selectbox(key="profile_player").options) == 37
-              and any("Choose a player" in i.value for i in at.info))
+              and len(at.dataframe) == 1 and set(at.dataframe[0].value["Club"]) == {"VfL Wolfsburg"})
 
-        at.selectbox(key="profile_group").set_value("All positions").run()
-        at.selectbox(key="profile_player").set_value(ids["Sara Agrež"]).run()
-        clean("a mid-season transfer")
+        at.selectbox(key="profile_group").set_value("Center Back").run()
+        at.button_group(key="profile_clubs").set_value(["Köln"]).run()
+        clean("a club with a mid-season transfer")
+        check("transfer included under her second club", "Sara Agrež (VfL Wolfsburg / 1. FC Köln)" in player_box().options)
+        player_box().set_value(ids["Sara Agrež"]).run()
         check("transfer player: both clubs in the header and the two-clubs caption",
-              any("VfL Wolfsburg WFC / Köln" in m.value for m in at.markdown)
-              and any(c.value.startswith("Two clubs in one season:") for c in at.caption))
+              any("VfL Wolfsburg / 1. FC Köln" in m.value for m in at.markdown)
+              and any(c.value.startswith("Two clubs in one season: her figures combine her matches for VfL Wolfsburg "
+                                         "and 1. FC Köln") for c in at.caption))
+        at.selectbox(key="profile_group").set_value("Striker").run()
+        clean("switch the group filter")
+        check("group switch: the center back is reset", player_box().value is None)
 
 
 def main() -> None:

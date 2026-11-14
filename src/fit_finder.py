@@ -26,6 +26,7 @@ from src.fit import (
     fit_label,
     validate_requirement,
 )
+from src.clubs import display_teams
 from src.llm import deadline_in
 from src.wording import LESS_DEPENDABLE_BADGE, LESS_DEPENDABLE_CAPTION, LOW_RELIABILITY_NOTE  # noqa: F401
 from src.report import ScoutingReport, build_fact_sheet, generate_report, offline_report
@@ -291,8 +292,8 @@ def request_for_report(request_text: str | None, parsed: dict | None, group: str
 
 
 def format_teams(teams: str) -> str:
-    """Return a team string for display: "A,B" (a mid-season move) becomes "A / B"."""
-    return " / ".join(part.strip() for part in teams.split(",") if part.strip())
+    """Return a team string for display with clean club names (src.clubs): "A,B" becomes "A / B"."""
+    return display_teams(teams)
 
 
 def format_score(score: float) -> str:

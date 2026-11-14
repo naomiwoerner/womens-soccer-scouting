@@ -14,8 +14,9 @@ import sqlite3
 import pandas as pd
 import plotly.graph_objects as go
 
+from src.clubs import alphabetical_key, club_name, display_teams, team_list
 from src.fit import ALLOWED_METRICS, GROUP_LABELS, METRIC_NAMES, SEASON_COLUMNS
-from src.fit_finder import METRIC_CATEGORIES, SHORT_METRIC_NAMES, format_teams
+from src.fit_finder import METRIC_CATEGORIES, SHORT_METRIC_NAMES
 from src.report import SMALL_POOL, rank_texts
 from src.wording import (
     LESS_DEPENDABLE_BADGE,
@@ -53,23 +54,99 @@ RADAR_CAPTION = (
     "The shape depends on the order of the axes, so compare the two players axis by axis, not by area."
 )
 TABLE_COLUMNS = ("Metric", "Per 90 minutes", "Rank", "Level", "Reliability")
+TABLE_START = ("Player", "Club", "Minutes", "Matches")
 ORDINAL = re.compile(r"\b\d+(?:st|nd|rd|th)\b", re.IGNORECASE)
 
 
-def player_options(conn: sqlite3.Connection, group: str | None = None) -> pd.DataFrame:
-    """Return the players with at least 600 minutes (optionally one group), sorted by name.
+STEPS_HINT = (
+    "Choose a position group, narrow the clubs if you like, then pick a player "
+    "(or click one in the list that appears)."
+)
+COMPARE_NOTE = "All clubs: the comparison is not limited by the club filter above."
 
-    Columns: player_id, label ("Name (Team)", combined teams after a
-    mid-season move), position_group.
+
+def player_options(conn: sqlite3.Connection, group: str | None = None) -> pd.DataFrame:
+    """Return the players with at least 600 minutes (optionally one group), A-Z by first name.
+
+    Sorting ignores accents and case (Ü with U, č with c). Columns:
+    player_id, name, teams (StatsBomb names, both after a mid-season move),
+    clubs (display names, "A / B"), label ("First Last (Club)"),
+    position_group, minutes, matches.
     """
-    query = "SELECT player_id, player_name, teams, position_group FROM player_season_p90"
+    query = "SELECT player_id, player_name, teams, position_group, minutes, matches FROM player_season_p90"
     params: tuple = ()
     if group is not None:
         query += " WHERE position_group = ?"
         params = (group,)
-    table = pd.read_sql_query(query + " ORDER BY player_name", conn, params=params)
-    table["label"] = [f"{name} ({format_teams(teams)})" for name, teams in zip(table["player_name"], table["teams"])]
-    return table[["player_id", "label", "position_group"]]
+    table = pd.read_sql_query(query, conn, params=params)
+    table = table.iloc[sorted(range(len(table)), key=lambda i: alphabetical_key(table["player_name"].iloc[i]))]
+    table = table.reset_index(drop=True).rename(columns={"player_name": "name"})
+    table["clubs"] = [display_teams(teams) for teams in table["teams"]]
+    table["teams"] = [team_list(teams) for teams in table["teams"]]
+    table["label"] = [f"{name} ({clubs})" for name, clubs in zip(table["name"], table["clubs"])]
+    return table[["player_id", "name", "teams", "clubs", "label", "position_group", "minutes", "matches"]]
+
+
+def club_choices(conn: sqlite3.Connection) -> list[str]:
+    """Return the StatsBomb names of all clubs, sorted A-Z by display name."""
+    teams = [row[0] for row in conn.execute("SELECT team_name FROM teams")]
+    return sorted(teams, key=lambda team: alphabetical_key(club_name(team)))
+
+
+def selected_clubs(all_clubs: bool, clubs: list[str] | None) -> list[str] | None:
+    """Return the clubs to filter by, or None for all clubs (all ticked, or no chip chosen)."""
+    return None if all_clubs or not clubs else list(clubs)
+
+
+def clubs_label(all_clubs: bool, clubs: list[str] | None) -> str:
+    """Return the club filter's state: "All clubs", the club's name, or "3 clubs"."""
+    chosen = selected_clubs(all_clubs, clubs)
+    if chosen is None:
+        return "All clubs"
+    return club_name(chosen[0]) if len(chosen) == 1 else f"{len(chosen)} clubs"
+
+
+def filter_players(options: pd.DataFrame, group: str, clubs: list[str] | None) -> pd.DataFrame:
+    """Return the players in a group who played for any of the clubs (all clubs if None).
+
+    A mid-season transfer matches if either of her clubs is selected.
+    """
+    rows = options[options["position_group"] == group]
+    if clubs is not None:
+        wanted = set(clubs)
+        rows = rows[[bool(wanted & set(teams)) for teams in rows["teams"]]]
+    return rows.reset_index(drop=True)
+
+
+def clicked_player(table_ids: list[int], rows: list[int]) -> int | None:
+    """Return the player in the clicked row of the start table, or None if nothing valid was clicked."""
+    return table_ids[rows[0]] if rows and 0 <= rows[0] < len(table_ids) else None
+
+
+def start_table(players: pd.DataFrame) -> pd.DataFrame:
+    """Return the start-state table: Player, Club, Minutes, Matches, in the list's order."""
+    table = pd.DataFrame({
+        "Player": list(players["name"]),
+        "Club": list(players["clubs"]),
+        "Minutes": [int(round(m)) for m in players["minutes"]],
+        "Matches": [int(m) for m in players["matches"]],
+    })
+    return table[list(TABLE_START)]
+
+
+def start_caption(count: int, group: str, all_clubs: bool, clubs: list[str] | None) -> str:
+    """Return the line above the start table, e.g. "23 strikers · all clubs · click a row to open her profile"."""
+    where = clubs_label(all_clubs, clubs)
+    where = where[:1].lower() + where[1:] if where == "All clubs" else where
+    return f"{count} {GROUP_LABELS[group]} · {where} · click a row to open her profile"
+
+
+def no_players_message(group: str, all_clubs: bool, clubs: list[str] | None) -> str:
+    """Return the message for a club filter that leaves no players in the group."""
+    return (
+        f"No {GROUP_LABELS[group]} with at least 600 minutes played for {clubs_label(all_clubs, clubs)}. "
+        "Choose other clubs or tick \"Show players from all clubs\"."
+    )
 
 
 def comparison_options(options: pd.DataFrame, group: str, player_id: int) -> pd.DataFrame:
@@ -118,11 +195,12 @@ def load_profile(conn: sqlite3.Connection, player_id: int, tiers: dict[str, str]
             "level": level(percentile, pool),
             "reliability": tiers.get(metric, "moderate"),
         })
-    teams = season["teams"].split(",")
+    teams = team_list(season["teams"])
     return {
         "player_id": player_id,
         "name": season["player_name"],
         "teams": teams,
+        "clubs": [club_name(team) for team in teams],
         "position_group": group,
         "group_label": GROUP_LABELS[group],
         "pool_size": pool,
@@ -135,8 +213,8 @@ def load_profile(conn: sqlite3.Connection, player_id: int, tiers: dict[str, str]
 def header_captions(profile: dict) -> list[str]:
     """Return the plain-language notes under the header: two clubs, small comparison group."""
     captions = []
-    if len(profile["teams"]) > 1:
-        captions.append(two_clubs_caveat(profile["teams"]))
+    if len(profile["clubs"]) > 1:
+        captions.append(two_clubs_caveat(profile["clubs"]))
     if profile["pool_size"] < SMALL_POOL:
         captions.append(small_group_caveat(profile["pool_size"], profile["group_label"]))
     return captions
