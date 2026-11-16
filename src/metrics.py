@@ -46,10 +46,12 @@ EVENT_COLUMNS = [
     "location",
     "shot_statsbomb_xg",
     "shot_type",
+    "shot_outcome",
     "shot_key_pass_id",
     "pass_outcome",
     "pass_end_location",
     "pass_assisted_shot_id",
+    "pass_goal_assist",
     "carry_end_location",
     "dribble_outcome",
     "duel_type",
@@ -130,6 +132,31 @@ METRICS = [
 ]
 
 
+@dataclass(frozen=True)
+class DisplayTotal:
+    """A season count shown to scouts but never used for scoring.
+
+    Stored in player_match, summed (not per 90) in player_season_p90 and
+    listed in metric_definitions with display_only = 1. It is deliberately
+    not in METRICS, so it never reaches ALLOWED_METRICS, the percentiles,
+    the fit score, the parser or the reports.
+    """
+
+    name: str
+    definition: str
+
+
+DISPLAY_TOTALS = [
+    DisplayTotal(
+        "goals",
+        "Shots with a Goal outcome, including penalties. Own goals are separate event types "
+        "and are not counted.",
+    ),
+    DisplayTotal("penalty_goals", "Goals scored from penalties (Penalty shots with a Goal outcome)."),
+    DisplayTotal("assists", "Passes that StatsBomb marks as the assist for a goal (pass_goal_assist)."),
+]
+
+
 def _x_coordinates(locations: pd.Series, mask: pd.Series) -> pd.Series:
     """Return the x coordinate of each location where mask is true, NaN elsewhere."""
     x = pd.Series(np.nan, index=locations.index, dtype=float)
@@ -153,6 +180,7 @@ def player_match_stats(events: pd.DataFrame) -> pd.DataFrame:
 
     is_shot = event_type == "Shot"
     is_penalty = player_events["shot_type"] == "Penalty"
+    is_goal = is_shot & (player_events["shot_outcome"] == "Goal")
     is_pass = event_type == "Pass"
     is_carry = event_type == "Carry"
     is_complete_pass = is_pass & player_events["pass_outcome"].isna()
@@ -197,6 +225,10 @@ def player_match_stats(events: pd.DataFrame) -> pd.DataFrame:
         ball_recoveries=(event_type == "Ball Recovery")
         & ~player_events["ball_recovery_recovery_failure"].eq(True),
         aerial_duels_won=player_events[AERIAL_WON_COLUMNS].eq(True).any(axis=1),
+        # Display-only totals (DISPLAY_TOTALS).
+        goals=is_goal,
+        penalty_goals=is_goal & is_penalty,
+        assists=is_pass & player_events["pass_goal_assist"].eq(True),
     )
     return stats.groupby(["match_id", "player_id"], as_index=False).sum()
 

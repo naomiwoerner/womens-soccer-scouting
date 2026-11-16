@@ -176,10 +176,12 @@ def main() -> None:
     pd.set_option("display.width", 250, "display.max_columns", None)
     problems = []
     with sqlite3.connect(DB_PATH) as connection:
-        defined = {row[0] for row in connection.execute("SELECT metric_name FROM metric_definitions")}
+        # Display-only rows (goals, assists) are never scored, so they are left out here.
+        defined = {row[0] for row in connection.execute(
+            "SELECT metric_name FROM metric_definitions WHERE display_only = 0")}
         expected_allowed = defined - set(fit.EXCLUDED_METRICS)
         if set(fit.ALLOWED_METRICS) != expected_allowed:
-            problems.append("ALLOWED_METRICS does not match metric_definitions minus xg and shots")
+            problems.append("ALLOWED_METRICS does not match the scoring rows of metric_definitions minus xg and shots")
 
         recomputed = pandas_percentiles(connection)
         problems += check_percentiles_match_view(connection, recomputed)

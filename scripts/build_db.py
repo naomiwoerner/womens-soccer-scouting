@@ -14,7 +14,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.data_loader import EVENTS_PATH, LINEUPS_PATH, MATCHES_PATH  # noqa: E402
-from src.metrics import EVENT_COLUMNS, EVENT_TYPES, METRICS, build_player_match  # noqa: E402
+from src.metrics import DISPLAY_TOTALS, EVENT_COLUMNS, EVENT_TYPES, METRICS, build_player_match  # noqa: E402
 from src.minutes import compute_minutes  # noqa: E402
 from src.positions import position_minutes, primary_positions  # noqa: E402
 from src.validation import run_validation  # noqa: E402
@@ -31,6 +31,7 @@ def player_match_columns_sql() -> str:
         for m in METRICS
     ]
     columns.append("    passes_attempted INTEGER NOT NULL")
+    columns += [f"    {total.name} INTEGER NOT NULL" for total in DISPLAY_TOTALS]
     return ",\n".join(columns)
 
 
@@ -47,6 +48,8 @@ def season_columns_sql() -> str:
                 "    SUM(pm.passes_completed) * 100.0 / NULLIF(SUM(pm.passes_attempted), 0)"
                 f" AS {metric.season_column}"
             )
+    # Display-only season totals: no per-90 rate and no percentile.
+    lines += [f"    SUM(pm.{total.name}) AS {total.name}" for total in DISPLAY_TOTALS]
     return ",\n".join(lines)
 
 
@@ -110,7 +113,8 @@ CREATE TABLE player_match (
 CREATE TABLE metric_definitions (
     metric_name      TEXT PRIMARY KEY,
     definition       TEXT NOT NULL,
-    higher_is_better INTEGER NOT NULL
+    higher_is_better INTEGER NOT NULL,
+    display_only     INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE data_quality (
@@ -191,14 +195,21 @@ def build_matches(matches: pd.DataFrame, minutes: pd.DataFrame) -> pd.DataFrame:
 
 
 def build_metric_definitions() -> pd.DataFrame:
-    """Return one row per metric, describing how it is calculated."""
-    return pd.DataFrame(
-        {
-            "metric_name": [m.name for m in METRICS],
-            "definition": [m.definition for m in METRICS],
-            "higher_is_better": [int(m.higher_is_better) for m in METRICS],
-        }
-    )
+    """Return one row per metric, describing how it is calculated.
+
+    Display-only totals (goals, assists) are marked display_only = 1: they
+    are shown to scouts but never used for scoring.
+    """
+    scoring = [
+        {"metric_name": m.name, "definition": m.definition,
+         "higher_is_better": int(m.higher_is_better), "display_only": 0}
+        for m in METRICS
+    ]
+    display = [
+        {"metric_name": t.name, "definition": t.definition, "higher_is_better": 1, "display_only": 1}
+        for t in DISPLAY_TOTALS
+    ]
+    return pd.DataFrame(scoring + display)
 
 
 def build_data_quality() -> pd.DataFrame:
