@@ -595,3 +595,89 @@ def similar_players(conn: sqlite3.Connection, player_id: int, count: int = SIMIL
             "closest": [CARD_METRIC_LABELS[m] for m in gaps[:2]],
         })
     return result
+
+
+# --- Availability ---------------------------------------------------------------------
+TRANSFER_WINDOW_NOTE = (
+    "After a mid-season move, each club counts only its matches from her first to her last appearance "
+    "for it, since the data has no transfer dates."
+)
+
+
+def _club_matches(conn: sqlite3.Connection, team_id: int) -> list[tuple]:
+    """Return (match_id, date, matchday, home, opponent, match length in minutes) for a club's season, by date."""
+    rows = conn.execute(
+        """
+        SELECT m.match_id, m.match_date, m.match_week, m.match_minutes, m.home_team_id = ?,
+               CASE WHEN m.home_team_id = ? THEN away.team_name ELSE home.team_name END
+        FROM matches AS m
+        JOIN teams AS home ON home.team_id = m.home_team_id
+        JOIN teams AS away ON away.team_id = m.away_team_id
+        WHERE m.home_team_id = ? OR m.away_team_id = ?
+        ORDER BY m.match_date
+        """,
+        (team_id, team_id, team_id, team_id),
+    ).fetchall()
+    return [(match_id, date, week, bool(home), club_name(opponent), length)
+            for match_id, date, week, length, home, opponent in rows]
+
+
+def club_spells(conn: sqlite3.Connection, player_id: int) -> list[dict]:
+    """Return her season per club, in date order, with the club matches that count for availability.
+
+    With one club, every club match counts. After a mid-season move (two
+    clubs), a club's matches count from her first to her last appearance
+    for that club. Each spell: team_id, club, matches (list of
+    (match_id, date, matchday, opponent, home, minutes or None)),
+    appearances, minutes, possible and share. Possible minutes are the
+    actual length of those matches, stoppage time included, as her minutes
+    are; a flat 90 per match would put full-time players above 100%.
+    """
+    played = conn.execute(
+        """
+        SELECT pm.team_id, pm.match_id, pm.minutes, m.match_date
+        FROM player_match AS pm JOIN matches AS m ON m.match_id = pm.match_id
+        WHERE pm.player_id = ?
+        """,
+        (player_id,),
+    ).fetchall()
+    names = dict(conn.execute("SELECT team_id, team_name FROM teams").fetchall())
+    by_team: dict[int, dict[int, float]] = {}
+    dates: dict[int, list[str]] = {}
+    for team_id, match_id, minutes, date in played:
+        by_team.setdefault(team_id, {})[match_id] = minutes
+        dates.setdefault(team_id, []).append(date)
+    transfer = len(by_team) > 1
+    spells = []
+    for team_id in sorted(by_team, key=lambda team: min(dates[team])):
+        first, last = min(dates[team_id]), max(dates[team_id])
+        counted = [row for row in _club_matches(conn, team_id) if not transfer or first <= row[1] <= last]
+        matches = [(match_id, date, week, opponent, home, by_team[team_id].get(match_id))
+                   for match_id, date, week, home, opponent, _ in counted]
+        minutes = sum(by_team[team_id].values())
+        possible = sum(length for *_, length in counted)
+        spells.append({
+            "team_id": team_id,
+            "club": club_name(names[team_id]),
+            "matches": matches,
+            "appearances": len(by_team[team_id]),
+            "minutes": minutes,
+            "possible": possible,
+            "share": minutes / possible if possible else 0.0,
+        })
+    return spells
+
+
+def availability_lines(spells: list[dict]) -> list[str]:
+    """Return the availability lines for the profile header (appearances only; starts are not stored)."""
+    if len(spells) == 1:
+        spell = spells[0]
+        return [
+            f"Played {spell['share']:.0%} of her club's possible minutes · "
+            f"{spell['appearances']} appearances of {len(spell['matches'])} club matches"
+        ]
+    return [
+        f"{spell['club']}: played {spell['share']:.0%} of the possible minutes · "
+        f"{spell['appearances']} appearances of {len(spell['matches'])} club matches while she was there"
+        for spell in spells
+    ]

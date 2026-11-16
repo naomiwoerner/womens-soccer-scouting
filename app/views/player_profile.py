@@ -15,6 +15,7 @@ from app.shared import (
     profile_data,
     profile_player_options,
     profile_similar,
+    profile_spells,
 )
 from src.clubs import club_name
 from src.fit import GROUP_LABELS, OUTFIELD_GROUPS
@@ -23,6 +24,8 @@ from src.player_profile import (
     LESS_DEPENDABLE_CHART_CAPTION,
     RADAR_CAPTION,
     SIMILAR_CAPTION,
+    TRANSFER_WINDOW_NOTE,
+    availability_lines,
     STEPS_HINT,
     clicked_player,
     player_from_query,
@@ -160,6 +163,11 @@ def header(profile: dict) -> None:
         f"{' / '.join(profile['clubs'])} · {profile['position_group']} · "
         f"{profile['minutes']} minutes · {profile['matches']} matches"
     )
+    spells = profile_spells(profile["player_id"])
+    for line in availability_lines(spells):
+        st.markdown(f":material/event_available: {line}")
+    if len(spells) > 1:
+        st.caption(TRANSFER_WINDOW_NOTE)
     for caption in header_captions(profile):
         st.caption(caption)
 

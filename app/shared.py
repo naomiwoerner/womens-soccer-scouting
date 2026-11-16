@@ -111,3 +111,11 @@ def profile_similar(player_id: int) -> list[dict]:
     from src.player_profile import similar_players
 
     return similar_players(get_connection(), player_id)
+
+
+@st.cache_data(show_spinner=False)
+def profile_spells(player_id: int) -> list[dict]:
+    """Return her season per club, with the matches that count for availability (Player Profile)."""
+    from src.player_profile import club_spells
+
+    return club_spells(get_connection(), player_id)
