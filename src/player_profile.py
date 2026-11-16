@@ -417,10 +417,15 @@ COUNTRY_FLAGS = {
 }
 
 
+# Shorter display names for countries whose stored name is long.
+COUNTRY_NAMES = {"United States of America": "USA"}
+
+
 def nationality_text(country: str) -> str:
-    """Return the nationality with its flag, e.g. "🇩🇪 Germany", or just the name if there is no flag."""
+    """Return the nationality with its flag, e.g. "🇩🇪 Germany" or "🇺🇸 USA" (just the name if no flag)."""
     flag = COUNTRY_FLAGS.get(country)
-    return f"{flag} {country}" if flag and country else country
+    name = COUNTRY_NAMES.get(country, country)
+    return f"{flag} {name}" if flag and name else name
 
 
 GROUP_HEADINGS = {
