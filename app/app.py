@@ -29,7 +29,7 @@ pages = [
     st.Page("views/fit_finder.py", title="Tactical-Fit Finder", icon=":material/search:", default=True),
     st.Page("views/player_profile.py", title="Player Profile", icon=":material/person:"),
     st.Page("views/explore.py", title="Explore the Data", icon=":material/bar_chart:"),
-    st.Page("views/about.py", title="About", icon=":material/info:"),
+    st.Page("views/about.py", title="About the data", icon=":material/info:"),
 ]
 navigation = st.navigation(pages)
 
