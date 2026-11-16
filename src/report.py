@@ -53,6 +53,8 @@ from src.fit import (
     fit_scores,
     players_ranked_below,
     rank_text,
+    strongest_first,
+    weakest_first,
 )
 
 LIMITED_MINUTES = 900
@@ -327,15 +329,9 @@ def build_fact_sheet(conn: sqlite3.Connection, fit_result: FitResult, player_id:
 
     weighted = [weighted_entry(metric, weight) for metric, weight in fit_result.weights.items()]
     verdict = _fit_judgement({"player": {"position_group": group}, "weighted_metrics": weighted})
-    order = {metric: index for index, metric in enumerate(ALLOWED_METRICS)}
-    by_percentile = sorted(
-        ALLOWED_METRICS,
-        key=lambda metric: (-percentiles[f"{SEASON_COLUMNS[metric]}_pctl"], order[metric]),
-    )
-    lowest_first = sorted(
-        ALLOWED_METRICS,
-        key=lambda metric: (percentiles[f"{SEASON_COLUMNS[metric]}_pctl"], order[metric]),
-    )
+    percentile_of = {metric: percentiles[f"{SEASON_COLUMNS[metric]}_pctl"] for metric in ALLOWED_METRICS}
+    by_percentile = strongest_first(percentile_of)
+    lowest_first = weakest_first(percentile_of)
     score = row["fit_score"]
     return {
         "player": {
