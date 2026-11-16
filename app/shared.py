@@ -96,13 +96,26 @@ def profile_club_choices() -> list[str]:
 
 
 @st.cache_data(show_spinner=False)
-def profile_cards_html(player_ids: tuple[int, ...]) -> str:
-    """Return the landing cards (Player Profile) for these players, as HTML."""
-    from src.player_profile import card_rows, cards_html, player_options
+def profile_card_data(player_ids: tuple[int, ...]) -> dict[str, list[dict]]:
+    """Return the landing card data per group (Player Profile) for these players."""
+    from src.player_profile import card_rows, player_options
 
     everyone = player_options(get_connection())
-    chosen = everyone[everyone["player_id"].isin(player_ids)]
-    return cards_html(card_rows(get_connection(), chosen))
+    return card_rows(get_connection(), everyone[everyone["player_id"].isin(player_ids)])
+
+
+@st.cache_data(show_spinner=False)
+def profile_cards_html(player_ids: tuple[int, ...], watched: tuple[int, ...] = ()) -> str:
+    """Return the landing cards (Player Profile) for these players as HTML, with ★ on watched ones."""
+    from src.player_profile import cards_html
+
+    return cards_html(profile_card_data(player_ids), frozenset(watched))
+
+
+def watchlist_entries(ids: list[int]) -> list[dict]:
+    """Return card data for the watched players, in watchlist order (unknown ids are skipped)."""
+    cards = {c["player_id"]: c for row in profile_card_data(tuple(sorted(ids))).values() for c in row}
+    return [cards[pid] for pid in ids if pid in cards]
 
 
 @st.cache_data(show_spinner=False)

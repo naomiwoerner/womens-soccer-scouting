@@ -18,6 +18,7 @@ from app.shared import (
     profile_spells,
 )
 from src.clubs import club_name
+from src.watchlist import load_watchlist, toggle_watch
 from src.fit import GROUP_LABELS, OUTFIELD_GROUPS
 from src.player_profile import (
     COMPARE_NOTE,
@@ -143,7 +144,7 @@ def open_from_link() -> None:
 
 def cards(players) -> None:
     """Show the landing cards: one scrolling row per group in players; a card opens her profile."""
-    st.html(profile_cards_html(tuple(int(pid) for pid in players["player_id"])))
+    st.html(profile_cards_html(tuple(int(pid) for pid in players["player_id"]), tuple(load_watchlist())))
 
 
 def start_list(group: str, clubs: list[str] | None, players) -> None:
@@ -160,7 +161,13 @@ def start_list(group: str, clubs: list[str] | None, players) -> None:
 
 
 def header(profile: dict) -> None:
-    st.header(profile["name"], anchor=False)
+    name_column, watch_column = st.columns([4, 1], vertical_alignment="center")
+    name_column.header(profile["name"], anchor=False)
+    watched = profile["player_id"] in load_watchlist()
+    watch_column.button("★ On watchlist" if watched else "☆ Add to watchlist", key="profile_watch",
+                        on_click=toggle_watch, args=(profile["player_id"],), width="stretch",
+                        type="secondary" if watched else "primary",
+                        help="Click to remove her from your watchlist." if watched else None)
     st.markdown(
         f"{' / '.join(profile['clubs'])} · {profile['position_group']} · "
         f"{profile['minutes']} minutes · {profile['matches']} matches"

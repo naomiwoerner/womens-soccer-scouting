@@ -222,3 +222,6 @@ __marimo__/
 # Project-specific
 data/raw/*
 !data/raw/.gitkeep
+# Local Player Profile watchlist (per machine, not committed)
+data/watchlist.json
+data/watchlist.tmp

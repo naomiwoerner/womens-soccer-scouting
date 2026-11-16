@@ -462,6 +462,7 @@ def card_rows(conn: sqlite3.Connection, players: pd.DataFrame) -> dict[str, list
             "minutes": f"{player.minutes:.0f}",
             "matches": f"{int(player.matches)}",
             "nationality": nationality_text(countries.get(pid) or ""),
+            "country": COUNTRY_NAMES.get(countries.get(pid) or "", countries.get(pid) or ""),
             "strongest": CARD_METRIC_LABELS[strongest_first(percentile_of)[0]],
             "weakest": CARD_METRIC_LABELS[weakest_first(percentile_of)[0]],
         })
@@ -508,19 +509,21 @@ CARD_CSS = """
 .pp-label { display: inline-block; width: 7.4em; margin-right: 0.7em; vertical-align: baseline;
             font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.6; }
 .pp-skill { font-weight: 600; }
+.pp-star { color: #eda100; }
 </style>
 """
 
 
-def _card_html(card: dict) -> str:
+def _card_html(card: dict, watched: bool = False) -> str:
     e = html.escape
+    star = '<span class="pp-star" title="On your watchlist">★</span> ' if watched else ""
     details = " · ".join(part for part in (card["nationality"], f"{card['minutes']} minutes",
                                             f"{card['matches']} matches") if part)
     return (
         f'<a class="pp-card" href="?player={card["player_id"]}" target="_self" '
         f'style="--accent: {GROUP_COLORS[card["group"]]}" aria-label="Open the profile of {e(card["name"])}">'
         f'<div class="pp-head"><div class="pp-initials">{e(card["initials"])}</div>'
-        f'<div class="pp-name" title="{e(card["name"])}">{e(card["name"])}</div></div>'
+        f'<div class="pp-name" title="{e(card["name"])}">{star}{e(card["name"])}</div></div>'
         f'<div class="pp-line" title="{e(card["clubs"])}">{e(card["clubs"])}</div>'
         f'<div class="pp-line pp-details" title="{e(details)}">{e(details)}</div>'
         f'<div class="pp-areas">'
@@ -532,13 +535,14 @@ def _card_html(card: dict) -> str:
     )
 
 
-def cards_html(rows: dict[str, list[dict]]) -> str:
-    """Return the landing card rows as HTML: one horizontally scrolling row per group."""
+def cards_html(rows: dict[str, list[dict]], watched: frozenset[int] = frozenset()) -> str:
+    """Return the landing card rows as HTML: one horizontally scrolling row per group (★ for watched)."""
     parts = [CARD_CSS]
     for group, cards in rows.items():
         parts.append(f'<div class="pp-row-title">{html.escape(GROUP_HEADINGS[group])}'
                      f'<span>{len(cards)} player{"s" if len(cards) != 1 else ""}</span></div>')
-        parts.append('<div class="pp-row">' + "".join(_card_html(card) for card in cards) + "</div>")
+        parts.append('<div class="pp-row">' + "".join(_card_html(card, card["player_id"] in watched)
+                                                      for card in cards) + "</div>")
     return "".join(parts)
 
 
@@ -740,3 +744,14 @@ def timeline_figure(spells: list[dict]) -> go.Figure:
         paper_bgcolor="rgba(0,0,0,0)",
     )
     return figure
+
+
+
+def watchlist_rows(cards: list[dict]) -> list[dict]:
+    """Return watchlist CSV rows (src.watchlist.CSV_COLUMNS) from card data."""
+    return [
+        {"name": c["name"], "club": c["clubs"], "position group": c["group"], "nationality": c["country"],
+         "minutes": c["minutes"], "matches": c["matches"], "strongest area": c["strongest"],
+         "weakest area": c["weakest"]}
+        for c in cards
+    ]
