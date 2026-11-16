@@ -366,6 +366,24 @@ CARD_GROUPS = ("Striker", "Attacking Midfield/Winger", "Defensive/Central Midfie
                "Center Back")
 assert sorted(CARD_GROUPS) == sorted(OUTFIELD_GROUPS)
 GROUP_COLORS = dict(zip(CARD_GROUPS, ("#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4")))
+# Short, bracket-free skill names for the cards' strongest and weakest area.
+CARD_METRIC_LABELS = {
+    "npxg": "Expected goals",
+    "np_shots": "Shots",
+    "xa": "Expected assists",
+    "key_passes": "Key passes",
+    "passes_completed": "Passes completed",
+    "pass_completion_pct": "Pass accuracy",
+    "progressive_passes": "Progressive passes",
+    "passes_into_final_third": "Passes into final third",
+    "progressive_carries": "Progressive carries",
+    "successful_dribbles": "Dribbles",
+    "pressures": "Pressures",
+    "ball_recoveries": "Ball recoveries",
+    "tackles_interceptions": "Tackles + interceptions",
+    "aerial_duels_won": "Aerial duels won",
+}
+assert set(CARD_METRIC_LABELS) == set(ALLOWED_METRICS), "every metric needs a card label"
 GROUP_HEADINGS = {
     "Striker": "Strikers",
     "Attacking Midfield/Winger": "Attacking midfielders and wingers",
@@ -379,23 +397,16 @@ def card_rows(conn: sqlite3.Connection, players: pd.DataFrame) -> dict[str, list
     """Return the landing cards per group (in CARD_GROUPS order, A-Z as in players).
 
     Each card: player_id, name, initials, clubs, group, minutes, matches,
-    nationality, and her strongest and weakest areas (short name, rank and
-    level), chosen with the same rule as the reports' first strongest and
-    weakest area (src.fit.strongest_first / weakest_first, src.wording.level).
+    nationality, and the card labels of her strongest and weakest areas,
+    chosen with the same rule as the reports' first strongest and weakest
+    area (src.fit.strongest_first / weakest_first).
     """
     countries = dict(conn.execute("SELECT player_id, country FROM players").fetchall())
     percentiles = pd.read_sql_query("SELECT * FROM player_percentiles", conn).set_index("player_id")
-    pools = dict(conn.execute(
-        "SELECT position_group, COUNT(*) FROM player_season_p90 GROUP BY position_group").fetchall())
     rows: dict[str, list[dict]] = {group: [] for group in CARD_GROUPS}
-    ranks = {group: rank_texts(conn, group) for group in set(players["position_group"])}
     for player in players.itertuples(index=False):
         pid, group = int(player.player_id), player.position_group
         percentile_of = {m: percentiles.at[pid, f"{SEASON_COLUMNS[m]}_pctl"] for m in ALLOWED_METRICS}
-
-        def area(metric: str) -> dict:
-            return {"name": SHORT_METRIC_NAMES[metric], "rank": ranks[group][pid][metric],
-                    "level": level(percentile_of[metric], pools[group])}
 
         parts = player.name.split()
         rows[group].append({
@@ -407,58 +418,72 @@ def card_rows(conn: sqlite3.Connection, players: pd.DataFrame) -> dict[str, list
             "minutes": f"{player.minutes:.0f}",
             "matches": f"{int(player.matches)}",
             "nationality": countries.get(pid) or "",
-            "strongest": area(strongest_first(percentile_of)[0]),
-            "weakest": area(weakest_first(percentile_of)[0]),
+            "strongest": CARD_METRIC_LABELS[strongest_first(percentile_of)[0]],
+            "weakest": CARD_METRIC_LABELS[weakest_first(percentile_of)[0]],
         })
     return {group: cards for group, cards in rows.items() if cards}
 
 
+CARD_GAP = 14
 CARD_CSS = """
 <style>
-.pp-row-title { margin: 1.1rem 0 0.35rem; font-weight: 600; font-size: 1.05rem; }
-.pp-row-title span { font-weight: 400; opacity: 0.65; margin-left: 0.4rem; font-size: 0.95rem; }
-.pp-row { display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory;
-          padding: 4px 2px 12px; scrollbar-width: thin; }
-.pp-card { flex: 0 0 calc((100% - 3 * 14px) / 3.6); min-width: 230px; height: 236px; box-sizing: border-box;
-           scroll-snap-align: start; display: flex; flex-direction: column; gap: 6px;
-           padding: 14px 16px; border-radius: 12px; text-decoration: none !important; color: inherit !important;
+.pp-row-title { margin: 1.2rem 0 0.2rem; font-weight: 600; font-size: 1.05rem; }
+.pp-row-title span { font-weight: 400; opacity: 0.65; margin-left: 0.45rem; font-size: 0.92rem; }
+/* The row scrolls sideways. The mask fades the right edge (works on light and dark themes,
+   since it fades whatever is there); the padding leaves room for the hover lift and shadow. */
+.pp-row { display: flex; align-items: stretch; gap: 14px; overflow-x: auto; overflow-y: hidden;
+          scroll-snap-type: x proximity; padding: 10px 6px 14px 4px;
+          -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 56px), transparent 100%);
+          mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 56px), transparent 100%);
+          scrollbar-width: thin; scrollbar-color: rgba(128, 128, 128, 0.55) transparent; }
+.pp-row::-webkit-scrollbar { height: 8px; }
+.pp-row::-webkit-scrollbar-thumb { background: rgba(128, 128, 128, 0.55); border-radius: 4px; }
+.pp-row::-webkit-scrollbar-track { background: rgba(128, 128, 128, 0.12); border-radius: 4px; }
+.pp-card { flex: 0 0 calc((100% - 3 * 14px) / 3.5); min-width: 220px; max-width: 320px; box-sizing: border-box;
+           scroll-snap-align: start; display: flex; flex-direction: column; gap: 4px; overflow: hidden;
+           padding: 14px 16px 13px; border-radius: 12px; text-decoration: none !important; color: inherit !important;
            border: 1px solid rgba(128, 128, 128, 0.28); border-top: 4px solid var(--accent);
            background: rgba(128, 128, 128, 0.06); cursor: pointer;
            transition: transform 120ms ease, box-shadow 120ms ease, background 120ms ease; }
-.pp-card:hover { transform: translateY(-2px); background: rgba(128, 128, 128, 0.12);
-                 box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12); }
-.pp-head { display: flex; align-items: center; gap: 10px; }
-.pp-initials { flex: 0 0 38px; height: 38px; border-radius: 50%; display: flex; align-items: center;
-               justify-content: center; font-weight: 600; font-size: 0.85rem; color: #ffffff;
+.pp-card:last-child { margin-right: 48px; }
+.pp-card:hover { transform: translateY(-3px); background: rgba(128, 128, 128, 0.12);
+                 box-shadow: 0 5px 14px rgba(0, 0, 0, 0.14); }
+.pp-head { display: flex; align-items: center; gap: 10px; margin-bottom: 2px; }
+.pp-initials { flex: 0 0 36px; height: 36px; border-radius: 50%; display: flex; align-items: center;
+               justify-content: center; font-weight: 600; font-size: 0.82rem; color: #ffffff;
                background: var(--accent); }
-.pp-name { font-weight: 600; font-size: 1rem; line-height: 1.2; overflow: hidden; text-overflow: ellipsis;
-           display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.pp-meta { font-size: 0.82rem; opacity: 0.75; line-height: 1.35; }
-.pp-area { font-size: 0.82rem; line-height: 1.35; margin-top: 2px; }
-.pp-area b { font-weight: 600; }
-.pp-label { display: block; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.6; }
-.pp-spacer { flex: 1; }
+/* Two lines reserved for every name, so the lines below start at the same height on every card. */
+.pp-name { flex: 1; min-width: 0; font-weight: 600; font-size: 1rem; line-height: 1.25; height: 2.5em;
+           overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+           overflow-wrap: anywhere; }
+.pp-line { font-size: 0.84rem; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pp-details { opacity: 0.72; }
+.pp-areas { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(128, 128, 128, 0.2);
+            display: flex; flex-direction: column; gap: 3px; }
+.pp-label { display: inline-block; min-width: 5.6em; font-size: 0.7rem; text-transform: uppercase;
+            letter-spacing: 0.04em; opacity: 0.6; }
+.pp-skill { font-weight: 600; }
 </style>
 """
 
 
 def _card_html(card: dict) -> str:
     e = html.escape
-    strongest, weakest = card["strongest"], card["weakest"]
-    nationality = f" · {e(card['nationality'])}" if card["nationality"] else ""
+    details = " · ".join(part for part in (card["nationality"], f"{card['minutes']} minutes",
+                                            f"{card['matches']} matches") if part)
     return (
         f'<a class="pp-card" href="?player={card["player_id"]}" target="_self" '
-        f'style="--accent: {GROUP_COLORS[card["group"]]}" title="Open {e(card["name"])}\'s profile">'
+        f'style="--accent: {GROUP_COLORS[card["group"]]}" aria-label="Open the profile of {e(card["name"])}">'
         f'<div class="pp-head"><div class="pp-initials">{e(card["initials"])}</div>'
-        f'<div class="pp-name">{e(card["name"])}</div></div>'
-        f'<div class="pp-meta">{e(card["clubs"])}<br>{e(card["group"])}{nationality}<br>'
-        f'{card["minutes"]} minutes · {card["matches"]} matches</div>'
-        f'<div class="pp-spacer"></div>'
-        f'<div class="pp-area"><span class="pp-label">Strongest area</span><b>{e(strongest["name"])}</b>: '
-        f'{e(strongest["rank"])}, {e(strongest["level"])}</div>'
-        f'<div class="pp-area"><span class="pp-label">Weakest area</span><b>{e(weakest["name"])}</b>: '
-        f'{e(weakest["rank"])}, {e(weakest["level"])}</div>'
-        "</a>"
+        f'<div class="pp-name" title="{e(card["name"])}">{e(card["name"])}</div></div>'
+        f'<div class="pp-line" title="{e(card["clubs"])}">{e(card["clubs"])}</div>'
+        f'<div class="pp-line pp-details" title="{e(details)}">{e(details)}</div>'
+        f'<div class="pp-areas">'
+        f'<div class="pp-line" title="Strongest area: {e(card["strongest"])}"><span class="pp-label">Strongest</span>'
+        f'<span class="pp-skill">{e(card["strongest"])}</span></div>'
+        f'<div class="pp-line" title="Weakest area: {e(card["weakest"])}"><span class="pp-label">Weakest</span>'
+        f'<span class="pp-skill">{e(card["weakest"])}</span></div>'
+        "</div></a>"
     )
 
 
