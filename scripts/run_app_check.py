@@ -691,15 +691,18 @@ def check_profile_page() -> None:
               any(c.startswith("Small comparison group: she is compared with only 23 strikers") for c in captions)
               and any(pp.LESS_DEPENDABLE_CHART_CAPTION in c for c in captions)
               and not any(i.value.startswith("Less dependable statistics:") for i in at.info))
+        # The comparison box sits under the "Compare" view, which replaces the pizza and table.
+        at.button_group(key="profile_view").set_value("Compare").run()
+        clean("switch to the Compare view")
         compare = at.selectbox(key="profile_compare")
         check("comparison: 22 other strikers from all clubs, not her, empty by default",
               len(compare.options) == 22 and compare.value is None and "(all clubs)" in compare.proto.label
               and not any(o.startswith("Lea Schüller") for o in compare.options))
         compare.set_value(ids["Alexandra Popp"]).run()
         clean("select a comparison player")
-        check("comparison: radar, axis-order caption and side-by-side table", len(at.get("plotly_chart")) == 2
-              and any(c.value == pp.RADAR_CAPTION for c in at.caption) and len(at.dataframe) == 2
-              and len(at.dataframe[1].value.columns) == 5)
+        check("comparison: radar, axis-order caption and side-by-side table", len(at.get("plotly_chart")) == 1
+              and any(c.value == pp.RADAR_CAPTION for c in at.caption) and len(at.dataframe) == 1
+              and len(at.dataframe[0].value.columns) == 5)
         shown = " ".join([m.value for m in at.markdown] + [c.value for c in at.caption] + [i.value for i in at.info])
         check("no percentiles or ordinals on the page", "percentile" not in shown.lower()
               and not pp.ORDINAL.search(shown))
