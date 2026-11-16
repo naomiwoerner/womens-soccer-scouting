@@ -105,7 +105,7 @@ def check_players(conn: sqlite3.Connection, tiers: dict[str, str]) -> None:
                 fail(f"{player_id} {metric}: {problem}")
             counts["slices"] += 1
             counts["texts"] += len(texts)
-        for problem in pp.text_problems(pp.header_captions(profile) + [pp.less_dependable_note(profile)],
+        for problem in pp.text_problems(pp.header_captions(profile),
                                         allow_percent=False):
             fail(f"{player_id}: {problem}")
         other_options = pp.comparison_options(options, group, player_id)
@@ -211,7 +211,7 @@ def check_clubs(conn: sqlite3.Connection) -> None:
           list(table.columns) == ["Player", "Club", "Minutes", "Matches"] and list(table["Player"]) == list(strikers["name"])
           and len(table) == 23)
     check("start caption", pp.start_caption(23, "Striker", True, []) ==
-          "23 strikers · all clubs · click a row to open her profile"
+          "23 strikers · all clubs · click a card to open her profile"
           and pp.start_caption(4, "Center Back", False, ["Köln"]).startswith("4 center backs · 1. FC Köln ·"))
     empty_club = next(team for team in choices if pp.filter_players(options, "Striker", [team]).empty) if any(
         pp.filter_players(options, "Striker", [team]).empty for team in choices) else None

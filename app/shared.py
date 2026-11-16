@@ -93,3 +93,13 @@ def profile_club_choices() -> list[str]:
     from src.player_profile import club_choices
 
     return club_choices(get_connection())
+
+
+@st.cache_data(show_spinner=False)
+def profile_cards_html(player_ids: tuple[int, ...]) -> str:
+    """Return the landing cards (Player Profile) for these players, as HTML."""
+    from src.player_profile import card_rows, cards_html, player_options
+
+    everyone = player_options(get_connection())
+    chosen = everyone[everyone["player_id"].isin(player_ids)]
+    return cards_html(card_rows(get_connection(), chosen))

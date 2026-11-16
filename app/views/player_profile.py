@@ -8,7 +8,7 @@ import sqlite3
 
 import streamlit as st
 
-from app.shared import DB_PATH, profile_club_choices, profile_data, profile_player_options
+from app.shared import DB_PATH, profile_cards_html, profile_club_choices, profile_data, profile_player_options
 from src.clubs import club_name
 from src.fit import GROUP_LABELS, OUTFIELD_GROUPS
 from src.player_profile import (
@@ -17,6 +17,7 @@ from src.player_profile import (
     RADAR_CAPTION,
     STEPS_HINT,
     clicked_player,
+    player_from_query,
     clubs_label,
     filter_players,
     no_players_message,
@@ -26,7 +27,6 @@ from src.player_profile import (
     comparison_options,
     comparison_table,
     header_captions,
-    less_dependable_note,
     pizza_figure,
     profile_table,
     radar_figure,
@@ -112,15 +112,36 @@ def _row_clicked() -> None:
         state[TABLE_NONCE] += 1  # a fresh table next time, so an old click is not replayed
 
 
+def open_from_link() -> None:
+    """Open the player from a card link (?player=<id>) before any widget is drawn, then clear the link."""
+    if "player" not in st.query_params:
+        return
+    everyone = profile_player_options(None)
+    player_id = player_from_query(st.query_params.get("player"), everyone)
+    del st.query_params["player"]
+    if player_id is None:
+        return
+    state[PLAYER_KEY] = player_id
+    state[GROUP_KEY] = everyone.loc[everyone["player_id"] == player_id, "position_group"].iloc[0]
+    state[ALL_CLUBS_KEY], state[CLUBS_KEY] = True, []
+
+
+def cards(players) -> None:
+    """Show the landing cards: one scrolling row per group in players; a card opens her profile."""
+    st.html(profile_cards_html(tuple(int(pid) for pid in players["player_id"])))
+
+
 def start_list(group: str, clubs: list[str] | None, players) -> None:
-    """Show the matching players as a table; clicking a row opens her profile."""
+    """Show the matching players as cards, with the table (row click opens a profile) in an expander."""
     if players.empty:
         st.info(no_players_message(group, state[ALL_CLUBS_KEY], state[CLUBS_KEY]))
         return
     st.caption(start_caption(len(players), group, state[ALL_CLUBS_KEY], state[CLUBS_KEY]))
-    state["profile_table_ids"] = [int(pid) for pid in players["player_id"]]
-    st.dataframe(start_table(players), hide_index=True, width="stretch", on_select=_row_clicked,
-                 selection_mode="single-row", key=f"profile_table_{state[TABLE_NONCE]}")
+    cards(players)
+    with st.expander("Show as table", expanded=False):
+        state["profile_table_ids"] = [int(pid) for pid in players["player_id"]]
+        st.dataframe(start_table(players), hide_index=True, width="stretch", on_select=_row_clicked,
+                     selection_mode="single-row", key=f"profile_table_{state[TABLE_NONCE]}")
 
 
 def header(profile: dict) -> None:
@@ -163,6 +184,7 @@ def render() -> None:
         st.error("The database (data/scouting.db) was not found. Rebuild it with scripts/build_db.py.")
         return
     try:
+        open_from_link()
         group, clubs, players, player_id = choose_player()
     except sqlite3.Error:
         logger.exception("Player Profile: database read failed")
@@ -171,6 +193,7 @@ def render() -> None:
     if player_id is None:
         if group is None:
             st.caption(STEPS_HINT)
+            cards(players)
         else:
             start_list(group, clubs, players)
         return
@@ -184,7 +207,6 @@ def render() -> None:
     st.caption("Each slice shows the share of her position group she ranks above (longer is better). "
                "The rings mark the boundaries between below the group, around the middle and above the group. "
                + LESS_DEPENDABLE_CHART_CAPTION)
-    st.info(less_dependable_note(profile), icon=":material/info:")
     st.dataframe(profile_table(profile), hide_index=True, width="stretch")
     comparison(profile)
 

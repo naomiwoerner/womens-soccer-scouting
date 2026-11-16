@@ -8,6 +8,7 @@ percentiles from player_percentiles, ranks from src.report.rank_texts,
 levels and texts from src.wording, metric groups from the explainer tabs.
 """
 
+import html
 import re
 import sqlite3
 
@@ -15,7 +16,7 @@ import pandas as pd
 import plotly.graph_objects as go
 
 from src.clubs import alphabetical_key, club_name, display_teams, team_list
-from src.fit import ALLOWED_METRICS, GROUP_LABELS, METRIC_NAMES, SEASON_COLUMNS
+from src.fit import ALLOWED_METRICS, GROUP_LABELS, METRIC_NAMES, OUTFIELD_GROUPS, SEASON_COLUMNS, strongest_first, weakest_first
 from src.fit_finder import METRIC_CATEGORIES, SHORT_METRIC_NAMES
 from src.report import SMALL_POOL, rank_texts
 from src.wording import (
@@ -23,7 +24,6 @@ from src.wording import (
     LEVEL_BOUNDARIES,
     LEVELS,
     PROFILE_LESS_DEPENDABLE_CAPTION,
-    PROFILE_LESS_DEPENDABLE_NOTE,
     format_value,
     level,
     small_group_caveat,
@@ -132,10 +132,10 @@ def start_table(players: pd.DataFrame) -> pd.DataFrame:
 
 
 def start_caption(count: int, group: str, all_clubs: bool, clubs: list[str] | None) -> str:
-    """Return the line above the start table, e.g. "23 strikers · all clubs · click a row to open her profile"."""
+    """Return the line above the cards, e.g. "23 strikers · all clubs · click a card to open her profile"."""
     where = clubs_label(all_clubs, clubs)
     where = where[:1].lower() + where[1:] if where == "All clubs" else where
-    return f"{count} {GROUP_LABELS[group]} · {where} · click a row to open her profile"
+    return f"{count} {GROUP_LABELS[group]} · {where} · click a card to open her profile"
 
 
 def no_players_message(group: str, all_clubs: bool, clubs: list[str] | None) -> str:
@@ -215,13 +215,6 @@ def header_captions(profile: dict) -> list[str]:
     if profile["pool_size"] < SMALL_POOL:
         captions.append(small_group_caveat(profile["pool_size"], profile["group_label"]))
     return captions
-
-
-def less_dependable_note(profile: dict) -> str:
-    """Return the note above the table naming her less dependable statistics."""
-    names = [m["name"] for m in profile["metrics"] if m["reliability"] == "low"]
-    listed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
-    return PROFILE_LESS_DEPENDABLE_NOTE.format(names=listed)
 
 
 def _shown_value(row: dict) -> str:
@@ -365,3 +358,124 @@ def text_problems(texts: list[str], allow_percent: bool) -> list[str]:
         if "%" in text and not allow_percent:
             problems.append(f"'%' outside pass completion: {text!r}")
     return problems
+
+
+# --- Landing cards ------------------------------------------------------------------
+# Card rows in this order, each with its own accent (palette slots 1-5).
+CARD_GROUPS = ("Striker", "Attacking Midfield/Winger", "Defensive/Central Midfield", "Full Back/Wing Back",
+               "Center Back")
+assert sorted(CARD_GROUPS) == sorted(OUTFIELD_GROUPS)
+GROUP_COLORS = dict(zip(CARD_GROUPS, ("#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4")))
+GROUP_HEADINGS = {
+    "Striker": "Strikers",
+    "Attacking Midfield/Winger": "Attacking midfielders and wingers",
+    "Defensive/Central Midfield": "Defensive and central midfielders",
+    "Full Back/Wing Back": "Full backs and wing backs",
+    "Center Back": "Center backs",
+}
+
+
+def card_rows(conn: sqlite3.Connection, players: pd.DataFrame) -> dict[str, list[dict]]:
+    """Return the landing cards per group (in CARD_GROUPS order, A-Z as in players).
+
+    Each card: player_id, name, initials, clubs, group, minutes, matches,
+    nationality, and her strongest and weakest areas (short name, rank and
+    level), chosen with the same rule as the reports' first strongest and
+    weakest area (src.fit.strongest_first / weakest_first, src.wording.level).
+    """
+    countries = dict(conn.execute("SELECT player_id, country FROM players").fetchall())
+    percentiles = pd.read_sql_query("SELECT * FROM player_percentiles", conn).set_index("player_id")
+    pools = dict(conn.execute(
+        "SELECT position_group, COUNT(*) FROM player_season_p90 GROUP BY position_group").fetchall())
+    rows: dict[str, list[dict]] = {group: [] for group in CARD_GROUPS}
+    ranks = {group: rank_texts(conn, group) for group in set(players["position_group"])}
+    for player in players.itertuples(index=False):
+        pid, group = int(player.player_id), player.position_group
+        percentile_of = {m: percentiles.at[pid, f"{SEASON_COLUMNS[m]}_pctl"] for m in ALLOWED_METRICS}
+
+        def area(metric: str) -> dict:
+            return {"name": SHORT_METRIC_NAMES[metric], "rank": ranks[group][pid][metric],
+                    "level": level(percentile_of[metric], pools[group])}
+
+        parts = player.name.split()
+        rows[group].append({
+            "player_id": pid,
+            "name": player.name,
+            "initials": (parts[0][:1] + (parts[-1][:1] if len(parts) > 1 else "")).upper(),
+            "clubs": player.clubs,
+            "group": group,
+            "minutes": f"{player.minutes:.0f}",
+            "matches": f"{int(player.matches)}",
+            "nationality": countries.get(pid) or "",
+            "strongest": area(strongest_first(percentile_of)[0]),
+            "weakest": area(weakest_first(percentile_of)[0]),
+        })
+    return {group: cards for group, cards in rows.items() if cards}
+
+
+CARD_CSS = """
+<style>
+.pp-row-title { margin: 1.1rem 0 0.35rem; font-weight: 600; font-size: 1.05rem; }
+.pp-row-title span { font-weight: 400; opacity: 0.65; margin-left: 0.4rem; font-size: 0.95rem; }
+.pp-row { display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory;
+          padding: 4px 2px 12px; scrollbar-width: thin; }
+.pp-card { flex: 0 0 calc((100% - 3 * 14px) / 3.6); min-width: 230px; height: 236px; box-sizing: border-box;
+           scroll-snap-align: start; display: flex; flex-direction: column; gap: 6px;
+           padding: 14px 16px; border-radius: 12px; text-decoration: none !important; color: inherit !important;
+           border: 1px solid rgba(128, 128, 128, 0.28); border-top: 4px solid var(--accent);
+           background: rgba(128, 128, 128, 0.06); cursor: pointer;
+           transition: transform 120ms ease, box-shadow 120ms ease, background 120ms ease; }
+.pp-card:hover { transform: translateY(-2px); background: rgba(128, 128, 128, 0.12);
+                 box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12); }
+.pp-head { display: flex; align-items: center; gap: 10px; }
+.pp-initials { flex: 0 0 38px; height: 38px; border-radius: 50%; display: flex; align-items: center;
+               justify-content: center; font-weight: 600; font-size: 0.85rem; color: #ffffff;
+               background: var(--accent); }
+.pp-name { font-weight: 600; font-size: 1rem; line-height: 1.2; overflow: hidden; text-overflow: ellipsis;
+           display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.pp-meta { font-size: 0.82rem; opacity: 0.75; line-height: 1.35; }
+.pp-area { font-size: 0.82rem; line-height: 1.35; margin-top: 2px; }
+.pp-area b { font-weight: 600; }
+.pp-label { display: block; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.6; }
+.pp-spacer { flex: 1; }
+</style>
+"""
+
+
+def _card_html(card: dict) -> str:
+    e = html.escape
+    strongest, weakest = card["strongest"], card["weakest"]
+    nationality = f" · {e(card['nationality'])}" if card["nationality"] else ""
+    return (
+        f'<a class="pp-card" href="?player={card["player_id"]}" target="_self" '
+        f'style="--accent: {GROUP_COLORS[card["group"]]}" title="Open {e(card["name"])}\'s profile">'
+        f'<div class="pp-head"><div class="pp-initials">{e(card["initials"])}</div>'
+        f'<div class="pp-name">{e(card["name"])}</div></div>'
+        f'<div class="pp-meta">{e(card["clubs"])}<br>{e(card["group"])}{nationality}<br>'
+        f'{card["minutes"]} minutes · {card["matches"]} matches</div>'
+        f'<div class="pp-spacer"></div>'
+        f'<div class="pp-area"><span class="pp-label">Strongest area</span><b>{e(strongest["name"])}</b>: '
+        f'{e(strongest["rank"])}, {e(strongest["level"])}</div>'
+        f'<div class="pp-area"><span class="pp-label">Weakest area</span><b>{e(weakest["name"])}</b>: '
+        f'{e(weakest["rank"])}, {e(weakest["level"])}</div>'
+        "</a>"
+    )
+
+
+def cards_html(rows: dict[str, list[dict]]) -> str:
+    """Return the landing card rows as HTML: one horizontally scrolling row per group."""
+    parts = [CARD_CSS]
+    for group, cards in rows.items():
+        parts.append(f'<div class="pp-row-title">{html.escape(GROUP_HEADINGS[group])}'
+                     f'<span>{len(cards)} player{"s" if len(cards) != 1 else ""}</span></div>')
+        parts.append('<div class="pp-row">' + "".join(_card_html(card) for card in cards) + "</div>")
+    return "".join(parts)
+
+
+def player_from_query(value, players: pd.DataFrame) -> int | None:
+    """Return the player id from a ?player=<id> link if it is a known player, else None."""
+    try:
+        player_id = int(str(value))
+    except (TypeError, ValueError):
+        return None
+    return player_id if player_id in set(players["player_id"]) else None

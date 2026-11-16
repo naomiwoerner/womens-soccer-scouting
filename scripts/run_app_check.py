@@ -655,7 +655,7 @@ def check_profile_page() -> None:
         check("group picked: club button 'All clubs', 23 strikers in the picker and the start table",
               club_label() == "All clubs" and len(player_box().options) == 23 and len(at.dataframe) == 1
               and len(at.dataframe[0].value) == 23 and list(at.dataframe[0].value.columns) == list(pp.TABLE_START)
-              and any(c.value == "23 strikers · all clubs · click a row to open her profile" for c in at.caption))
+              and any(c.value == "23 strikers · all clubs · click a card to open her profile" for c in at.caption))
 
         at.button_group(key="profile_clubs").set_value(["Bayern München W", "VfL Wolfsburg WFC"]).run()
         clean("pick two clubs")
@@ -687,10 +687,10 @@ def check_profile_page() -> None:
               and len(at.get("plotly_chart")) == 1 and len(at.dataframe) == 1 and len(at.dataframe[0].value) == 14
               and list(at.dataframe[0].value.columns) == list(pp.TABLE_COLUMNS))
         captions = [c.value for c in at.caption]
-        check("small-group caption, lighter-slice caption and less-dependable note",
+        check("small-group caption and lighter-slice caption; no less-dependable info box",
               any(c.startswith("Small comparison group: she is compared with only 23 strikers") for c in captions)
               and any(pp.LESS_DEPENDABLE_CHART_CAPTION in c for c in captions)
-              and any(i.value.startswith("Less dependable statistics:") for i in at.info))
+              and not any(i.value.startswith("Less dependable statistics:") for i in at.info))
         compare = at.selectbox(key="profile_compare")
         check("comparison: 22 other strikers from all clubs, not her, empty by default",
               len(compare.options) == 22 and compare.value is None and "(all clubs)" in compare.proto.label
