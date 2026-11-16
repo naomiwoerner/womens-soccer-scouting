@@ -55,8 +55,8 @@ def render() -> None:
     )
     st.markdown(
         "Every statistic is **per 90 minutes**, so players with different playing time can be compared. "
-        "There is no goals metric: goals in one season depend a lot on finishing luck, so **npxG** "
-        "(non-penalty expected goals) is the closest measure of goal threat."
+        "This version has no goals or conversion metric; **npxG** (non-penalty expected goals) is the "
+        "closest measure of goal threat."
     )
 
     st.header("What the metrics mean", anchor=False)
