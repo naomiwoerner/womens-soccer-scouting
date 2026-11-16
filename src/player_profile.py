@@ -681,3 +681,62 @@ def availability_lines(spells: list[dict]) -> list[str]:
         f"{spell['appearances']} appearances of {len(spell['matches'])} club matches while she was there"
         for spell in spells
     ]
+
+
+# --- Season timeline --------------------------------------------------------------------
+MISSED_CAPTION = "Empty circles are club matches she did not play."
+
+
+def _match_date(date: str) -> str:
+    year, month, day = date.split("-")
+    months = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+    return f"{int(day)} {months[int(month) - 1]} {year}"
+
+
+def timeline_figure(spells: list[dict]) -> go.Figure:
+    """Return the season timeline: minutes per club match by matchday, missed matches as empty circles.
+
+    One colour per club; after a mid-season move a dashed line marks the
+    change between her last matchday for the first club and her first for
+    the second. Uses the same club matches as the availability line.
+    """
+    figure = go.Figure()
+    for spell, color in zip(spells, COMPARISON_COLORS):
+        played = [m for m in spell["matches"] if m[5] is not None]
+        missed = [m for m in spell["matches"] if m[5] is None]
+
+        def hover(match, minutes: str) -> str:
+            _, date, week, opponent, home, _ = match
+            return f"<b>Matchday {week}</b> · {_match_date(date)}<br>{'vs' if home else 'at'} {opponent}<br>{minutes}"
+
+        figure.add_trace(go.Bar(
+            x=[m[2] for m in played], y=[m[5] for m in played], name=spell["club"],
+            marker={"color": color}, width=0.7,
+            customdata=[hover(m, f"{m[5]:.0f} minutes") for m in played],
+            hovertemplate="%{customdata}<extra></extra>",
+        ))
+        if missed:
+            figure.add_trace(go.Scatter(
+                x=[m[2] for m in missed], y=[0] * len(missed), mode="markers", name=f"{spell['club']}: did not play",
+                marker={"symbol": "circle-open", "size": 11, "color": color, "line": {"width": 2}},
+                customdata=[hover(m, "did not play") for m in missed],
+                hovertemplate="%{customdata}<extra></extra>", showlegend=len(spells) > 1,
+            ))
+    if len(spells) > 1:
+        before = max(m[2] for m in spells[0]["matches"])
+        after = min(m[2] for m in spells[1]["matches"])
+        figure.add_vline(x=(before + after) / 2, line={"dash": "dash", "color": RING_COLOR, "width": 1.5},
+                         annotation_text=f"Move to {spells[1]['club']}", annotation_position="top")
+    figure.update_layout(
+        barmode="overlay",
+        height=340,
+        margin={"l": 50, "r": 20, "t": 40, "b": 45},
+        xaxis={"title": "Matchday", "dtick": 1, "range": [0.4, 22.6], "showgrid": False},
+        yaxis={"title": "Minutes played", "range": [-6, 106], "gridcolor": "rgba(128,128,128,0.2)", "zeroline": True,
+               "zerolinecolor": "rgba(128,128,128,0.4)"},
+        legend={"orientation": "h", "y": 1.12, "x": 0},
+        showlegend=len(spells) > 1,
+        plot_bgcolor="rgba(0,0,0,0)",
+        paper_bgcolor="rgba(0,0,0,0)",
+    )
+    return figure

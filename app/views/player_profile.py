@@ -23,6 +23,7 @@ from src.player_profile import (
     COMPARE_NOTE,
     LESS_DEPENDABLE_CHART_CAPTION,
     RADAR_CAPTION,
+    MISSED_CAPTION,
     SIMILAR_CAPTION,
     TRANSFER_WINDOW_NOTE,
     availability_lines,
@@ -41,6 +42,7 @@ from src.player_profile import (
     pizza_figure,
     profile_table,
     radar_figure,
+    timeline_figure,
     valid_choice,
 )
 
@@ -191,7 +193,12 @@ def _open_player(player_id: int) -> None:
 
 
 def season(profile: dict) -> None:
-    st.info("The season timeline is added in the next step.")
+    spells = profile_spells(profile["player_id"])
+    st.plotly_chart(timeline_figure(spells), width="stretch", config={"displayModeBar": False})
+    caption = MISSED_CAPTION
+    if len(spells) > 1:
+        caption += f" The dashed line marks her move from {spells[0]['club']} to {spells[1]['club']}."
+    st.caption(caption)
 
 
 def overview(profile: dict) -> None:
