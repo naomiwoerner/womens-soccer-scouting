@@ -384,6 +384,45 @@ CARD_METRIC_LABELS = {
     "aerial_duels_won": "Aerial duels won",
 }
 assert set(CARD_METRIC_LABELS) == set(ALLOWED_METRICS), "every metric needs a card label"
+def _flag(code: str) -> str:
+    """Return the flag emoji for an ISO 3166 two-letter code (regional indicator letters)."""
+    return "".join(chr(0x1F1E6 + ord(letter) - ord("A")) for letter in code.upper())
+
+
+# Flag emoji per country name as stored in players.country. England, Scotland and
+# Wales use their own subdivision flags; a country missing here is shown without a flag.
+COUNTRY_FLAGS = {
+    "Austria": _flag("AT"),
+    "Belgium": _flag("BE"),
+    "Denmark": _flag("DK"),
+    "England": "\U0001F3F4\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F",
+    "Germany": _flag("DE"),
+    "Hungary": _flag("HU"),
+    "Iceland": _flag("IS"),
+    "Israel": _flag("IL"),
+    "Kosovo": _flag("XK"),
+    "Montenegro": _flag("ME"),
+    "Netherlands": _flag("NL"),
+    "Norway": _flag("NO"),
+    "Poland": _flag("PL"),
+    "Scotland": "\U0001F3F4\U000E0067\U000E0062\U000E0073\U000E0063\U000E0074\U000E007F",
+    "Serbia": _flag("RS"),
+    "Slovenia": _flag("SI"),
+    "Spain": _flag("ES"),
+    "Sweden": _flag("SE"),
+    "Switzerland": _flag("CH"),
+    "Turkey": _flag("TR"),
+    "United States of America": _flag("US"),
+    "Wales": "\U0001F3F4\U000E0067\U000E0062\U000E0077\U000E006C\U000E0073\U000E007F",
+}
+
+
+def nationality_text(country: str) -> str:
+    """Return the nationality with its flag, e.g. "🇩🇪 Germany", or just the name if there is no flag."""
+    flag = COUNTRY_FLAGS.get(country)
+    return f"{flag} {country}" if flag and country else country
+
+
 GROUP_HEADINGS = {
     "Striker": "Strikers",
     "Attacking Midfield/Winger": "Attacking midfielders and wingers",
@@ -417,7 +456,7 @@ def card_rows(conn: sqlite3.Connection, players: pd.DataFrame) -> dict[str, list
             "group": group,
             "minutes": f"{player.minutes:.0f}",
             "matches": f"{int(player.matches)}",
-            "nationality": countries.get(pid) or "",
+            "nationality": nationality_text(countries.get(pid) or ""),
             "strongest": CARD_METRIC_LABELS[strongest_first(percentile_of)[0]],
             "weakest": CARD_METRIC_LABELS[weakest_first(percentile_of)[0]],
         })
@@ -460,8 +499,9 @@ CARD_CSS = """
 .pp-details { opacity: 0.72; }
 .pp-areas { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(128, 128, 128, 0.2);
             display: flex; flex-direction: column; gap: 3px; }
-.pp-label { display: inline-block; min-width: 5.6em; font-size: 0.7rem; text-transform: uppercase;
-            letter-spacing: 0.04em; opacity: 0.6; }
+/* Fixed width (fits "STRONGEST") plus a gap, so both skill names start at the same position. */
+.pp-label { display: inline-block; width: 7.4em; margin-right: 0.7em; vertical-align: baseline;
+            font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.6; }
 .pp-skill { font-weight: 600; }
 </style>
 """
