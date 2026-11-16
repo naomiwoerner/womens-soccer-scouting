@@ -549,3 +549,49 @@ def player_from_query(value, players: pd.DataFrame) -> int | None:
     except (TypeError, ValueError):
         return None
     return player_id if player_id in set(players["player_id"]) else None
+
+
+# --- Similar players ------------------------------------------------------------------
+SIMILAR_COUNT = 5
+SIMILAR_CAPTION = (
+    "Similarity is based on how close their ranks are across all 14 metrics within the position group."
+)
+
+
+def similar_players(conn: sqlite3.Connection, player_id: int, count: int = SIMILAR_COUNT) -> list[dict]:
+    """Return the players in her position group whose 14-metric profiles are closest to hers.
+
+    Distance = the straight-line (Euclidean) distance between their 14
+    percentile values (the same values as the pizza and the fit score), all
+    metrics weighted equally; most similar first, ties by name. Each entry:
+    player_id, name, clubs, nationality (with flag) and the card labels of
+    the two metrics where the two players are closest. No distance is shown.
+    """
+    group_row = conn.execute("SELECT position_group FROM player_season_p90 WHERE player_id = ?",
+                             (player_id,)).fetchone()
+    if group_row is None:
+        return []
+    group = group_row[0]
+    columns = [f"{SEASON_COLUMNS[m]}_pctl" for m in ALLOWED_METRICS]
+    table = pd.read_sql_query(
+        f"SELECT player_id, {', '.join(columns)} FROM player_percentiles WHERE position_group = ?",
+        conn, params=(group,)).set_index("player_id")
+    hers = table.loc[player_id, columns].to_numpy(dtype=float)
+    others = table.drop(index=player_id)
+    distance = ((others[columns].to_numpy(dtype=float) - hers) ** 2).sum(axis=1) ** 0.5
+    options = player_options(conn, group).set_index("player_id")
+    countries = dict(conn.execute("SELECT player_id, country FROM players").fetchall())
+    ranked = sorted(zip(others.index, distance), key=lambda item: (item[1], alphabetical_key(options.at[item[0], "name"])))
+    result = []
+    for other_id, _ in ranked[:count]:
+        gaps = sorted(ALLOWED_METRICS, key=lambda m: (abs(table.at[other_id, f"{SEASON_COLUMNS[m]}_pctl"]
+                                                          - table.at[player_id, f"{SEASON_COLUMNS[m]}_pctl"]),
+                                                      ALLOWED_METRICS.index(m)))
+        result.append({
+            "player_id": int(other_id),
+            "name": options.at[other_id, "name"],
+            "clubs": options.at[other_id, "clubs"],
+            "nationality": nationality_text(countries.get(int(other_id)) or ""),
+            "closest": [CARD_METRIC_LABELS[m] for m in gaps[:2]],
+        })
+    return result

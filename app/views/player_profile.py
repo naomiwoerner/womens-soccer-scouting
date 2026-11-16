@@ -8,13 +8,21 @@ import sqlite3
 
 import streamlit as st
 
-from app.shared import DB_PATH, profile_cards_html, profile_club_choices, profile_data, profile_player_options
+from app.shared import (
+    DB_PATH,
+    profile_cards_html,
+    profile_club_choices,
+    profile_data,
+    profile_player_options,
+    profile_similar,
+)
 from src.clubs import club_name
 from src.fit import GROUP_LABELS, OUTFIELD_GROUPS
 from src.player_profile import (
     COMPARE_NOTE,
     LESS_DEPENDABLE_CHART_CAPTION,
     RADAR_CAPTION,
+    SIMILAR_CAPTION,
     STEPS_HINT,
     clicked_player,
     player_from_query,
@@ -36,6 +44,8 @@ from src.player_profile import (
 logger = logging.getLogger(__name__)
 state = st.session_state
 PLAYER_KEY, GROUP_KEY, COMPARE_KEY = "profile_player", "profile_group", "profile_compare"
+VIEW_KEY, COMPARE_SAVED = "profile_view", "profile_compare_saved"
+VIEWS = ("Overview", "Season", "Similar players", "Compare")
 ALL_CLUBS_KEY, CLUBS_KEY, TABLE_NONCE = "profile_all_clubs", "profile_clubs", "profile_table_nonce"
 state.setdefault(ALL_CLUBS_KEY, True)
 state.setdefault(CLUBS_KEY, [])
@@ -154,16 +164,64 @@ def header(profile: dict) -> None:
         st.caption(caption)
 
 
+def _compare_changed() -> None:
+    """Keep the comparison when the Compare view is left (its box is then not drawn)."""
+    state[COMPARE_SAVED] = state.get(COMPARE_KEY)
+
+
+def _compare_with(player_id: int) -> None:
+    """Similar players callback: fill the comparison box and switch to the Compare view."""
+    state[COMPARE_KEY] = state[COMPARE_SAVED] = player_id
+    state[VIEW_KEY] = "Compare"
+
+
+def _open_player(player_id: int) -> None:
+    """Similar players callback: open another player's profile on the Overview."""
+    state[PLAYER_KEY] = player_id
+    state[COMPARE_KEY] = state[COMPARE_SAVED] = None
+    state[VIEW_KEY] = "Overview"
+
+
+def season(profile: dict) -> None:
+    st.info("The season timeline is added in the next step.")
+
+
+def overview(profile: dict) -> None:
+    st.plotly_chart(pizza_figure(profile), width="stretch", config={"displayModeBar": False})
+    st.caption("Each slice shows the share of her position group she ranks above (longer is better). "
+               "The rings mark the boundaries between below the group, around the middle and above the group. "
+               + LESS_DEPENDABLE_CHART_CAPTION)
+    st.dataframe(profile_table(profile), hide_index=True, width="stretch")
+
+
+def similar(profile: dict) -> None:
+    st.caption(SIMILAR_CAPTION)
+    players = profile_similar(profile["player_id"])
+    if not players:
+        st.info("No similar players found.")
+        return
+    for column, other in zip(st.columns(len(players)), players):
+        with column.container(border=True):
+            st.markdown(f"**{other['name']}**")
+            st.caption(f"{other['clubs']}  \n{other['nationality']}")
+            st.caption(f"Closest on: {other['closest'][0]} and {other['closest'][1]}")
+            st.button("Open profile", key=f"similar_open_{other['player_id']}", on_click=_open_player,
+                      args=(other["player_id"],), width="stretch")
+            st.button("Compare", key=f"similar_compare_{other['player_id']}", on_click=_compare_with,
+                      args=(other["player_id"],), width="stretch", type="primary")
+
+
 def comparison(profile: dict) -> None:
-    st.subheader("Compare with…", anchor=False)
     everyone = profile_player_options(None)
     options = comparison_options(everyone, profile["position_group"], profile["player_id"])
     labels = dict(zip(options["player_id"], options["label"]))
+    if COMPARE_KEY not in state:
+        state[COMPARE_KEY] = state.get(COMPARE_SAVED)
     state[COMPARE_KEY] = valid_choice(state.get(COMPARE_KEY), options)  # reset if no longer valid
     other_id = st.selectbox(
-        f"Another player from the {GROUP_LABELS[profile['position_group']]} (all clubs)", list(labels),
-        key=COMPARE_KEY, index=None, placeholder="Choose a player to compare", format_func=lambda pid: labels[pid],
-        help=COMPARE_NOTE,
+        f"Compare with another player from the {GROUP_LABELS[profile['position_group']]} (all clubs)",
+        list(labels), key=COMPARE_KEY, index=None, placeholder="Choose a player to compare",
+        format_func=lambda pid: labels[pid], help=COMPARE_NOTE, on_change=_compare_changed,
     )
     if other_id is None:
         return
@@ -203,12 +261,17 @@ def render() -> None:
         return
 
     header(profile)
-    st.plotly_chart(pizza_figure(profile), width="stretch", config={"displayModeBar": False})
-    st.caption("Each slice shows the share of her position group she ranks above (longer is better). "
-               "The rings mark the boundaries between below the group, around the middle and above the group. "
-               + LESS_DEPENDABLE_CHART_CAPTION)
-    st.dataframe(profile_table(profile), hide_index=True, width="stretch")
-    comparison(profile)
+    if state.get(VIEW_KEY) not in VIEWS:
+        state[VIEW_KEY] = VIEWS[0]
+    view = st.segmented_control("View", VIEWS, key=VIEW_KEY, label_visibility="collapsed", required=True)
+    if view == "Season":
+        season(profile)
+    elif view == "Similar players":
+        similar(profile)
+    elif view == "Compare":
+        comparison(profile)
+    else:
+        overview(profile)
 
 
 try:

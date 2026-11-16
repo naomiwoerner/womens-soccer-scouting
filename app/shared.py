@@ -103,3 +103,11 @@ def profile_cards_html(player_ids: tuple[int, ...]) -> str:
     everyone = player_options(get_connection())
     chosen = everyone[everyone["player_id"].isin(player_ids)]
     return cards_html(card_rows(get_connection(), chosen))
+
+
+@st.cache_data(show_spinner=False)
+def profile_similar(player_id: int) -> list[dict]:
+    """Return the most similar players in her group (Player Profile)."""
+    from src.player_profile import similar_players
+
+    return similar_players(get_connection(), player_id)
