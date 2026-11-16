@@ -55,35 +55,51 @@ def _clubs_changed() -> None:
     state[ALL_CLUBS_KEY] = not state[CLUBS_KEY]
 
 
-def club_filter() -> list[str] | None:
-    """Show the club popover; return the clubs to filter by, or None for all clubs."""
+def club_filter(active: bool = True) -> list[str] | None:
+    """Show the club popover (greyed out until a group is chosen); return the clubs, or None for all."""
     choices = profile_club_choices()
     label = clubs_label(state[ALL_CLUBS_KEY], state[CLUBS_KEY])
-    with st.popover(label, icon=":material/shield:", width="stretch"):
+    with st.popover(label, icon=":material/shield:", width="stretch", disabled=not active,
+                    help=None if active else "Choose a position group first."):
         st.checkbox("Show players from all clubs", key=ALL_CLUBS_KEY, on_change=_all_clubs_changed)
         st.pills("Clubs", choices, key=CLUBS_KEY, selection_mode="multi", format_func=club_name,
                  on_change=_clubs_changed, label_visibility="collapsed")
     return selected_clubs(state[ALL_CLUBS_KEY], state[CLUBS_KEY])
 
 
+def _player_picked() -> None:
+    """Picker callback: with no group chosen, set the group to hers and clubs to all (before drawing)."""
+    player_id = state.get(PLAYER_KEY)
+    if player_id is None or state.get(GROUP_KEY) is not None:
+        return
+    everyone = profile_player_options(None)
+    match = everyone[everyone["player_id"] == player_id]
+    if not match.empty:
+        state[GROUP_KEY] = match["position_group"].iloc[0]
+        state[ALL_CLUBS_KEY], state[CLUBS_KEY] = True, []
+
+
 def choose_player():
-    """Show the filter row; return (group, clubs, matching players, chosen player id or None)."""
+    """Show the filter row; return (group, clubs, matching players, chosen player id or None).
+
+    The player box is always there: all 168 players with no group chosen,
+    otherwise only those matching the group and clubs.
+    """
     group_column, clubs_column, player_column = st.columns(3, vertical_alignment="bottom")
     with group_column:
         group = st.selectbox("Position group", OUTFIELD_GROUPS, key=GROUP_KEY, index=None,
                              placeholder="Choose a position group")
-    if group is None:
-        return None, None, None, None
     with clubs_column:
-        clubs = club_filter()
-    players = filter_players(profile_player_options(None), group, clubs)
+        clubs = club_filter(active=group is not None)
+    everyone = profile_player_options(None)
+    players = everyone if group is None else filter_players(everyone, group, clubs)
     state[PLAYER_KEY] = valid_choice(state.get(PLAYER_KEY), players)  # reset if she no longer matches
     labels = dict(zip(players["player_id"], players["label"]))
     with player_column:
         player_id = st.selectbox("Player", list(labels), key=PLAYER_KEY, index=None,
                                  placeholder="Type a name to search", format_func=lambda pid: labels[pid],
-                                 disabled=players.empty)
-    return group, clubs, players, player_id
+                                 disabled=players.empty, on_change=_player_picked)
+    return group, (None if group is None else clubs), players, player_id
 
 
 def _row_clicked() -> None:
@@ -152,11 +168,11 @@ def render() -> None:
         logger.exception("Player Profile: database read failed")
         st.error("The player list could not be read from the database.")
         return
-    if group is None:
-        st.caption(STEPS_HINT)
-        return
     if player_id is None:
-        start_list(group, clubs, players)
+        if group is None:
+            st.caption(STEPS_HINT)
+        else:
+            start_list(group, clubs, players)
         return
     profile = profile_data(int(player_id))
     if profile is None:

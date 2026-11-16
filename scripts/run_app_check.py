@@ -612,6 +612,7 @@ def check_profile_page() -> None:
             mock.patch.object(report_module, "call_llm", no_model_calls):
         at = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=90).run()
         at.switch_page("views/player_profile.py").run()
+        from src.clubs import alphabetical_key
 
         def clean(label):
             check(f"{label}: no exception or error", not at.exception and not at.error,
@@ -624,11 +625,30 @@ def check_profile_page() -> None:
             return at.get("popover")[0].proto.popover.label
 
         clean("load")
-        check("no group: only the steps line, nothing below",
-              any(c.value == pp.STEPS_HINT for c in at.caption) and not at.get("popover") and not at.dataframe
-              and not at.get("plotly_chart") and len(at.selectbox) == 1
+        check("no group: hint, player box with all 168 players, clubs greyed out, no table",
+              any(c.value == "Type a player's name, or choose a position group to browse the list."
+                  for c in at.caption)
+              and len(player_box().options) == 168 and player_box().value is None
+              and club_label() == "All clubs" and at.get("popover")[0].proto.popover.disabled
+              and not at.dataframe and not at.get("plotly_chart")
               and at.selectbox(key="profile_group").value is None
               and "All positions" not in at.selectbox(key="profile_group").options)
+        labels = player_box().options
+        check("the full list is A-Z by first name, accent-aware, 'First Last (Club)'",
+              labels[0] == "Adriana Achcińska (1. FC Köln)" and labels == sorted(labels, key=alphabetical_key))
+
+        player_box().set_value(ids["Lea Schüller"]).run()
+        clean("pick a player with no group")
+        check("picking a player first: profile opens, group set to hers, clubs 'All clubs'",
+              any(h.value == "Lea Schüller" for h in at.header) and len(at.get("plotly_chart")) == 1
+              and at.selectbox(key="profile_group").value == "Striker" and club_label() == "All clubs"
+              and not at.get("popover")[0].proto.popover.disabled and player_box().value == ids["Lea Schüller"])
+
+        at.selectbox(key="profile_group").set_value("Center Back").run()
+        clean("change to another group")
+        check("another group: the player resets and the center back table appears",
+              player_box().value is None and not at.get("plotly_chart") and len(at.dataframe) == 1
+              and len(at.dataframe[0].value) == 37 and len(player_box().options) == 37)
 
         at.selectbox(key="profile_group").set_value("Striker").run()
         clean("pick a group")

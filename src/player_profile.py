@@ -58,10 +58,7 @@ TABLE_START = ("Player", "Club", "Minutes", "Matches")
 ORDINAL = re.compile(r"\b\d+(?:st|nd|rd|th)\b", re.IGNORECASE)
 
 
-STEPS_HINT = (
-    "Choose a position group, narrow the clubs if you like, then pick a player "
-    "(or click one in the list that appears)."
-)
+STEPS_HINT = "Type a player's name, or choose a position group to browse the list."
 COMPARE_NOTE = "All clubs: the comparison is not limited by the club filter above."
 
 
