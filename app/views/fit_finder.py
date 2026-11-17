@@ -11,7 +11,7 @@ from functools import partial
 import plotly.graph_objects as go
 import streamlit as st
 
-from app.shared import get_connection, model_status, parse, reliability_tiers
+from app.shared import get_connection, model_status, parse, reliability_tiers, shortlist_component
 from src.fit import (
     ALLOWED_METRICS,
     fit_label,
@@ -46,6 +46,7 @@ from src.fit_finder import (
     SLIDER_MIN,
     IMPORTANCE_LEVELS,
     breakdown,
+    breakdown_caption,
     capitalise,
     full_explanation,
     empty_shortlist_message,
@@ -67,6 +68,7 @@ from src.fit_finder import (
 from src.pitch import group_from_selection, pitch_figure
 from src.player_profile import PROFILE_HREF
 from src.report import SECTION_TITLES, rank_texts
+from src.watchlist import load_watchlist
 from src.theme import (
     CHART,
     METRIC_GROUP_COLORS,
@@ -393,11 +395,13 @@ def results_section(conn, group: str | None, sliders: dict[str, int], min_minute
     st.caption(pool_caption(fit_result))
     # Reserved for the "top 10 / 20 / all" control, directly above the table (empty for now, so no height).
     st.container(key="shortlist_controls")
-    st.html(shortlist_html(fit_result, PROFILE_HREF))
+    # The table with a watchlist star per row; a star click toggles her in this session (app/shared.py).
+    watched = frozenset(load_watchlist())
+    names = {int(pid): name for pid, name in zip(fit_result.table["player_id"], fit_result.table["player"])}
+    shortlist_component(shortlist_html(fit_result, PROFILE_HREF, watched), names)
     st.plotly_chart(breakdown_chart(fit_result, rank_texts(conn, group)), width="stretch",
                     config={"displayModeBar": False})
-    st.caption("A segment's maximum is the metric's weight (31% gives at most 31 points), "
-               "reached by the best player in the group.")
+    st.caption(breakdown_caption(fit_result.weights))
     report_section(conn, fit_result, group, sliders, min_minutes)
 
 

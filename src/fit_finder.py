@@ -363,40 +363,65 @@ def shortlist_table(fit_result: FitResult) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=["Rank", "Player", "Team", "Minutes", "Fit", "Flag"])
 
 
-# The shortlist as an HTML table (st.dataframe cannot shrink columns to the window): fixed widths for
-# the short columns, Player and Team share the rest and end in "…" only when they run out of room.
+# The shortlist as an HTML table (st.dataframe cannot shrink columns to the window). Every column
+# has a percentage width, so the table scales evenly with the window; Player and Team end in "…" only
+# when they run out of room. The watchlist star is a narrow first column ("Watch", no visible header).
 SHORTLIST_COLUMNS = ("Rank", "Player", "Team", "Minutes", "Fit", "Fit score", "Flag")
-SHORTLIST_WIDTHS = {"Rank": "56px", "Minutes": "84px", "Fit": "132px", "Fit score": "156px", "Flag": "96px"}
+STAR_COLUMN = "Watch"
+SHORTLIST_LAYOUT = (STAR_COLUMN, *SHORTLIST_COLUMNS)
+# Percent. At 1440 px (table about 1100 px) Player fits the longest name in the data ("Dominique Johanna
+# Anna Petrone Janssen", about 303 px) and Team the longest club pair; the right-hand columns get the
+# room their content needs, so there is no empty gap between Team and Minutes.
+SHORTLIST_WIDTHS = {"Watch": 3, "Rank": 5, "Player": 28, "Team": 23.5, "Minutes": 8, "Fit": 11.5,
+                    "Fit score": 12, "Flag": 9}
+assert set(SHORTLIST_WIDTHS) == set(SHORTLIST_LAYOUT) and sum(SHORTLIST_WIDTHS.values()) == 100
 SHORTLIST_HELP = {
+    "Watch": "Watchlist: click a star to add or remove her",
     "Player": "Opens her Player Profile in a new tab.",
     "Fit score": "0–100: weighted share of the group she ranks above.",
     "Flag": "Under 900 minutes played: percentiles could move with more games.",
 }
+STAR_ON, STAR_OFF = "★", "☆"  # the same characters as the cards (the design system's one emoji exception)
 
 
-def shortlist_html(fit_result: FitResult, profile_href: str) -> str:
-    """Return the shortlist as an HTML table (render with st.html; styles in src/theme.py, .tf-shortlist).
+def star_button_html(player_id: int, name: str, watched: bool) -> str:
+    """Return a shortlist row's watchlist star: a real <button> (keyboard and screen readers),
+    ★ when she is watched, ☆ otherwise, with a matching tooltip and label."""
+    from html import escape
 
-    Same columns as before: rank, player (a link to her profile, opening in a new tab), team, minutes,
-    fit label (as a fit badge), fit score (bar and one decimal) and the limited-minutes flag. Each row
-    carries data-player-id and each cell data-col, so checks can read the table back.
+    action = "Remove from your watchlist" if watched else "Add to your watchlist"
+    label = f"Remove {name} from your watchlist" if watched else f"Add {name} to your watchlist"
+    return (f'<button type="button" class="tf-star{" is-on" if watched else ""}" data-watch="{player_id}" '
+            f'title="{action}" aria-label="{escape(label)}" aria-pressed="{"true" if watched else "false"}">'
+            f'{STAR_ON if watched else STAR_OFF}</button>')
+
+
+def shortlist_html(fit_result: FitResult, profile_href: str, watched: frozenset[int] = frozenset()) -> str:
+    """Return the shortlist as an HTML table (shown by app/shared.shortlist_component; styles in
+    src/theme.py, .tf-shortlist).
+
+    Columns: a watchlist star (filled for the ids in watched), then rank, player (a link to her
+    profile, opening in a new tab), team, minutes, fit label (as a fit badge), fit score (bar and one
+    decimal) and the limited-minutes flag. Each row carries data-player-id and each cell data-col, so
+    checks can read the table back.
     """
     from html import escape
 
     from src.theme import fit_badge
 
-    widths = "".join(f'<col style="width:{SHORTLIST_WIDTHS[c]}">' if c in SHORTLIST_WIDTHS else "<col>"
-                     for c in SHORTLIST_COLUMNS)
+    widths = "".join(f'<col style="width:{SHORTLIST_WIDTHS[c]}%">' for c in SHORTLIST_LAYOUT)
     head = "".join(
         f'<th data-col="{c}"' + (f' title="{escape(SHORTLIST_HELP[c])}"' if c in SHORTLIST_HELP else "")
-        + (' class="tf-num"' if c in ("Rank", "Minutes") else "") + f">{c}</th>"
-        for c in SHORTLIST_COLUMNS
+        + (' aria-label="Watchlist"' if c == STAR_COLUMN else "")
+        + (' class="tf-num"' if c in ("Rank", "Minutes") else "") + f">{'' if c == STAR_COLUMN else c}</th>"
+        for c in SHORTLIST_LAYOUT
     )
     rows = []
     for (_, row), display in zip(fit_result.table.iterrows(), shortlist_table(fit_result).itertuples(index=False)):
         player_id, score = int(row["player_id"]), round(float(row["fit_score"]), 1)
         name, team = escape(display.Player), escape(display.Team)
         cells = {
+            STAR_COLUMN: star_button_html(player_id, display.Player, player_id in watched),
             "Rank": str(display.Rank),
             "Player": (f'<a href="{escape(profile_href)}{player_id}" target="_blank" rel="noopener" '
                        f'title="{name}">{name}</a>'),
@@ -410,10 +435,23 @@ def shortlist_html(fit_result: FitResult, profile_href: str) -> str:
         }
         rows.append(f'<tr data-player-id="{player_id}">'
                     + "".join(f'<td data-col="{c}"' + (' class="tf-num"' if c in ("Rank", "Minutes") else "")
-                              + f">{cells[c]}</td>" for c in SHORTLIST_COLUMNS)
+                              + f">{cells[c]}</td>" for c in SHORTLIST_LAYOUT)
                     + "</tr>")
     return (f'<div class="tf-table-wrap"><table class="tf-shortlist"><colgroup>{widths}</colgroup>'
             f'<thead><tr>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table></div>')
+
+
+def breakdown_caption(weights: dict[str, float]) -> str:
+    """Return the line under the breakdown chart, with the first weighted metric as the example.
+
+    E.g. "A segment's maximum is the metric's weight: non-penalty shots has 31% of the weight, so it
+    gives at most 31 points, reached by the best player in the group." The points use the same rounding
+    as the percentage, so the two numbers always match.
+    """
+    metric, weight = next(iter(weights.items()))
+    share = f"{weight:.0%}"
+    return (f"A segment's maximum is the metric's weight: {METRIC_NAMES[metric]} has {share} of the weight, "
+            f"so it gives at most {share[:-1]} points, reached by the best player in the group.")
 
 
 def breakdown(fit_result: FitResult, ranks: dict[int, dict[str, str]] | None = None) -> pd.DataFrame:

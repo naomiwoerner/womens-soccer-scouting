@@ -55,13 +55,21 @@ def notes(at, panel: bool | None = None) -> list[str]:
     return found
 
 
+def shortlist_html(at) -> str:
+    """Return the HTML the Fit finder's shortlist component (app/shared.shortlist_component) was given."""
+    return " ".join(json.loads(element.proto.json) for element in at.get("bidi_component")
+                    if element.proto.component_name == "fit_finder_shortlist")
+
+
 def shortlist_rows(at) -> list[dict]:
     """Return the Fit finder's HTML shortlist (src/fit_finder.shortlist_html) as one dict per row.
 
     Keys: player_id, each column's text ("Rank", "Player", "Team", "Minutes", "Fit", "Fit score",
-    "Flag") and, for the player, her link ("href") and its target ("target"). Empty if no shortlist.
+    "Flag"), the star ("Watch": ★ or ☆) and its button's title, aria-label and data-watch id
+    ("star_title", "star_label", "star_id"), and, for the player, her link ("href") and its target
+    ("target"). Empty if no shortlist.
     """
-    table = re.search(r'<table class="tf-shortlist">.*?</table>', badge_html(at), re.S)
+    table = re.search(r'<table class="tf-shortlist">.*?</table>', shortlist_html(at), re.S)
     if not table:
         return []
     rows = []
@@ -72,6 +80,11 @@ def shortlist_rows(at) -> list[dict]:
             if column == "Player":
                 row["href"] = re.search(r'href="([^"]+)"', cell).group(1)
                 row["target"] = re.search(r'target="([^"]+)"', cell).group(1)
+            if column == "Watch":
+                row["star_title"] = re.search(r'title="([^"]+)"', cell).group(1)
+                row["star_label"] = unescape(re.search(r'aria-label="([^"]+)"', cell).group(1))
+                row["star_id"] = int(re.search(r'data-watch="(\d+)"', cell).group(1))
+                row["star_is_button"] = cell.lstrip().startswith('<button type="button"')
         rows.append(row)
     return rows
 
@@ -177,6 +190,19 @@ def check_display(conn) -> None:
           ff.pool_caption(replace(at_900, eligible_players=7)) == "7 strikers with at least 900 minutes · all 7 shown")
     flagged = set(table.loc[table["Flag"] == ff.LIMITED_MINUTES_FLAG, "Player"])
     check("short flag text", ff.LIMITED_MINUTES_FLAG == "< 900 min")
+    check("breakdown caption names the first weighted metric and its weight (points round like the percentage)",
+          ff.breakdown_caption({"passes_completed": 0.3, "npxg": 0.7})
+          == "A segment's maximum is the metric's weight: completed passes has 30% of the weight, so it gives "
+             "at most 30 points, reached by the best player in the group."
+          and "has 31% of the weight, so it gives at most 31 points" in ff.breakdown_caption({"pressures": 0.3125}))
+    star_on = ff.star_button_html(7, "Lea Schüller", True)
+    star_off = ff.star_button_html(7, "Lea Schüller", False)
+    check("star buttons: real buttons with data-watch, ★/☆, tooltip and an aria-label naming her",
+          star_on.startswith('<button type="button" class="tf-star is-on" data-watch="7"')
+          and 'title="Remove from your watchlist"' in star_on and 'aria-label="Remove Lea Schüller from your watchlist"' in star_on
+          and star_on.endswith(">★</button>") and 'aria-pressed="true"' in star_on
+          and 'title="Add to your watchlist"' in star_off and 'aria-label="Add Lea Schüller to your watchlist"' in star_off
+          and star_off.endswith(">☆</button>") and "is-on" not in star_off)
     check("capitalise only the first letter", ff.capitalise("non-penalty expected goals (npxG): 0.73")
           == "Non-penalty expected goals (npxG): 0.73" and ff.capitalise("") == "" and ff.capitalise("A") == "A")
     check("plain-language note above the shortlist", "less dependable statistics" in (note or "")
@@ -391,8 +417,25 @@ def check_page() -> None:
               and all(row["target"] == "_blank" for row in rows), str(rows[:1]))
         check("shortlist is the HTML table with the same columns, not a dataframe",
               not at.dataframe and set(rows[0]) >= set(ff.SHORTLIST_COLUMNS)
-              and re.search(r"<thead><tr>" + "".join(f'<th data-col="{c}"[^>]*>{re.escape(c)}</th>'
-                                                    for c in ff.SHORTLIST_COLUMNS), badge_html(at)) is not None)
+              and ff.SHORTLIST_LAYOUT == (ff.STAR_COLUMN, *ff.SHORTLIST_COLUMNS)
+              and re.search(r"<thead><tr>" + "".join(
+                  f'<th data-col="{c}"[^>]*>{"" if c == ff.STAR_COLUMN else re.escape(c)}</th>'
+                  for c in ff.SHORTLIST_LAYOUT), shortlist_html(at)) is not None)
+        from src import watchlist
+
+        watched_now = set(watchlist.load_watchlist())
+        check("a star button first in every row: ★ if she is watched, ☆ if not, with matching tooltip and label",
+              all(row["star_is_button"] and row["star_id"] == row["player_id"]
+                  and row["Watch"] == ("★" if row["player_id"] in watched_now else "☆")
+                  and row["star_title"] == ("Remove from your watchlist" if row["player_id"] in watched_now
+                                            else "Add to your watchlist")
+                  and row["star_label"] == (f"Remove {row['Player']} from your watchlist"
+                                            if row["player_id"] in watched_now
+                                            else f"Add {row['Player']} to your watchlist")
+                  for row in rows), str(rows[:1]))
+        bidi = [e for e in at.get("bidi_component") if e.proto.component_name == "fit_finder_shortlist"]
+        check("the shortlist is a v2 component mounted in the page (not style-isolated), so the theme applies",
+              len(bidi) == 1 and bidi[0].proto.isolate_styles is False)
         importance = [m for m in at.markdown if m.value == "**Relative importance**"]
         check("sliders explained in the 'Relative importance' tooltip (ratios, levels); weights as '31%'",
               len(importance) == 1 and "The sliders set ratios between metrics" in importance[0].proto.help
@@ -542,8 +585,10 @@ def check_manual_start() -> None:
               == at.slider(key="w_0_npxg").proto.label_visibility.COLLAPSED)
         check("manual profile: the report will use the position and weights",
               any(ff.BASIS_CAPTIONS[ff.BASIS_MANUAL] == c.value for c in at.caption))
-        check("chart caption explains a segment's maximum", any("A segment's maximum is the metric's weight" in c.value
-                                                                for c in at.caption))
+        check("chart caption uses the first weighted metric: npxG has 50% of the weight, at most 50 points",
+              any(c.value == "A segment's maximum is the metric's weight: non-penalty expected goals (npxG) has 50% "
+                             "of the weight, so it gives at most 50 points, reached by the best player in the group."
+                  for c in at.caption), str([c.value for c in at.caption if c.value.startswith("A segment")]))
         [b for b in at.button if b.label == "Write scouting report"][0].click().run()
         clean("manual report")
         check("manual profile: offline report written", "Offline template" in badge_html(at)
@@ -729,17 +774,28 @@ def check_profile_page() -> None:
     print("10. Player Profile page (AppTest, offline mode)")
     from streamlit.testing.v1 import AppTest
 
+    import streamlit as streamlit_module
+
     from src import player_profile as pp
 
     with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as conn:
         ids = dict(conn.execute("SELECT player_name, player_id FROM player_season_p90").fetchall())
     conn.close()
+    # AppTest does not expose a dataframe's height, so record (rows, height) of every st.dataframe call.
+    table_heights: list[tuple[int, object]] = []
+    real_dataframe = streamlit_module.dataframe
+
+    def recording_dataframe(data=None, *args, **kwargs):
+        table_heights.append((0 if data is None else len(data), kwargs.get("height", "auto")))
+        return real_dataframe(data, *args, **kwargs)
+
     environment = {k: v for k, v in os.environ.items() if k not in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "LLM_PROVIDER")}
     with mock.patch.dict(os.environ, environment, clear=True), \
             mock.patch.object(llm, "SECRETS_PATH", PROJECT_ROOT / "no-such-dir" / "secrets.toml"), \
             mock.patch.object(llm, "call_llm", no_model_calls), \
             mock.patch.object(parser_module, "call_llm", no_model_calls), \
-            mock.patch.object(report_module, "call_llm", no_model_calls):
+            mock.patch.object(report_module, "call_llm", no_model_calls), \
+            mock.patch.object(streamlit_module, "dataframe", recording_dataframe):
         at = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=90).run()
         at.switch_page("views/player_profile.py").run()
         from src.clubs import alphabetical_key
@@ -816,6 +872,8 @@ def check_profile_page() -> None:
               and "FC Bayern München" in badge_html(at) and "Striker" in badge_html(at)
               and len(at.get("plotly_chart")) == 1 and len(at.dataframe) == 1 and len(at.dataframe[0].value) == 14
               and list(at.dataframe[0].value.columns) == list(pp.TABLE_COLUMNS))
+        check("overview table shows all 14 rows without an inner scrollbar (height='content')",
+              table_heights[-1:] == [(14, "content")], str(table_heights[-1:]))
         captions = [c.value for c in at.caption]
         check("small-group caption and lighter-slice caption; no less-dependable info box",
               any("Small comparison group: she is compared with only 23 strikers" in c for c in captions)
@@ -848,6 +906,8 @@ def check_profile_page() -> None:
         check("comparison: radar, axis-order caption and side-by-side table", len(at.get("plotly_chart")) == 1
               and any(c.value == pp.RADAR_CAPTION for c in at.caption) and len(at.dataframe) == 1
               and len(at.dataframe[0].value.columns) == 5)
+        check("comparison table shows all 14 rows without an inner scrollbar (height='content')",
+              table_heights[-1:] == [(14, "content")], str(table_heights[-1:]))
         side = at.dataframe[0].value
         check("comparison table: rank caption, ranks without 'of N'",
               any(c.value == "Ranks are out of 23 strikers" for c in at.caption)

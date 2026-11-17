@@ -68,7 +68,7 @@ Use fit_badge(), level_badge() and status_badge() from src/theme.py; never hand-
 - Use CHART, SEGMENT_COLORS and style_figure() from src/theme.py.
 - Single player: teal #12808A. Comparison player: terracotta #C0704A (as currently in the compare radar); both players are drawn as solid lines. Other players in distributions: muted gray #C9D3D1.
 - The five metric group colors appear only where metric groups are shown, except terracotta, which also marks the second player in a comparison. A player who moved clubs uses the same two colors (teal, then terracotta) on the season chart.
-- Pizza: 14 slices in a fixed order grouped by metric group, each in its group color; less dependable metrics in a lighter version of that color. Rank shown at the slice end.
+- Pizza: 14 slices in a fixed order grouped by metric group, each in its group color; less dependable metrics in a lighter version of that color.
 - Shortlist breakdown: SEGMENT_COLORS (current colors), white separators.
 - Ring labels (below / around the middle / above) stay small and off the data.
 - Season chart: teal bars, dashed deep-teal average line with the label clear of the line, filled dots for goals, outlined dots for assists, empty circles in the club color for matches she missed (teal, or terracotta for a second club); a legend on the chart explains every marker.

@@ -218,6 +218,17 @@ _CSS = f"""
 .tf-shortlist td a {{ color: {COLORS["accent_hover"]}; text-decoration: none; }}
 .tf-shortlist td a:hover {{ text-decoration: underline; }}
 .tf-shortlist td[data-col="Flag"] {{ color: {COLORS["text_secondary"]}; font-size: 0.85rem; }}
+.tf-shortlist td[data-col="Fit"] {{ padding-left: 8px; padding-right: 8px; }}  /* "Moderate fit" fits at 1280 px */
+.tf-shortlist :is(th, td)[data-col="Rank"] {{ padding-left: 4px; padding-right: 8px; }}  /* "Rank" fits at 1280 px */
+.tf-shortlist td[data-col="Watch"] {{ text-align: center; padding-left: 4px; padding-right: 0; overflow: visible; }}
+/* Watchlist star (a real button): ★ teal when she is watched, ☆ grey otherwise */
+.tf-star {{
+    background: none; border: 0; padding: 2px 4px; margin: 0; cursor: pointer; line-height: 1;
+    font-size: 1.1rem; color: {COLORS["text_secondary"]}; border-radius: 4px;
+}}
+.tf-star.is-on {{ color: {COLORS["accent"]}; }}
+.tf-star:hover {{ color: {COLORS["accent_hover"]}; }}
+.tf-star:focus-visible {{ outline: 2px solid {COLORS["accent"]}; outline-offset: 1px; }}
 .tf-bar {{ display: flex; align-items: center; gap: 8px; }}
 .tf-bar-track {{ flex: 1 1 auto; height: 6px; border-radius: 3px; background: {COLORS["sage"]}; overflow: hidden; }}
 .tf-bar-fill {{ display: block; height: 100%; background: {COLORS["accent"]}; border-radius: 3px; }}
