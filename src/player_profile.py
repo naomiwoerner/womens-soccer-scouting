@@ -601,7 +601,16 @@ CARD_CSS = """
 /* The whole card opens the profile: a link stretched over it. The star sits above that link. */
 .pp-open { position: absolute; inset: 0; z-index: 1; border-radius: 12px; }
 /* Header: deep teal block with the name, "club · nationality" and the star */
-.pp-head { background: CARD_HEAD; padding: 12px 14px 11px; display: flex; flex-direction: column; gap: 3px; }
+/* min-height fits the name on one line plus two lines of "club · nationality" (padding + 15px x 1.3 +
+   gap + 2 x 12px x 1.35), or a long name on two lines plus one club line, whichever is taller; so
+   single-club cards get the same header height as cards with a wrapped club line or a wrapped name,
+   and the bodies (and the Similar players buttons) line up. */
+.pp-head { background: CARD_HEAD; padding: 12px 14px 11px; display: flex; flex-direction: column; gap: 3px;
+           box-sizing: border-box;
+           min-height: max(calc(12px + 11px + 15px * 1.3 + 3px + 2 * 12px * 1.35),
+                           calc(12px + 11px + 2 * 15px * 1.3 + 3px + 12px * 1.35)); }
+/* Similar players: three lines reserved for "Closest on: …", so the buttons under the cards line up. */
+[class*="st-key-similar_"] [data-testid="stCaptionContainer"] p { min-height: 3lh; }
 .pp-card.has-star .pp-head { padding-right: 44px; }
 .pp-name { color: #FFFFFF; font-family: Manrope, Inter, sans-serif; font-weight: 700; font-size: 15px;
            line-height: 1.3; overflow-wrap: anywhere; }

@@ -370,6 +370,11 @@ def check_cards(conn: sqlite3.Connection) -> None:
     check("long club names (players who changed clubs) wrap instead of being cut off",
           moved["clubs"] in pp._card_html(moved) and "text-overflow" not in pp.CARD_CSS.split(".pp-sub")[1].split("}")[0],
           moved["clubs"])
+    head_css = pp.CARD_CSS.split(".pp-head {")[1].split("}")[0]
+    check("equal headers: min-height fits a one-line name with two club lines, or a two-line name with one",
+          "min-height: max(calc(12px + 11px + 15px * 1.3 + 3px + 2 * 12px * 1.35)," in head_css
+          and "calc(12px + 11px + 2 * 15px * 1.3 + 3px + 12px * 1.35))" in head_css and "border-box" in head_css
+          and '[class*="st-key-similar_"] [data-testid="stCaptionContainer"] p { min-height: 3lh; }' in pp.CARD_CSS)
     similar = pp.similar_card_html(popp)
     check("similar-players card: same card without the stretched link and the star",
           'class="pp-card is-static"' in similar and "pp-open" not in similar.split("</style>")[-1]
