@@ -307,7 +307,8 @@ _CSS = f"""
 .tf-h2h-val.a .tf-h2h-value {{ margin-right: 6px; }}
 .tf-h2h-val.b .tf-h2h-value {{ margin-left: 6px; text-align: right; }}
 .tf-h2h-val.is-better .tf-h2h-value {{ font-weight: 700; color: {COLORS["primary"]}; }}
-.tf-h2h-bar span {{ display: block; height: 8px; border-radius: 4px; }}
+/* min-width: a 3 px stub, so a player who ranks last (share 0) does not look like missing data */
+.tf-h2h-bar span {{ display: block; height: 8px; border-radius: 4px; min-width: 3px; }}
 .tf-h2h-bar.a span {{ margin-left: auto; }}
 .tf-h2h-metric {{ text-align: center; overflow: hidden; text-overflow: ellipsis; }}
 

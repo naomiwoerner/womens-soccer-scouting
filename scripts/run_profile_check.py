@@ -385,6 +385,9 @@ def check_season_numbers(conn: sqlite3.Connection, tiers: dict[str, str]) -> Non
           re.findall(r'<tr data-metric="(\w+)">', page) == list(pp.PIZZA_ORDER)
           and page.count('<span class="tf-tag">') == sum(r["reliability"] == "low" for r in profile["metrics"])
           and page.count('<span class="tf-pill">') == 14 and page.count('class="tf-badge"') == 14)
+    from src.theme import _CSS as theme_css
+    check("head-to-head bars keep a 3px stub, so a player who ranks last does not look like missing data",
+          ".tf-h2h-bar span {" in theme_css and "min-width: 3px;" in theme_css.split(".tf-h2h-bar span {")[1].split("}")[0])
     h2h = pp.head_to_head_html(profile, other)
     check("head-to-head HTML: 14 rows, both names as headers, bold pills only for the better rank",
           re.findall(r'<tr data-metric="(\w+)">', h2h) == list(pp.PIZZA_ORDER)
