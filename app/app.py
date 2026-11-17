@@ -20,45 +20,38 @@ if "app" in sys.modules and not hasattr(sys.modules["app"], "__path__"):
 
 import streamlit as st  # noqa: E402
 
-from app.shared import model_status, watchlist_entries  # noqa: E402
-from src.player_profile import watchlist_rows  # noqa: E402
+from app.shared import apply_watch_link, model_status, watchlist_entries  # noqa: E402
 from src.theme import apply_theme  # noqa: E402
-from src.watchlist import load_watchlist, remove_watch, watchlist_csv  # noqa: E402
+from src.watchlist import load_watchlist  # noqa: E402
 
 st.set_page_config(page_title="Women's Soccer Scouting", page_icon=":material/sports_soccer:", layout="wide")
 apply_theme()
+apply_watch_link()  # before the navigation, so "Watchlist (N)" counts a star clicked just now
 
+watched = len(watchlist_entries(load_watchlist()))
 pages = {
     "": [st.Page("views/overview.py", title="Overview", icon=":material/home:")],
     "Scout": [
         st.Page("views/fit_finder.py", title="Fit finder", icon=":material/manage_search:", default=True),
         st.Page("views/player_profile.py", title="Player profiles", icon=":material/person:"),
+        st.Page("views/watchlist.py", title=f"Watchlist ({watched})" if watched else "Watchlist",
+                icon=":material/star:"),
     ],
     "Explore": [st.Page("views/explore.py", title="Explore the data", icon=":material/bar_chart:")],
     "Info": [st.Page("views/about.py", title="About the data", icon=":material/info:")],
 }
 navigation = st.navigation(pages)
 
-with st.sidebar:
-    has_key, label = model_status()
-    if has_key:
-        st.caption(f":material/smart_toy: Model: {label}")
-    else:
-        st.caption(f":material/cloud_off: {label}")
-    st.caption("Data: StatsBomb open data, Frauen-Bundesliga 2023/24.")
+def sidebar() -> None:
+    """Model status and data source (the watchlist has its own page)."""
+    with st.sidebar:
+        has_key, label = model_status()
+        if has_key:
+            st.caption(f":material/smart_toy: Model: {label}")
+        else:
+            st.caption(f":material/cloud_off: {label}")
+        st.caption("Data: StatsBomb open data, Frauen-Bundesliga 2023/24.")
 
-    st.subheader("Watchlist", anchor=False)
-    entries = watchlist_entries(load_watchlist())
-    if not entries:
-        st.caption("No players yet. Use :material/star_border: Add to watchlist on a player's profile.")
-    for entry in entries:
-        link_column, remove_column = st.columns([5, 1], vertical_alignment="center")
-        link_column.page_link("views/player_profile.py", label=entry["name"], icon=":material/star:",
-                              query_params={"player": entry["player_id"]}, help=entry["clubs"])
-        remove_column.button(":material/close:", key=f"watch_remove_{entry['player_id']}", on_click=remove_watch,
-                             args=(entry["player_id"],), help=f"Remove {entry['name']}")
-    if entries:
-        st.download_button("Download CSV", watchlist_csv(watchlist_rows(entries)), file_name="watchlist.csv",
-                           mime="text/csv", icon=":material/download:", width="stretch")
 
 navigation.run()
+sidebar()

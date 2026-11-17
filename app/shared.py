@@ -105,11 +105,11 @@ def profile_card_data(player_ids: tuple[int, ...]) -> dict[str, list[dict]]:
 
 
 @st.cache_data(show_spinner=False)
-def profile_cards_html(player_ids: tuple[int, ...], watched: tuple[int, ...] = ()) -> str:
-    """Return the landing cards (Player Profile) for these players as HTML, with a star on watched ones."""
+def profile_cards_html(player_ids: tuple[int, ...], watched: tuple[int, ...] = (), back_query: str = "") -> str:
+    """Return the landing cards (Player Profile) for these players as HTML, with a watchlist star on every card."""
     from src.player_profile import cards_html
 
-    return cards_html(profile_card_data(player_ids), frozenset(watched))
+    return cards_html(profile_card_data(player_ids), frozenset(watched), back_query)
 
 
 def watchlist_entries(ids: list[int]) -> list[dict]:
@@ -132,3 +132,27 @@ def profile_spells(player_id: int) -> list[dict]:
     from src.player_profile import club_spells
 
     return club_spells(get_connection(), player_id)
+
+
+def apply_watch_link() -> None:
+    """Handle a card star (?watch=<id>) before the navigation and pages are drawn, then clear it.
+
+    Toggles her on the watchlist and says so in a toast. Running this first (in app.py) means the
+    navigation's "Watchlist (N)" and every page already show the change. Other parameters in the
+    link (a list's group and clubs) are left for the page to read.
+    """
+    if "watch" not in st.query_params:
+        return
+    from src.player_profile import player_from_query
+    from src.watchlist import toggle_watch
+
+    everyone = profile_player_options(None)
+    player_id = player_from_query(st.query_params.get("watch"), everyone)
+    del st.query_params["watch"]
+    if player_id is None:
+        return
+    name = everyone.loc[everyone["player_id"] == player_id, "name"].iloc[0]
+    if toggle_watch(player_id):
+        st.toast(f"{name} added to your watchlist", icon=":material/star:")
+    else:
+        st.toast(f"{name} removed from your watchlist", icon=":material/star_border:")

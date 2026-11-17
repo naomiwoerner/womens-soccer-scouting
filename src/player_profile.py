@@ -10,6 +10,7 @@ levels and texts from src.wording, metric groups from the explainer tabs.
 
 import html
 import re
+from urllib.parse import quote
 import sqlite3
 
 import pandas as pd
@@ -52,12 +53,18 @@ LESS_DEPENDABLE_COLORS = {
     "Defending": "#C3AFC5",
 }
 assert tuple(CATEGORY_COLORS) == tuple(LESS_DEPENDABLE_COLORS) == tuple(METRIC_CATEGORIES)
-# The two players in a comparison (and two clubs on the timeline): teal, then slate blue.
-COMPARISON_COLORS = ("#12808A", "#3D6280")
+# The two players in a comparison (and two clubs on the timeline): teal, then terracotta.
+COMPARISON_COLORS = ("#12808A", "#C0704A")
 RING_COLOR = "#5F6B6D"
 RING_TEXT_COLOR = "#5F6B6D"
 RELIABILITY_WORDS = {"high": "high", "moderate": "moderate", "low": LESS_DEPENDABLE_BADGE}
 LESS_DEPENDABLE_CHART_CAPTION = PROFILE_LESS_DEPENDABLE_CAPTION
+# The pizza has no labels on its rings (they would sit on the slices), so the caption names the levels.
+PIZZA_CAPTION = (
+    "Each slice shows the share of her position group she ranks above (longer is better). "
+    f"The dotted rings split the group into thirds: inside the inner ring is {LEVELS[0]}, "
+    f"between the rings {LEVELS[1]}, outside the outer ring {LEVELS[2]}."
+)
 RADAR_CAPTION = (
     "The shape depends on the order of the axes, so compare the two players axis by axis, not by area."
 )
@@ -212,7 +219,44 @@ def load_profile(conn: sqlite3.Connection, player_id: int, tiers: dict[str, str]
         "minutes": f"{season['minutes']:.0f}",
         "matches": f"{season['matches']}",
         "metrics": metrics,
+        # Display-only season totals (not used by fit scores or reports).
+        "totals": {
+            "minutes": float(season["minutes"]),
+            "goals": int(season["goals"]),
+            "penalty_goals": int(season["penalty_goals"]),
+            "assists": int(season["assists"]),
+            "npxg": float(season["npxg"]),
+        },
     }
+
+
+GOALS_VS_NPXG_HELP = ("Non-penalty goals minus non-penalty expected goals. "
+                      "Over one season this difference is largely luck.")
+
+
+def goals_vs_npxg(totals: dict) -> float:
+    """Return non-penalty goals minus npxG for the season (positive = more goals than expected)."""
+    return totals["goals"] - totals["penalty_goals"] - totals["npxg"]
+
+
+def season_numbers(profile: dict) -> list[tuple[str, str, str | None]]:
+    """Return the stats row above the pizza as (label, value, help) tuples.
+
+    Goals with penalty goals in brackets, assists, minutes per goal ("–"
+    without a goal), goals per 90 and assists per 90 (two decimals) and non-penalty
+    goals vs npxG (signed with a real minus sign, one decimal).
+    """
+    t = profile["totals"]
+    per_goal = f"{t['minutes'] / t['goals']:.0f}" if t["goals"] else "–"
+    difference = round(goals_vs_npxg(t), 1) + 0.0  # + 0.0 turns -0.0 into 0.0
+    return [
+        ("Goals (penalties)", f"{t['goals']} ({t['penalty_goals']})", None),
+        ("Assists", f"{t['assists']}", None),
+        ("Minutes per goal", per_goal, None),
+        ("Goals per 90", f"{t['goals'] * 90 / t['minutes']:.2f}", None),
+        ("Assists per 90", f"{t['assists'] * 90 / t['minutes']:.2f}", None),
+        ("Goals vs npxG", f"{difference:+.1f}".replace("-", "\u2212"), GOALS_VS_NPXG_HELP),
+    ]
 
 
 def header_captions(profile: dict) -> list[str]:
@@ -237,13 +281,29 @@ def hover_text(row: dict) -> str:
     )
 
 
+RANK_POOL = re.compile(r" of \d+ .+$")
+
+
+def table_rank(rank: str) -> str:
+    """Return a rank for a table cell without its pool: "#1 of 23 strikers" -> "#1", "tied #3 of ..." -> "tied #3".
+
+    Display only; the full rank (rank_texts) stays as it is for hovers and reports.
+    """
+    return RANK_POOL.sub("", rank)
+
+
+def rank_caption(profile: dict) -> str:
+    """Return the line above a rank table, e.g. "Ranks are out of 23 strikers"."""
+    return f"Ranks are out of {profile['pool_size']} {profile['group_label']}"
+
+
 def profile_table(profile: dict) -> pd.DataFrame:
-    """Return the table under the pizza, in pizza order."""
+    """Return the table under the pizza, in pizza order (ranks without their pool; see rank_caption)."""
     rows = [
         {
             "Metric": row["name"],
             "Per 90 minutes": row["value"],
-            "Rank": row["rank"],
+            "Rank": table_rank(row["rank"]),
             "Level": row["level"],
             "Reliability": RELIABILITY_WORDS[row["reliability"]],
         }
@@ -253,21 +313,21 @@ def profile_table(profile: dict) -> pd.DataFrame:
 
 
 def comparison_table(first: dict, second: dict) -> pd.DataFrame:
-    """Return the side-by-side table: metric, then per-90 value and rank for each player."""
+    """Return the side-by-side table: metric, then per-90 value and rank for each player (ranks without their pool)."""
     rows = []
     for a, b in zip(first["metrics"], second["metrics"]):
         rows.append({
             "Metric": a["name"],
             f"{first['name']}: per 90 minutes": a["value"],
-            f"{first['name']}: rank": a["rank"],
+            f"{first['name']}: rank": table_rank(a["rank"]),
             f"{second['name']}: per 90 minutes": b["value"],
-            f"{second['name']}: rank": b["rank"],
+            f"{second['name']}: rank": table_rank(b["rank"]),
         })
     return pd.DataFrame(rows)
 
 
-def _ring_traces(theta: list[str]) -> list[go.Scatterpolar]:
-    """Return the level boundary rings and the level words between them."""
+def _ring_traces(theta: list[str], labels: bool = True) -> list[go.Scatterpolar]:
+    """Return the level boundary rings, with the level words between them if labels is True."""
     closed = theta + theta[:1]
     traces = [
         go.Scatterpolar(
@@ -276,6 +336,8 @@ def _ring_traces(theta: list[str]) -> list[go.Scatterpolar]:
         )
         for boundary in LEVEL_BOUNDARIES
     ]
+    if not labels:
+        return traces
     lower, upper = LEVEL_BOUNDARIES
     traces.append(
         go.Scatterpolar(
@@ -323,7 +385,7 @@ def pizza_figure(profile: dict) -> go.Figure:
                 hovertemplate="%{customdata}<extra></extra>",
             )
         )
-    for trace in _ring_traces(theta):
+    for trace in _ring_traces(theta, labels=False):
         figure.add_trace(trace)
     _polar_layout(figure, theta)
     return figure
@@ -478,6 +540,14 @@ def card_rows(conn: sqlite3.Connection, players: pd.DataFrame) -> dict[str, list
 
 
 CARD_GAP = 14
+# The Material "star" and "star_border" icons, drawn by CSS masks: st.html strips inline <svg>.
+_STAR_PATHS = {
+    "on": "M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z",
+    "off": "M22 9.24l-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24zM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4z",
+}
+_STAR_MASKS = {state: "url(\"data:image/svg+xml," + quote(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
+                                                       f'<path d="{path}"/></svg>') + "\")"
+               for state, path in _STAR_PATHS.items()}
 CARD_CSS = """
 <style>
 .pp-row-title { margin: 1.2rem 0 0.2rem; font-weight: 600; font-size: 1.05rem; }
@@ -493,20 +563,31 @@ CARD_CSS = """
 .pp-row::-webkit-scrollbar-thumb { background: rgba(128, 128, 128, 0.55); border-radius: 4px; }
 .pp-row::-webkit-scrollbar-track { background: rgba(128, 128, 128, 0.12); border-radius: 4px; }
 .pp-card { flex: 0 0 calc((100% - 3 * 14px) / 3.5); min-width: 220px; max-width: 320px; box-sizing: border-box;
-           scroll-snap-align: start; display: flex; flex-direction: column; gap: 4px; overflow: hidden;
+           position: relative; scroll-snap-align: start; display: flex; flex-direction: column; gap: 4px; overflow: hidden;
            padding: 14px 16px 13px; border-radius: 12px; text-decoration: none !important; color: inherit !important;
            border: 1px solid #DCE3E1; border-top: 4px solid var(--accent);
            background: #FFFFFF; cursor: pointer;
            transition: transform 120ms ease, box-shadow 120ms ease, background 120ms ease; }
 .pp-card:last-child { margin-right: 48px; }
+/* Wrapping grid (Watchlist page): same cards, no sideways scrolling. */
+.pp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; padding: 6px 0 14px; }
+.pp-grid .pp-card { flex: none; min-width: 0; max-width: none; }
+.pp-grid .pp-card:last-child { margin-right: 0; }
 .pp-card:hover { transform: translateY(-3px); border-color: #12808A;
                  box-shadow: 0 5px 14px rgba(14, 59, 67, 0.12); }
-.pp-head { display: flex; align-items: center; gap: 10px; margin-bottom: 2px; }
-.pp-initials { flex: 0 0 36px; height: 36px; border-radius: 50%; display: flex; align-items: center;
-               justify-content: center; font-weight: 600; font-size: 0.82rem; color: #ffffff;
-               background: var(--accent); }
-/* Two lines reserved for every name, so the lines below start at the same height on every card. */
-.pp-name { flex: 1; min-width: 0; font-weight: 600; font-size: 1rem; line-height: 1.25; height: 2.5em;
+/* The whole card opens the profile: a link stretched over it. The star sits above that link. */
+.pp-open { position: absolute; inset: 0; z-index: 1; border-radius: 12px; }
+.pp-watch { position: absolute; top: 8px; right: 8px; z-index: 2; width: 32px; height: 32px; border-radius: 50%;
+            display: flex; align-items: center; justify-content: center; color: #8A9799 !important;
+            transition: background 120ms ease, color 120ms ease; }
+.pp-watch:hover { background: #E5ECEA; color: #12808A !important; }
+.pp-watch.is-on { color: #12808A !important; }
+.pp-watch::before { content: ""; width: 20px; height: 20px; background-color: currentColor;
+                    -webkit-mask: STAR_OFF center / contain no-repeat; mask: STAR_OFF center / contain no-repeat; }
+.pp-watch.is-on::before { -webkit-mask-image: STAR_ON; mask-image: STAR_ON; }
+/* Two lines reserved for every name, so the lines below start at the same height on every card;
+   the right padding keeps long names clear of the star. */
+.pp-name { min-width: 0; padding-right: 30px; margin-bottom: 2px; font-weight: 600; font-size: 1rem; line-height: 1.25; height: 2.5em;
            overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
            overflow-wrap: anywhere; }
 .pp-line { font-size: 0.84rem; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -517,27 +598,29 @@ CARD_CSS = """
 .pp-label { display: inline-block; width: 7.4em; margin-right: 0.7em; vertical-align: baseline;
             font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.6; }
 .pp-skill { font-weight: 600; }
-.pp-star { color: #12808A; display: inline-flex; vertical-align: -0.12em; }
 </style>
-"""
+""".replace("STAR_OFF", _STAR_MASKS["off"]).replace("STAR_ON", _STAR_MASKS["on"])
 
 
-# The Material "star" icon as inline SVG (the card HTML cannot use :material/star:).
-STAR_ICON = ('<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">'
-             '<path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/>'
-             "</svg>")
 
 
-def _card_html(card: dict, watched: bool = False) -> str:
+PROFILE_HREF = "player_profile?player="  # the Player Profile page, from any other page
+
+
+def _card_html(card: dict, watched: bool = False, back_query: str = "", profile_href: str = "?player=") -> str:
+    """One card. The card opens profile_href + <id>; the star links to ?watch=<id> plus back_query
+    (the list's filters, so they survive the reload)."""
     e = html.escape
-    star = f'<span class="pp-star" title="On your watchlist">{STAR_ICON}</span> ' if watched else ""
+    action = "Remove from your watchlist" if watched else "Add to your watchlist"
+    star = (f'<a class="pp-watch{" is-on" if watched else ""}" href="?watch={card["player_id"]}{e(back_query)}" '
+            f'target="_self" title="{action}" aria-label="{action}: {e(card["name"])}"></a>')
     details = " · ".join(part for part in (card["nationality"], f"{card['minutes']} minutes",
                                             f"{card['matches']} matches") if part)
     return (
-        f'<a class="pp-card" href="?player={card["player_id"]}" target="_self" '
-        f'style="--accent: {GROUP_COLORS[card["group"]]}" aria-label="Open the profile of {e(card["name"])}">'
-        f'<div class="pp-head"><div class="pp-initials">{e(card["initials"])}</div>'
-        f'<div class="pp-name" title="{e(card["name"])}">{star}{e(card["name"])}</div></div>'
+        f'<div class="pp-card" style="--accent: {GROUP_COLORS[card["group"]]}">'
+        f'<a class="pp-open" href="{profile_href}{card["player_id"]}" target="_self" '
+        f'aria-label="Open the profile of {e(card["name"])}"></a>{star}'
+        f'<div class="pp-name" title="{e(card["name"])}">{e(card["name"])}</div>'
         f'<div class="pp-line" title="{e(card["clubs"])}">{e(card["clubs"])}</div>'
         f'<div class="pp-line pp-details" title="{e(details)}">{e(details)}</div>'
         f'<div class="pp-areas">'
@@ -545,19 +628,34 @@ def _card_html(card: dict, watched: bool = False) -> str:
         f'<span class="pp-skill">{e(card["strongest"])}</span></div>'
         f'<div class="pp-line" title="Weakest area: {e(card["weakest"])}"><span class="pp-label">Weakest</span>'
         f'<span class="pp-skill">{e(card["weakest"])}</span></div>'
-        "</div></a>"
+        "</div></div>"
     )
 
 
-def cards_html(rows: dict[str, list[dict]], watched: frozenset[int] = frozenset()) -> str:
-    """Return the landing card rows as HTML: one horizontally scrolling row per group (a star for watched)."""
+def cards_html(rows: dict[str, list[dict]], watched: frozenset[int] = frozenset(), back_query: str = "") -> str:
+    """Return the landing card rows as HTML: one horizontally scrolling row per group.
+
+    Every card has a star in its corner (filled when she is watched) that links to ?watch=<id>;
+    back_query (e.g. "&group=Striker") is added to that link so the list's filters come back after it.
+    """
     parts = [CARD_CSS]
     for group, cards in rows.items():
         parts.append(f'<div class="pp-row-title">{html.escape(GROUP_HEADINGS[group])}'
                      f'<span>{len(cards)} player{"s" if len(cards) != 1 else ""}</span></div>')
-        parts.append('<div class="pp-row">' + "".join(_card_html(card, card["player_id"] in watched)
+        parts.append('<div class="pp-row">' + "".join(_card_html(card, card["player_id"] in watched, back_query)
                                                       for card in cards) + "</div>")
     return "".join(parts)
+
+
+def cards_grid_html(cards: list[dict], watched: frozenset[int] = frozenset()) -> str:
+    """Return cards as a wrapping grid (the Watchlist page), in the given order.
+
+    Same card as the Player Profile landing view; each card opens her Player Profile page and the
+    star links to ?watch=<id> on the current page.
+    """
+    return (CARD_CSS + '<div class="pp-grid">'
+            + "".join(_card_html(card, card["player_id"] in watched, profile_href=PROFILE_HREF) for card in cards)
+            + "</div>")
 
 
 def player_from_query(value, players: pd.DataFrame) -> int | None:
@@ -647,13 +745,14 @@ def club_spells(conn: sqlite3.Connection, player_id: int) -> list[dict]:
     clubs), a club's matches count from her first to her last appearance
     for that club. Each spell: team_id, club, matches (list of
     (match_id, date, matchday, opponent, home, minutes or None)),
-    appearances, minutes, possible and share. Possible minutes are the
+    appearances, minutes, possible, share and contributions ({match_id:
+    (goals, assists)} for the matches where she scored or assisted). Possible minutes are the
     actual length of those matches, stoppage time included, as her minutes
     are; a flat 90 per match would put full-time players above 100%.
     """
     played = conn.execute(
         """
-        SELECT pm.team_id, pm.match_id, pm.minutes, m.match_date
+        SELECT pm.team_id, pm.match_id, pm.minutes, m.match_date, pm.goals, pm.assists
         FROM player_match AS pm JOIN matches AS m ON m.match_id = pm.match_id
         WHERE pm.player_id = ?
         """,
@@ -662,9 +761,12 @@ def club_spells(conn: sqlite3.Connection, player_id: int) -> list[dict]:
     names = dict(conn.execute("SELECT team_id, team_name FROM teams").fetchall())
     by_team: dict[int, dict[int, float]] = {}
     dates: dict[int, list[str]] = {}
-    for team_id, match_id, minutes, date in played:
+    contributions: dict[int, tuple[int, int]] = {}
+    for team_id, match_id, minutes, date, goals, assists in played:
         by_team.setdefault(team_id, {})[match_id] = minutes
         dates.setdefault(team_id, []).append(date)
+        if goals or assists:
+            contributions[match_id] = (int(goals), int(assists))
     transfer = len(by_team) > 1
     spells = []
     for team_id in sorted(by_team, key=lambda team: min(dates[team])):
@@ -682,6 +784,7 @@ def club_spells(conn: sqlite3.Connection, player_id: int) -> list[dict]:
             "minutes": minutes,
             "possible": possible,
             "share": minutes / possible if possible else 0.0,
+            "contributions": {mid: contributions[mid] for mid in by_team[team_id] if mid in contributions},
         })
     return spells
 
@@ -702,7 +805,12 @@ def availability_lines(spells: list[dict]) -> list[str]:
 
 
 # --- Season timeline --------------------------------------------------------------------
-MISSED_CAPTION = "Empty circles are club matches she did not play."
+# Colour from the design system (src/theme.py CHART["dark"]): average line and goal/assist dots.
+TIMELINE_DARK = "#0E3B43"
+MARKER_STEP = 7      # minutes between stacked goal/assist dots (y-axis units)
+MARKER_SIZE = 8
+SEASON_CAPTION = "Bars are her minutes in each club match; the legend explains the markers."
+AVERAGE_LEGEND = "Average minutes (matches played)"
 
 
 def _match_date(date: str) -> str:
@@ -711,54 +819,108 @@ def _match_date(date: str) -> str:
     return f"{int(day)} {months[int(month) - 1]} {year}"
 
 
+def average_minutes(spells: list[dict]) -> float | None:
+    """Return her average minutes in the club matches she played (all clubs), or None if she played none."""
+    played = [m[5] for spell in spells for m in spell["matches"] if m[5] is not None]
+    return sum(played) / len(played) if played else None
+
+
+def contribution_markers(spells: list[dict]) -> list[dict]:
+    """Return one dot per goal and per assist: matchday, height, kind ("goal" or "assist") and match.
+
+    Dots stack upwards from just above the bar, goals first, then assists.
+    """
+    markers = []
+    for spell in spells:
+        for match in spell["matches"]:
+            goals, assists = spell["contributions"].get(match[0], (0, 0))
+            minutes = match[5] or 0
+            kinds = ["goal"] * goals + ["assist"] * assists
+            for index, kind in enumerate(kinds):
+                markers.append({"matchday": match[2], "y": minutes + MARKER_STEP * (index + 1),
+                                "kind": kind, "match": match})
+    return markers
+
+
 def timeline_figure(spells: list[dict]) -> go.Figure:
     """Return the season timeline: minutes per club match by matchday, missed matches as empty circles.
 
     One colour per club; after a mid-season move a dashed line marks the
     change between her last matchday for the first club and her first for
-    the second. Uses the same club matches as the availability line.
+    the second. Uses the same club matches as the availability line. Goals
+    (filled) and assists (outlined) are stacked dots above the bars, and a
+    dashed line marks her average minutes in the matches she played.
     """
     figure = go.Figure()
-    for spell, color in zip(spells, COMPARISON_COLORS):
+
+    def hover(match, detail: str) -> str:
+        _, date, week, opponent, home, _ = match
+        return f"<b>Matchday {week}</b> · {_match_date(date)}<br>{'vs' if home else 'at'} {opponent}<br>{detail}"
+
+    moved = len(spells) > 1
+    for index, (spell, color) in enumerate(zip(spells, COMPARISON_COLORS)):
         played = [m for m in spell["matches"] if m[5] is not None]
         missed = [m for m in spell["matches"] if m[5] is None]
 
-        def hover(match, minutes: str) -> str:
-            _, date, week, opponent, home, _ = match
-            return f"<b>Matchday {week}</b> · {_match_date(date)}<br>{'vs' if home else 'at'} {opponent}<br>{minutes}"
+        def minutes_text(match) -> str:
+            goals, assists = spell["contributions"].get(match[0], (0, 0))
+            extras = [f"{n} {word}{'s' if n != 1 else ''}" for n, word in ((goals, "goal"), (assists, "assist")) if n]
+            return f"{match[5]:.0f} minutes" + (f" · {', '.join(extras)}" if extras else "")
 
         figure.add_trace(go.Bar(
             x=[m[2] for m in played], y=[m[5] for m in played], name=spell["club"],
-            marker={"color": color}, width=0.7,
-            customdata=[hover(m, f"{m[5]:.0f} minutes") for m in played],
+            marker={"color": color}, width=0.7, showlegend=moved,
+            customdata=[hover(m, minutes_text(m)) for m in played],
             hovertemplate="%{customdata}<extra></extra>",
         ))
         if missed:
             figure.add_trace(go.Scatter(
-                x=[m[2] for m in missed], y=[0] * len(missed), mode="markers", name=f"{spell['club']}: did not play",
+                x=[m[2] for m in missed], y=[0] * len(missed), mode="markers", name="Did not play",
                 marker={"symbol": "circle-open", "size": 11, "color": color, "line": {"width": 2}},
-                customdata=[hover(m, "did not play") for m in missed],
-                hovertemplate="%{customdata}<extra></extra>", showlegend=len(spells) > 1,
+                customdata=[hover(m, "did not play") for m in missed], legendgroup="missed",
+                hovertemplate="%{customdata}<extra></extra>",
+                showlegend=not any(m[5] is None for s in spells[:index] for m in s["matches"]),
             ))
+    markers = contribution_markers(spells)
+    for kind, symbol in (("goal", "circle"), ("assist", "circle-open")):
+        dots = [d for d in markers if d["kind"] == kind]
+        if dots:
+            figure.add_trace(go.Scatter(
+                x=[d["matchday"] for d in dots], y=[d["y"] for d in dots], mode="markers",
+                name="Goal" if kind == "goal" else "Assist", showlegend=True,
+                marker={"symbol": symbol, "size": MARKER_SIZE, "color": TIMELINE_DARK, "line": {"width": 1.5}},
+                customdata=[hover(d["match"], kind.capitalize()) for d in dots],
+                hovertemplate="%{customdata}<extra></extra>",
+            ))
+    average = average_minutes(spells)
+    if average is not None:
+        # The line itself is a shape; this empty trace only puts it in the legend.
+        figure.add_trace(go.Scatter(x=[None], y=[None], mode="lines", name=AVERAGE_LEGEND, hoverinfo="skip",
+                                    line={"dash": "dash", "color": TIMELINE_DARK, "width": 1.5}))
+        figure.add_hline(y=average, line={"dash": "dash", "color": TIMELINE_DARK, "width": 1.5},
+                         annotation_text=f"avg {average:.0f} min", annotation_position="top right",
+                         annotation_font={"size": 11, "color": TIMELINE_DARK})
     if len(spells) > 1:
         before = max(m[2] for m in spells[0]["matches"])
         after = min(m[2] for m in spells[1]["matches"])
         figure.add_vline(x=(before + after) / 2, line={"dash": "dash", "color": RING_COLOR, "width": 1.5},
                          annotation_text=f"Move to {spells[1]['club']}", annotation_position="top")
+    top = max([106] + [d["y"] + MARKER_STEP for d in markers])
     figure.update_layout(
         barmode="overlay",
-        height=340,
-        margin={"l": 50, "r": 20, "t": 40, "b": 45},
+        height=380,
+        margin={"l": 50, "r": 20, "t": 40, "b": 90},
         xaxis={"title": "Matchday", "dtick": 1, "range": [0.4, 22.6], "showgrid": False},
-        yaxis={"title": "Minutes played", "range": [-6, 106], "gridcolor": "rgba(128,128,128,0.2)", "zeroline": True,
+        yaxis={"title": "Minutes played", "range": [-6, top], "gridcolor": "rgba(128,128,128,0.2)", "zeroline": True,
                "zerolinecolor": "rgba(128,128,128,0.4)"},
-        legend={"orientation": "h", "y": 1.12, "x": 0},
-        showlegend=len(spells) > 1,
+        # Below the Matchday axis, so it never meets the "Move to ..." label above the chart.
+        legend={"orientation": "h", "y": -0.24, "yanchor": "top", "x": 0, "title": None, "itemclick": False,
+                "itemdoubleclick": False},
+        showlegend=True,
         plot_bgcolor="rgba(0,0,0,0)",
         paper_bgcolor="rgba(0,0,0,0)",
     )
     return figure
-
 
 
 def watchlist_rows(cards: list[dict]) -> list[dict]:

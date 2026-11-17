@@ -68,7 +68,7 @@ CHART = {
     "primary": "#12808A",      # the selected player, main bars, minutes per matchday
     "primary_light": "#A3CDCD",  # less dependable metrics (lighter slice)
     "dark": "#0E3B43",         # average lines, goal markers
-    "comparison": "#3D6280",   # second player in a comparison (slate blue)
+    "comparison": "#C0704A",   # second player in a comparison (terracotta)
     "muted": "#C9D3D1",        # other players in distributions
     "grid": "#EDF1F0",
     "axis_text": "#5F6B6D",
@@ -133,6 +133,14 @@ _CSS = f"""
     box-shadow: 0 1px 2px rgba(14, 59, 67, 0.06);
 }}
 
+/* Buttons in the dark sidebar (watchlist remove, CSV download): outlined on the sidebar colour */
+[data-testid="stSidebar"] [data-testid="stBaseButton-secondary"] {{
+    background-color: transparent; color: #E3EDEC; border-color: #24565F;
+}}
+[data-testid="stSidebar"] [data-testid="stBaseButton-secondary"]:hover {{
+    background-color: #174A53; border-color: #5FC1C9; color: #FFFFFF;
+}}
+
 /* Sidebar navigation section headers */
 [data-testid="stNavSectionHeader"] {{
     text-transform: uppercase;
@@ -150,6 +158,59 @@ _CSS = f"""
 }}
 .tf-badges {{ display: flex; flex-wrap: wrap; gap: 6px; }}
 .tf-muted {{ color: {COLORS["text_secondary"]}; font-size: 0.85rem; }}
+
+/* Small uppercase section label (sidebar watchlist, dashboard panels, report eyebrow) */
+.tf-label {{
+    font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+    color: {COLORS["text_secondary"]}; margin: 0 0 2px;
+}}
+[data-testid="stSidebar"] .tf-label {{ color: #8FB3B6; margin-top: 8px; }}
+
+/* Dossier header on the Player Profile: initials avatar, name, facts */
+.tf-dossier {{ display: flex; align-items: center; gap: 16px; }}
+.tf-avatar {{
+    flex: 0 0 56px; height: 56px; border-radius: 50%; display: flex; align-items: center;
+    justify-content: center; background: {COLORS["primary"]}; color: #FFFFFF;
+    font-family: Manrope, {FONT_FAMILY}; font-weight: 700; font-size: 1.15rem; letter-spacing: 0.02em;
+}}
+.tf-facts {{ display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 2px; }}
+.tf-fact {{ font-size: 0.9rem; color: {COLORS["text"]}; }}
+.tf-fact span {{ display: block; font-size: 0.7rem; letter-spacing: 0.05em; text-transform: uppercase;
+                 color: {COLORS["text_secondary"]}; }}
+
+/* Scouting report as a document: calm reading width, ruled section headings */
+.st-key-panel_report {{ padding: 8px 12px; }}
+.st-key-panel_report [data-testid="stMarkdownContainer"] p,
+.st-key-panel_report [data-testid="stMarkdownContainer"] li {{ line-height: 1.6; max-width: 78ch; }}
+.st-key-panel_report h3 {{
+    font-size: 0.95rem !important; padding-top: 14px !important; margin-top: 4px;
+    border-top: 1px solid {COLORS["border"]};
+}}
+.st-key-report_strengths h3, .st-key-report_weaknesses h3 {{ border-top: none; padding-top: 4px !important; }}
+.st-key-report_strengths {{ border-left: 3px solid #237447; padding-left: 14px; }}
+.st-key-report_weaknesses {{ border-left: 3px solid #8E5D14; padding-left: 14px; }}
+
+/* Report header score: large deep-teal number, small "/ 100", fit badge underneath */
+.tf-score {{ display: flex; flex-direction: column; align-items: flex-end; gap: 8px; padding-top: 6px; }}
+.tf-score-line {{ display: flex; align-items: baseline; gap: 4px; white-space: nowrap; }}
+.tf-score-num {{
+    font-family: Manrope, {FONT_FAMILY}; font-size: 2.75rem; font-weight: 700; line-height: 1;
+    color: {COLORS["primary"]}; font-variant-numeric: tabular-nums; letter-spacing: -0.02em;
+}}
+.tf-score-max {{ font-size: 0.95rem; color: {COLORS["text_secondary"]}; }}
+.st-key-panel_report h2 a {{ color: inherit; text-decoration: none; }}
+.st-key-panel_report h2 a:hover {{ color: {COLORS["accent"]}; text-decoration: underline; }}
+
+/* Printing (e.g. a scouting report): no sidebar, toolbar or widgets */
+@media print {{
+    /* Keep badge and score colours, and the report header's two columns side by side */
+    .tf-badge, .tf-score {{ -webkit-print-color-adjust: exact; print-color-adjust: exact; }}
+    .st-key-report_head [data-testid="stHorizontalBlock"] {{ flex-wrap: nowrap !important; }}
+    .st-key-report_head [data-testid="stColumn"] {{ min-width: 0 !important; }}
+    [data-testid="stSidebar"], [data-testid="stHeader"], [data-testid="stToolbar"],
+    [data-testid="stBaseButton-primary"], [data-testid="stBaseButton-secondary"] {{ display: none !important; }}
+    [class*="st-key-panel"] {{ box-shadow: none; break-inside: avoid; }}
+}}
 </style>
 """
 
@@ -190,6 +251,34 @@ def status_badge(text: str, kind: str = "neutral") -> str:
     """Badge for statuses: 'neutral', 'verified' (adds a check mark) or 'error'."""
     prefix = "✓ " if kind == "verified" else ""
     return _badge_html(text, STATUS_STYLES.get(kind, STATUS_STYLES["neutral"]), prefix)
+
+
+def section_label(text: str) -> str:
+    """Small uppercase label for a section or panel; render with st.html(...)."""
+    return f'<div class="tf-label">{escape(text)}</div>'
+
+
+def initials(name: str) -> str:
+    """Return the first letters of a player's first and last name, e.g. "LS"."""
+    parts = name.split()
+    return (parts[0][:1] + (parts[-1][:1] if len(parts) > 1 else "")).upper()
+
+
+def dossier_html(name_initials: str, facts: list[tuple[str, str]]) -> str:
+    """Return the avatar and the labelled facts row of a player dossier (the name is a Streamlit header)."""
+    cells = "".join(f'<div class="tf-fact"><span>{escape(label)}</span>{escape(value)}</div>'
+                    for label, value in facts if value)
+    return (f'<div class="tf-dossier"><div class="tf-avatar">{escape(name_initials)}</div>'
+            f'<div class="tf-facts">{cells}</div></div>')
+
+
+def score_html(score: float, label: str) -> str:
+    """Return the report header's score block: a large score with one decimal, "/ 100", and the fit badge.
+
+    label is a FIT_LABEL_STYLES key ("Strong"); the score is shown only here, not in the badge.
+    """
+    return (f'<div class="tf-score"><div class="tf-score-line"><span class="tf-score-num">{float(score):.1f}</span>'
+            f'<span class="tf-score-max">/ 100</span></div>{fit_badge(label)}</div>')
 
 
 def badges(*items: str) -> str:
