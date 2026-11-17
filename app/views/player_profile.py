@@ -24,7 +24,8 @@ from src.player_profile import (
     COMPARE_NOTE,
     LESS_DEPENDABLE_CHART_CAPTION,
     RADAR_CAPTION,
-    MISSED_CAPTION,
+    PIZZA_CAPTION,
+    SEASON_CAPTION,
     SIMILAR_CAPTION,
     TRANSFER_WINDOW_NOTE,
     availability_lines,
@@ -43,6 +44,7 @@ from src.player_profile import (
     pizza_figure,
     profile_table,
     radar_figure,
+    season_numbers,
     timeline_figure,
     valid_choice,
 )
@@ -203,17 +205,17 @@ def _open_player(player_id: int) -> None:
 def season(profile: dict) -> None:
     spells = profile_spells(profile["player_id"])
     st.plotly_chart(style_figure(timeline_figure(spells)), width="stretch", config={"displayModeBar": False})
-    caption = MISSED_CAPTION
+    caption = SEASON_CAPTION
     if len(spells) > 1:
         caption += f" The dashed line marks her move from {spells[0]['club']} to {spells[1]['club']}."
     st.caption(caption)
 
 
 def overview(profile: dict) -> None:
+    for column, (label, value, help_text) in zip(st.columns(5), season_numbers(profile)):
+        column.metric(label, value, help=help_text)
     st.plotly_chart(style_figure(pizza_figure(profile)), width="stretch", config={"displayModeBar": False})
-    st.caption("Each slice shows the share of her position group she ranks above (longer is better). "
-               "The rings mark the boundaries between below the group, around the middle and above the group. "
-               + LESS_DEPENDABLE_CHART_CAPTION)
+    st.caption(f"{PIZZA_CAPTION} {LESS_DEPENDABLE_CHART_CAPTION}")
     st.dataframe(profile_table(profile), hide_index=True, width="stretch")
 
 

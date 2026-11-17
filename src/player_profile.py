@@ -58,6 +58,12 @@ RING_COLOR = "#5F6B6D"
 RING_TEXT_COLOR = "#5F6B6D"
 RELIABILITY_WORDS = {"high": "high", "moderate": "moderate", "low": LESS_DEPENDABLE_BADGE}
 LESS_DEPENDABLE_CHART_CAPTION = PROFILE_LESS_DEPENDABLE_CAPTION
+# The pizza has no labels on its rings (they would sit on the slices), so the caption names the levels.
+PIZZA_CAPTION = (
+    "Each slice shows the share of her position group she ranks above (longer is better). "
+    f"The dotted rings split the group into thirds: inside the inner ring is {LEVELS[0]}, "
+    f"between the rings {LEVELS[1]}, outside the outer ring {LEVELS[2]}."
+)
 RADAR_CAPTION = (
     "The shape depends on the order of the axes, so compare the two players axis by axis, not by area."
 )
@@ -212,7 +218,42 @@ def load_profile(conn: sqlite3.Connection, player_id: int, tiers: dict[str, str]
         "minutes": f"{season['minutes']:.0f}",
         "matches": f"{season['matches']}",
         "metrics": metrics,
+        # Display-only season totals (not used by fit scores or reports).
+        "totals": {
+            "minutes": float(season["minutes"]),
+            "goals": int(season["goals"]),
+            "penalty_goals": int(season["penalty_goals"]),
+            "assists": int(season["assists"]),
+            "npxg": float(season["npxg"]),
+        },
     }
+
+
+GOALS_VS_NPXG_HELP = "Over one season this difference is largely luck."
+
+
+def goals_vs_npxg(totals: dict) -> float:
+    """Return non-penalty goals minus npxG for the season (positive = more goals than expected)."""
+    return totals["goals"] - totals["penalty_goals"] - totals["npxg"]
+
+
+def season_numbers(profile: dict) -> list[tuple[str, str, str | None]]:
+    """Return the stats row above the pizza as (label, value, help) tuples.
+
+    Goals with penalty goals in brackets, assists, minutes per goal ("–"
+    without a goal), goals + assists per 90 (two decimals) and non-penalty
+    goals vs npxG (signed, one decimal).
+    """
+    t = profile["totals"]
+    per_goal = f"{t['minutes'] / t['goals']:.0f}" if t["goals"] else "–"
+    difference = round(goals_vs_npxg(t), 1) + 0.0  # + 0.0 turns -0.0 into 0.0
+    return [
+        ("Goals (penalties)", f"{t['goals']} ({t['penalty_goals']})", None),
+        ("Assists", f"{t['assists']}", None),
+        ("Minutes per goal", per_goal, None),
+        ("Goals + assists per 90", f"{(t['goals'] + t['assists']) * 90 / t['minutes']:.2f}", None),
+        ("Non-penalty goals vs npxG", f"{difference:+.1f}", GOALS_VS_NPXG_HELP),
+    ]
 
 
 def header_captions(profile: dict) -> list[str]:
@@ -266,8 +307,8 @@ def comparison_table(first: dict, second: dict) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def _ring_traces(theta: list[str]) -> list[go.Scatterpolar]:
-    """Return the level boundary rings and the level words between them."""
+def _ring_traces(theta: list[str], labels: bool = True) -> list[go.Scatterpolar]:
+    """Return the level boundary rings, with the level words between them if labels is True."""
     closed = theta + theta[:1]
     traces = [
         go.Scatterpolar(
@@ -276,6 +317,8 @@ def _ring_traces(theta: list[str]) -> list[go.Scatterpolar]:
         )
         for boundary in LEVEL_BOUNDARIES
     ]
+    if not labels:
+        return traces
     lower, upper = LEVEL_BOUNDARIES
     traces.append(
         go.Scatterpolar(
@@ -323,7 +366,7 @@ def pizza_figure(profile: dict) -> go.Figure:
                 hovertemplate="%{customdata}<extra></extra>",
             )
         )
-    for trace in _ring_traces(theta):
+    for trace in _ring_traces(theta, labels=False):
         figure.add_trace(trace)
     _polar_layout(figure, theta)
     return figure
@@ -647,13 +690,14 @@ def club_spells(conn: sqlite3.Connection, player_id: int) -> list[dict]:
     clubs), a club's matches count from her first to her last appearance
     for that club. Each spell: team_id, club, matches (list of
     (match_id, date, matchday, opponent, home, minutes or None)),
-    appearances, minutes, possible and share. Possible minutes are the
+    appearances, minutes, possible, share and contributions ({match_id:
+    (goals, assists)} for the matches where she scored or assisted). Possible minutes are the
     actual length of those matches, stoppage time included, as her minutes
     are; a flat 90 per match would put full-time players above 100%.
     """
     played = conn.execute(
         """
-        SELECT pm.team_id, pm.match_id, pm.minutes, m.match_date
+        SELECT pm.team_id, pm.match_id, pm.minutes, m.match_date, pm.goals, pm.assists
         FROM player_match AS pm JOIN matches AS m ON m.match_id = pm.match_id
         WHERE pm.player_id = ?
         """,
@@ -662,9 +706,12 @@ def club_spells(conn: sqlite3.Connection, player_id: int) -> list[dict]:
     names = dict(conn.execute("SELECT team_id, team_name FROM teams").fetchall())
     by_team: dict[int, dict[int, float]] = {}
     dates: dict[int, list[str]] = {}
-    for team_id, match_id, minutes, date in played:
+    contributions: dict[int, tuple[int, int]] = {}
+    for team_id, match_id, minutes, date, goals, assists in played:
         by_team.setdefault(team_id, {})[match_id] = minutes
         dates.setdefault(team_id, []).append(date)
+        if goals or assists:
+            contributions[match_id] = (int(goals), int(assists))
     transfer = len(by_team) > 1
     spells = []
     for team_id in sorted(by_team, key=lambda team: min(dates[team])):
@@ -682,6 +729,7 @@ def club_spells(conn: sqlite3.Connection, player_id: int) -> list[dict]:
             "minutes": minutes,
             "possible": possible,
             "share": minutes / possible if possible else 0.0,
+            "contributions": {mid: contributions[mid] for mid in by_team[team_id] if mid in contributions},
         })
     return spells
 
@@ -702,7 +750,15 @@ def availability_lines(spells: list[dict]) -> list[str]:
 
 
 # --- Season timeline --------------------------------------------------------------------
-MISSED_CAPTION = "Empty circles are club matches she did not play."
+# Colour from the design system (src/theme.py CHART["dark"]): average line and goal/assist dots.
+TIMELINE_DARK = "#0E3B43"
+MARKER_STEP = 7      # minutes between stacked goal/assist dots (y-axis units)
+MARKER_SIZE = 8
+SEASON_CAPTION = (
+    "Bars are her minutes in each club match. Above a bar, each filled dot is a goal and each outlined "
+    "dot an assist in that match. The dashed line is her average minutes in the matches she played. "
+    "Empty circles are club matches she did not play."
+)
 
 
 def _match_date(date: str) -> str:
@@ -711,26 +767,57 @@ def _match_date(date: str) -> str:
     return f"{int(day)} {months[int(month) - 1]} {year}"
 
 
+def average_minutes(spells: list[dict]) -> float | None:
+    """Return her average minutes in the club matches she played (all clubs), or None if she played none."""
+    played = [m[5] for spell in spells for m in spell["matches"] if m[5] is not None]
+    return sum(played) / len(played) if played else None
+
+
+def contribution_markers(spells: list[dict]) -> list[dict]:
+    """Return one dot per goal and per assist: matchday, height, kind ("goal" or "assist") and match.
+
+    Dots stack upwards from just above the bar, goals first, then assists.
+    """
+    markers = []
+    for spell in spells:
+        for match in spell["matches"]:
+            goals, assists = spell["contributions"].get(match[0], (0, 0))
+            minutes = match[5] or 0
+            kinds = ["goal"] * goals + ["assist"] * assists
+            for index, kind in enumerate(kinds):
+                markers.append({"matchday": match[2], "y": minutes + MARKER_STEP * (index + 1),
+                                "kind": kind, "match": match})
+    return markers
+
+
 def timeline_figure(spells: list[dict]) -> go.Figure:
     """Return the season timeline: minutes per club match by matchday, missed matches as empty circles.
 
     One colour per club; after a mid-season move a dashed line marks the
     change between her last matchday for the first club and her first for
-    the second. Uses the same club matches as the availability line.
+    the second. Uses the same club matches as the availability line. Goals
+    (filled) and assists (outlined) are stacked dots above the bars, and a
+    dashed line marks her average minutes in the matches she played.
     """
     figure = go.Figure()
+
+    def hover(match, detail: str) -> str:
+        _, date, week, opponent, home, _ = match
+        return f"<b>Matchday {week}</b> · {_match_date(date)}<br>{'vs' if home else 'at'} {opponent}<br>{detail}"
+
     for spell, color in zip(spells, COMPARISON_COLORS):
         played = [m for m in spell["matches"] if m[5] is not None]
         missed = [m for m in spell["matches"] if m[5] is None]
 
-        def hover(match, minutes: str) -> str:
-            _, date, week, opponent, home, _ = match
-            return f"<b>Matchday {week}</b> · {_match_date(date)}<br>{'vs' if home else 'at'} {opponent}<br>{minutes}"
+        def minutes_text(match) -> str:
+            goals, assists = spell["contributions"].get(match[0], (0, 0))
+            extras = [f"{n} {word}{'s' if n != 1 else ''}" for n, word in ((goals, "goal"), (assists, "assist")) if n]
+            return f"{match[5]:.0f} minutes" + (f" · {', '.join(extras)}" if extras else "")
 
         figure.add_trace(go.Bar(
             x=[m[2] for m in played], y=[m[5] for m in played], name=spell["club"],
             marker={"color": color}, width=0.7,
-            customdata=[hover(m, f"{m[5]:.0f} minutes") for m in played],
+            customdata=[hover(m, minutes_text(m)) for m in played],
             hovertemplate="%{customdata}<extra></extra>",
         ))
         if missed:
@@ -740,17 +827,34 @@ def timeline_figure(spells: list[dict]) -> go.Figure:
                 customdata=[hover(m, "did not play") for m in missed],
                 hovertemplate="%{customdata}<extra></extra>", showlegend=len(spells) > 1,
             ))
+    markers = contribution_markers(spells)
+    for kind, symbol in (("goal", "circle"), ("assist", "circle-open")):
+        dots = [d for d in markers if d["kind"] == kind]
+        if dots:
+            figure.add_trace(go.Scatter(
+                x=[d["matchday"] for d in dots], y=[d["y"] for d in dots], mode="markers",
+                name="Goal" if kind == "goal" else "Assist", showlegend=False,
+                marker={"symbol": symbol, "size": MARKER_SIZE, "color": TIMELINE_DARK, "line": {"width": 1.5}},
+                customdata=[hover(d["match"], kind.capitalize()) for d in dots],
+                hovertemplate="%{customdata}<extra></extra>",
+            ))
+    average = average_minutes(spells)
+    if average is not None:
+        figure.add_hline(y=average, line={"dash": "dash", "color": TIMELINE_DARK, "width": 1.5},
+                         annotation_text=f"avg {average:.0f} min", annotation_position="top right",
+                         annotation_font={"size": 11, "color": TIMELINE_DARK})
     if len(spells) > 1:
         before = max(m[2] for m in spells[0]["matches"])
         after = min(m[2] for m in spells[1]["matches"])
         figure.add_vline(x=(before + after) / 2, line={"dash": "dash", "color": RING_COLOR, "width": 1.5},
                          annotation_text=f"Move to {spells[1]['club']}", annotation_position="top")
+    top = max([106] + [d["y"] + MARKER_STEP for d in markers])
     figure.update_layout(
         barmode="overlay",
         height=340,
         margin={"l": 50, "r": 20, "t": 40, "b": 45},
         xaxis={"title": "Matchday", "dtick": 1, "range": [0.4, 22.6], "showgrid": False},
-        yaxis={"title": "Minutes played", "range": [-6, 106], "gridcolor": "rgba(128,128,128,0.2)", "zeroline": True,
+        yaxis={"title": "Minutes played", "range": [-6, top], "gridcolor": "rgba(128,128,128,0.2)", "zeroline": True,
                "zerolinecolor": "rgba(128,128,128,0.4)"},
         legend={"orientation": "h", "y": 1.12, "x": 0},
         showlegend=len(spells) > 1,
@@ -758,7 +862,6 @@ def timeline_figure(spells: list[dict]) -> go.Figure:
         paper_bgcolor="rgba(0,0,0,0)",
     )
     return figure
-
 
 
 def watchlist_rows(cards: list[dict]) -> list[dict]:

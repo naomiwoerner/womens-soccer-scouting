@@ -701,6 +701,17 @@ def check_profile_page() -> None:
               any(c.startswith("Small comparison group: she is compared with only 23 strikers") for c in captions)
               and any(pp.LESS_DEPENDABLE_CHART_CAPTION in c for c in captions)
               and not any(i.value.startswith("Less dependable statistics:") for i in at.info))
+        metrics = [(m.label, m.value, m.proto.help) for m in at.metric]
+        check("stats row above the pizza: goals (penalties), assists, minutes per goal, G+A per 90, goals vs npxG",
+              metrics == [("Goals (penalties)", "11 (0)", ""), ("Assists", "4", ""), ("Minutes per goal", "140", ""),
+                          ("Goals + assists per 90", "0.88", ""),
+                          ("Non-penalty goals vs npxG", "-1.5", pp.GOALS_VS_NPXG_HELP)], str(metrics))
+        check("pizza caption names the levels (no labels on the slices)",
+              any(c.startswith(pp.PIZZA_CAPTION) for c in captions))
+        at.button_group(key="profile_view").set_value("Season").run()
+        clean("switch to the Season view")
+        check("season view: timeline, marker caption, no stats row", len(at.get("plotly_chart")) == 1
+              and any(c.value.startswith(pp.SEASON_CAPTION) for c in at.caption) and not at.metric)
         # The comparison box sits under the "Compare" view, which replaces the pizza and table.
         at.button_group(key="profile_view").set_value("Compare").run()
         clean("switch to the Compare view")

@@ -225,6 +225,77 @@ def check_clubs(conn: sqlite3.Connection) -> None:
           club_name(empty_club) if empty_club else "every club has a striker")
 
 
+# A top scorer with a penalty, a player with several penalties, one without a goal, and two-club players.
+SEASON_PLAYERS = ("Ewa Pajor", "Dominique Johanna Anna Petrone Janssen", "Ingibjörg Sigurðardóttir",
+                  "Lea Schüller", "Carlotta Wamser", "Sara Agrež")
+
+
+def check_season_numbers(conn: sqlite3.Connection, tiers: dict[str, str]) -> None:
+    print("6. Season numbers and the season timeline, against player_match")
+    from src.theme import CHART
+
+    check("timeline dark colour matches the theme's CHART['dark']", pp.TIMELINE_DARK == CHART["dark"])
+    ids = dict(conn.execute("SELECT player_name, player_id FROM player_season_p90").fetchall())
+    for name in SEASON_PLAYERS:
+        pid = ids[name]
+        # Recomputed here from the per-match rows, not through player_season_p90.
+        minutes, goals, pens, assists, npxg, played = conn.execute(
+            "SELECT SUM(minutes), SUM(goals), SUM(penalty_goals), SUM(assists), SUM(npxg), COUNT(*) "
+            "FROM player_match WHERE player_id = ?", (pid,)).fetchone()
+        per_goal = "–" if goals == 0 else str(round(minutes / goals))
+        ga90 = f"{round((goals + assists) / minutes * 90, 2):.2f}"
+        diff = round((goals - pens) - npxg, 1)
+        diff_text = ("+" if diff >= 0 else "-") + f"{abs(diff):.1f}"
+        expected = [("Goals (penalties)", f"{goals} ({pens})"), ("Assists", str(assists)),
+                    ("Minutes per goal", per_goal), ("Goals + assists per 90", ga90),
+                    ("Non-penalty goals vs npxG", diff_text)]
+        numbers = pp.season_numbers(pp.load_profile(conn, pid, tiers))
+        check(f"{name}: {', '.join(f'{label} {value}' for label, value in expected)}",
+              [(label, value) for label, value, _ in numbers] == expected,
+              "" if [(lb, v) for lb, v, _ in numbers] == expected else str(numbers))
+        check(f"{name}: npxG difference has the luck note, nothing else has help",
+              [h for *_, h in numbers] == [None, None, None, None, pp.GOALS_VS_NPXG_HELP])
+
+        spells = pp.club_spells(conn, pid)
+        figure = pp.timeline_figure(spells)
+        dots = {trace.name: trace for trace in figure.data if trace.name in ("Goal", "Assist")}
+        per_match = conn.execute(
+            "SELECT m.match_week, pm.minutes, pm.goals, pm.assists FROM player_match AS pm "
+            "JOIN matches AS m USING (match_id) WHERE pm.player_id = ?", (pid,)).fetchall()
+        shown = {kind: len(dots[kind].x) if kind in dots else 0 for kind in ("Goal", "Assist")}
+        check(f"{name}: one filled dot per goal ({goals}), one outlined dot per assist ({assists})",
+              shown == {"Goal": goals, "Assist": assists}
+              and all(dots[k].marker.symbol == sym for k, sym in (("Goal", "circle"), ("Assist", "circle-open"))
+                      if k in dots), str(shown))
+        at_matchday: dict[int, list[tuple[float, str]]] = {}
+        for kind, trace in dots.items():
+            for x, y in zip(trace.x, trace.y):
+                at_matchday.setdefault(x, []).append((y, kind))
+        problems = []
+        for week, played_minutes, g, a in per_match:
+            want = [(played_minutes + pp.MARKER_STEP * (i + 1), kind)
+                    for i, kind in enumerate(["Goal"] * g + ["Assist"] * a)]
+            got = sorted(at_matchday.get(week, []))
+            if [(round(y, 9), k) for y, k in got] != [(round(y, 9), k) for y, k in want]:
+                problems.append(f"matchday {week}: {got} != {want}")
+        check(f"{name}: dots stack just above their own bar, goals first, then assists",
+              not problems and len({week for week, *_ in per_match}) == len(per_match), "; ".join(problems[:2]))
+        lines = [shape for shape in figure.layout.shapes if shape.y0 == shape.y1 and shape.line.dash == "dash"]
+        notes = [a.text for a in figure.layout.annotations if a.text.startswith("avg ")]
+        check(f"{name}: dashed average line at {minutes / played:.1f} min, labelled 'avg {minutes / played:.0f} min'",
+              len(lines) == 1 and abs(lines[0].y0 - minutes / played) < 1e-9
+              and lines[0].line.color == CHART["dark"] and notes == [f"avg {minutes / played:.0f} min"])
+        check(f"{name}: the y-axis leaves room for the highest dot",
+              all(y < figure.layout.yaxis.range[1] for trace in dots.values() for y in trace.y))
+    profile = pp.load_profile(conn, ids["Lea Schüller"], tiers)
+    other = pp.load_profile(conn, ids["Alexandra Popp"], tiers)
+    pizza_text = [t for t in pp.pizza_figure(profile).data if t.type == "scatterpolar" and t.mode == "text"]
+    radar_text = [t for t in pp.radar_figure(profile, other).data if t.type == "scatterpolar" and t.mode == "text"]
+    check("pizza: no ring labels on the slices; the caption names the three levels",
+          not pizza_text and all(word in pp.PIZZA_CAPTION for word in LEVELS))
+    check("radar keeps its ring labels", len(radar_text) == 1 and list(radar_text[0].text) == list(LEVELS))
+
+
 def main() -> None:
     check_order()
     with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as conn:
@@ -232,6 +303,7 @@ def main() -> None:
         check_players(conn, tiers)
         check_comparisons(conn)
         check_clubs(conn)
+        check_season_numbers(conn, tiers)
     conn.close()
     print()
     if failures:
