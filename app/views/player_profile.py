@@ -46,6 +46,7 @@ from src.player_profile import (
     pizza_figure,
     profile_table,
     radar_figure,
+    rank_caption,
     season_numbers,
     timeline_figure,
     valid_choice,
@@ -261,10 +262,12 @@ def season(profile: dict) -> None:
 
 def overview(profile: dict) -> None:
     with st.container(border=True, key="panel_season_numbers"):
-        for column, (label, value, help_text) in zip(st.columns(5), season_numbers(profile)):
+        numbers = season_numbers(profile)
+        for column, (label, value, help_text) in zip(st.columns(len(numbers)), numbers):
             column.metric(label, value, help=help_text)
     st.plotly_chart(style_figure(pizza_figure(profile)), width="stretch", config={"displayModeBar": False})
     st.caption(f"{PIZZA_CAPTION} {LESS_DEPENDABLE_CHART_CAPTION}")
+    st.caption(rank_caption(profile))
     st.dataframe(profile_table(profile), hide_index=True, width="stretch")
 
 
@@ -305,6 +308,7 @@ def comparison(profile: dict) -> None:
         return
     st.plotly_chart(style_figure(radar_figure(profile, other)), width="stretch", config={"displayModeBar": False})
     st.caption(RADAR_CAPTION)
+    st.caption(rank_caption(profile))
     st.dataframe(comparison_table(profile, other), hide_index=True, width="stretch")
 
 

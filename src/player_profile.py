@@ -53,8 +53,8 @@ LESS_DEPENDABLE_COLORS = {
     "Defending": "#C3AFC5",
 }
 assert tuple(CATEGORY_COLORS) == tuple(LESS_DEPENDABLE_COLORS) == tuple(METRIC_CATEGORIES)
-# The two players in a comparison (and two clubs on the timeline): teal, then slate blue.
-COMPARISON_COLORS = ("#12808A", "#3D6280")
+# The two players in a comparison (and two clubs on the timeline): teal, then terracotta.
+COMPARISON_COLORS = ("#12808A", "#C0704A")
 RING_COLOR = "#5F6B6D"
 RING_TEXT_COLOR = "#5F6B6D"
 RELIABILITY_WORDS = {"high": "high", "moderate": "moderate", "low": LESS_DEPENDABLE_BADGE}
@@ -242,7 +242,7 @@ def season_numbers(profile: dict) -> list[tuple[str, str, str | None]]:
     """Return the stats row above the pizza as (label, value, help) tuples.
 
     Goals with penalty goals in brackets, assists, minutes per goal ("–"
-    without a goal), goals + assists per 90 (two decimals) and non-penalty
+    without a goal), goals per 90 and assists per 90 (two decimals) and non-penalty
     goals vs npxG (signed with a real minus sign, one decimal).
     """
     t = profile["totals"]
@@ -252,7 +252,8 @@ def season_numbers(profile: dict) -> list[tuple[str, str, str | None]]:
         ("Goals (penalties)", f"{t['goals']} ({t['penalty_goals']})", None),
         ("Assists", f"{t['assists']}", None),
         ("Minutes per goal", per_goal, None),
-        ("Goals + assists per 90", f"{(t['goals'] + t['assists']) * 90 / t['minutes']:.2f}", None),
+        ("Goals per 90", f"{t['goals'] * 90 / t['minutes']:.2f}", None),
+        ("Assists per 90", f"{t['assists'] * 90 / t['minutes']:.2f}", None),
         ("Non-penalty goals vs npxG", f"{difference:+.1f}".replace("-", "\u2212"), GOALS_VS_NPXG_HELP),
     ]
 
@@ -279,13 +280,29 @@ def hover_text(row: dict) -> str:
     )
 
 
+RANK_POOL = re.compile(r" of \d+ .+$")
+
+
+def table_rank(rank: str) -> str:
+    """Return a rank for a table cell without its pool: "#1 of 23 strikers" -> "#1", "tied #3 of ..." -> "tied #3".
+
+    Display only; the full rank (rank_texts) stays as it is for hovers and reports.
+    """
+    return RANK_POOL.sub("", rank)
+
+
+def rank_caption(profile: dict) -> str:
+    """Return the line above a rank table, e.g. "Ranks are out of 23 strikers"."""
+    return f"Ranks are out of {profile['pool_size']} {profile['group_label']}"
+
+
 def profile_table(profile: dict) -> pd.DataFrame:
-    """Return the table under the pizza, in pizza order."""
+    """Return the table under the pizza, in pizza order (ranks without their pool; see rank_caption)."""
     rows = [
         {
             "Metric": row["name"],
             "Per 90 minutes": row["value"],
-            "Rank": row["rank"],
+            "Rank": table_rank(row["rank"]),
             "Level": row["level"],
             "Reliability": RELIABILITY_WORDS[row["reliability"]],
         }
@@ -295,15 +312,15 @@ def profile_table(profile: dict) -> pd.DataFrame:
 
 
 def comparison_table(first: dict, second: dict) -> pd.DataFrame:
-    """Return the side-by-side table: metric, then per-90 value and rank for each player."""
+    """Return the side-by-side table: metric, then per-90 value and rank for each player (ranks without their pool)."""
     rows = []
     for a, b in zip(first["metrics"], second["metrics"]):
         rows.append({
             "Metric": a["name"],
             f"{first['name']}: per 90 minutes": a["value"],
-            f"{first['name']}: rank": a["rank"],
+            f"{first['name']}: rank": table_rank(a["rank"]),
             f"{second['name']}: per 90 minutes": b["value"],
-            f"{second['name']}: rank": b["rank"],
+            f"{second['name']}: rank": table_rank(b["rank"]),
         })
     return pd.DataFrame(rows)
 
@@ -772,11 +789,8 @@ def availability_lines(spells: list[dict]) -> list[str]:
 TIMELINE_DARK = "#0E3B43"
 MARKER_STEP = 7      # minutes between stacked goal/assist dots (y-axis units)
 MARKER_SIZE = 8
-SEASON_CAPTION = (
-    "Bars are her minutes in each club match. Above a bar, each filled dot is a goal and each outlined "
-    "dot an assist in that match. The dashed line is her average minutes in the matches she played. "
-    "Empty circles are club matches she did not play."
-)
+SEASON_CAPTION = "Bars are her minutes in each club match; the legend explains the markers."
+AVERAGE_LEGEND = "Average minutes (matches played)"
 
 
 def _match_date(date: str) -> str:
@@ -823,7 +837,8 @@ def timeline_figure(spells: list[dict]) -> go.Figure:
         _, date, week, opponent, home, _ = match
         return f"<b>Matchday {week}</b> · {_match_date(date)}<br>{'vs' if home else 'at'} {opponent}<br>{detail}"
 
-    for spell, color in zip(spells, COMPARISON_COLORS):
+    moved = len(spells) > 1
+    for index, (spell, color) in enumerate(zip(spells, COMPARISON_COLORS)):
         played = [m for m in spell["matches"] if m[5] is not None]
         missed = [m for m in spell["matches"] if m[5] is None]
 
@@ -834,16 +849,17 @@ def timeline_figure(spells: list[dict]) -> go.Figure:
 
         figure.add_trace(go.Bar(
             x=[m[2] for m in played], y=[m[5] for m in played], name=spell["club"],
-            marker={"color": color}, width=0.7,
+            marker={"color": color}, width=0.7, showlegend=moved,
             customdata=[hover(m, minutes_text(m)) for m in played],
             hovertemplate="%{customdata}<extra></extra>",
         ))
         if missed:
             figure.add_trace(go.Scatter(
-                x=[m[2] for m in missed], y=[0] * len(missed), mode="markers", name=f"{spell['club']}: did not play",
+                x=[m[2] for m in missed], y=[0] * len(missed), mode="markers", name="Did not play",
                 marker={"symbol": "circle-open", "size": 11, "color": color, "line": {"width": 2}},
-                customdata=[hover(m, "did not play") for m in missed],
-                hovertemplate="%{customdata}<extra></extra>", showlegend=len(spells) > 1,
+                customdata=[hover(m, "did not play") for m in missed], legendgroup="missed",
+                hovertemplate="%{customdata}<extra></extra>",
+                showlegend=not any(m[5] is None for s in spells[:index] for m in s["matches"]),
             ))
     markers = contribution_markers(spells)
     for kind, symbol in (("goal", "circle"), ("assist", "circle-open")):
@@ -851,13 +867,16 @@ def timeline_figure(spells: list[dict]) -> go.Figure:
         if dots:
             figure.add_trace(go.Scatter(
                 x=[d["matchday"] for d in dots], y=[d["y"] for d in dots], mode="markers",
-                name="Goal" if kind == "goal" else "Assist", showlegend=False,
+                name="Goal" if kind == "goal" else "Assist", showlegend=True,
                 marker={"symbol": symbol, "size": MARKER_SIZE, "color": TIMELINE_DARK, "line": {"width": 1.5}},
                 customdata=[hover(d["match"], kind.capitalize()) for d in dots],
                 hovertemplate="%{customdata}<extra></extra>",
             ))
     average = average_minutes(spells)
     if average is not None:
+        # The line itself is a shape; this empty trace only puts it in the legend.
+        figure.add_trace(go.Scatter(x=[None], y=[None], mode="lines", name=AVERAGE_LEGEND, hoverinfo="skip",
+                                    line={"dash": "dash", "color": TIMELINE_DARK, "width": 1.5}))
         figure.add_hline(y=average, line={"dash": "dash", "color": TIMELINE_DARK, "width": 1.5},
                          annotation_text=f"avg {average:.0f} min", annotation_position="top right",
                          annotation_font={"size": 11, "color": TIMELINE_DARK})
@@ -869,13 +888,15 @@ def timeline_figure(spells: list[dict]) -> go.Figure:
     top = max([106] + [d["y"] + MARKER_STEP for d in markers])
     figure.update_layout(
         barmode="overlay",
-        height=340,
-        margin={"l": 50, "r": 20, "t": 40, "b": 45},
+        height=380,
+        margin={"l": 50, "r": 20, "t": 40, "b": 90},
         xaxis={"title": "Matchday", "dtick": 1, "range": [0.4, 22.6], "showgrid": False},
         yaxis={"title": "Minutes played", "range": [-6, top], "gridcolor": "rgba(128,128,128,0.2)", "zeroline": True,
                "zerolinecolor": "rgba(128,128,128,0.4)"},
-        legend={"orientation": "h", "y": 1.12, "x": 0},
-        showlegend=len(spells) > 1,
+        # Below the Matchday axis, so it never meets the "Move to ..." label above the chart.
+        legend={"orientation": "h", "y": -0.24, "yanchor": "top", "x": 0, "title": None, "itemclick": False,
+                "itemdoubleclick": False},
+        showlegend=True,
         plot_bgcolor="rgba(0,0,0,0)",
         paper_bgcolor="rgba(0,0,0,0)",
     )

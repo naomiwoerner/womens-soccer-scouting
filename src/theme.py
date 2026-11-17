@@ -68,7 +68,7 @@ CHART = {
     "primary": "#12808A",      # the selected player, main bars, minutes per matchday
     "primary_light": "#A3CDCD",  # less dependable metrics (lighter slice)
     "dark": "#0E3B43",         # average lines, goal markers
-    "comparison": "#3D6280",   # second player in a comparison (slate blue)
+    "comparison": "#C0704A",   # second player in a comparison (terracotta)
     "muted": "#C9D3D1",        # other players in distributions
     "grid": "#EDF1F0",
     "axis_text": "#5F6B6D",

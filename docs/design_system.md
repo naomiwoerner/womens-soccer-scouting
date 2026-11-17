@@ -44,11 +44,11 @@ Use `fit_badge()`, `level_badge()` and `status_badge()` from `src/theme.py`; nev
 
 - Use `CHART`, `SEGMENT_COLORS` and `style_figure()` from `src/theme.py`.
 - Single player: teal `#12808A`; less dependable metrics in light teal `#A3CDCD`.
-- Comparison player: slate blue `#3D6280` (outline).
+- Comparison player: terracotta `#C0704A` (solid line); the first player is teal `#12808A` (solid line). A player who moved clubs uses the same two colors on the season chart.
 - Other players in distributions: muted gray `#C9D3D1`.
-- Pizza chart and metrics popover: one muted color per metric group (`METRIC_GROUP_COLORS`): Shooting slate blue `#3D6280`, Creating chances terracotta `#C0704A`, Passing teal `#12808A`, Carrying ochre `#B7902F`, Defending plum `#7A4E7E`; lighter version for less dependable metrics. These five colors appear only where metric groups are shown.
+- Pizza chart and metrics popover: one muted color per metric group (`METRIC_GROUP_COLORS`): Shooting slate blue `#3D6280`, Creating chances terracotta `#C0704A`, Passing teal `#12808A`, Carrying ochre `#B7902F`, Defending plum `#7A4E7E`; lighter version for less dependable metrics. These five colors appear only where metric groups are shown, except terracotta, which also marks the second player in a comparison.
 - Ring labels (below / around the middle / above) stay small and off the slices.
-- Season chart: teal bars, dashed deep-teal line for average minutes when she played, filled dots for goals, outlined dots for assists, empty circles for matches she missed.
+- Season chart: teal bars, dashed deep-teal line for average minutes when she played, filled dots for goals, outlined dots for assists, empty circles for matches she missed; a legend on the chart explains every marker.
 - Breakdown chart: `SEGMENT_COLORS` with white separators between segments.
 - Pitch: sage fill, white lines, selected zone teal.
 

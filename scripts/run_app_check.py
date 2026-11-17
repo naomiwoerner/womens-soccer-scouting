@@ -704,10 +704,14 @@ def check_profile_page() -> None:
         metrics = [(m.label, m.value, m.proto.help) for m in at.metric]
         check("stats row above the pizza: goals (penalties), assists, minutes per goal, G+A per 90, goals vs npxG",
               metrics == [("Goals (penalties)", "11 (0)", ""), ("Assists", "4", ""), ("Minutes per goal", "140", ""),
-                          ("Goals + assists per 90", "0.88", ""),
+                          ("Goals per 90", "0.64", ""), ("Assists per 90", "0.23", ""),
                           ("Non-penalty goals vs npxG", "\u22121.5", pp.GOALS_VS_NPXG_HELP)], str(metrics))
         check("pizza caption names the levels (no labels on the slices)",
               any(c.startswith(pp.PIZZA_CAPTION) for c in captions))
+        ranks = list(at.dataframe[0].value["Rank"])
+        check("metric table: 'Ranks are out of 23 strikers' above it, ranks without 'of N'",
+              "Ranks are out of 23 strikers" in captions and ranks[0] == "#1"
+              and all(r.startswith(("#", "tied #")) and " of " not in r for r in ranks), str(ranks[:3]))
         at.button_group(key="profile_view").set_value("Season").run()
         clean("switch to the Season view")
         check("season view: timeline, marker caption, no stats row", len(at.get("plotly_chart")) == 1
@@ -724,6 +728,10 @@ def check_profile_page() -> None:
         check("comparison: radar, axis-order caption and side-by-side table", len(at.get("plotly_chart")) == 1
               and any(c.value == pp.RADAR_CAPTION for c in at.caption) and len(at.dataframe) == 1
               and len(at.dataframe[0].value.columns) == 5)
+        side = at.dataframe[0].value
+        check("comparison table: rank caption, ranks without 'of N'",
+              any(c.value == "Ranks are out of 23 strikers" for c in at.caption)
+              and all(" of " not in r for col in ("Lea Schüller: rank", "Alexandra Popp: rank") for r in side[col]))
         shown = " ".join([m.value for m in at.markdown] + [c.value for c in at.caption] + [i.value for i in at.info])
         check("no percentiles or ordinals on the page", "percentile" not in shown.lower()
               and not pp.ORDINAL.search(shown))
@@ -765,8 +773,8 @@ def check_explore_page() -> None:
                                     "; ".join([e.value for e in at.exception] + [e.value for e in at.error]))
         clean("load")
         check("closed: one primary button, no table yet", not at.dataframe
-              and [b.label for b in at.button] == ["Open the full data table"])
-        at.button[0].click().run()
+              and [b.label for b in at.main.button] == ["Open the full data table"])  # the sidebar may list watched players
+        at.main.button[0].click().run()
         clean("open the pop-up")
         table = at.dataframe[0].value if at.dataframe else None
         check("pop-up: all 168 players with goals, assists and all 14 metrics",

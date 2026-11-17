@@ -29,7 +29,7 @@ import pandas as pd  # noqa: E402
 
 from src import player_profile as pp  # noqa: E402
 from src.eda import metric_reliability  # noqa: E402
-from src.fit import ALLOWED_METRICS, OUTFIELD_GROUPS, SEASON_COLUMNS  # noqa: E402
+from src.fit import ALLOWED_METRICS, GROUP_LABELS, OUTFIELD_GROUPS, SEASON_COLUMNS  # noqa: E402
 from src.fit_finder import METRIC_CATEGORIES  # noqa: E402
 from src.clubs import CLUB_NAMES, alphabetical_key, club_name  # noqa: E402
 from src.metrics import METRICS  # noqa: E402
@@ -65,12 +65,18 @@ def check_order() -> None:
     check("group colours and their light versions match the theme's METRIC_GROUP_COLORS",
           {g: (pp.CATEGORY_COLORS[g], pp.LESS_DEPENDABLE_COLORS[g]) for g in pp.CATEGORY_COLORS}
           == {g: (c["color"], c["light"]) for g, c in METRIC_GROUP_COLORS.items()})
-    check("comparison colours match the theme (teal, slate blue)",
-          pp.COMPARISON_COLORS == (CHART["primary"], CHART["comparison"]))
+    check("comparison colours match the theme: teal #12808A, then terracotta #C0704A",
+          pp.COMPARISON_COLORS == (CHART["primary"], CHART["comparison"]) == ("#12808A", "#C0704A"))
     direction = {m.name: m.higher_is_better for m in METRICS}
     check("every allowed metric is 'higher is better' (the view ranks ascending)",
           all(direction[m] for m in ALLOWED_METRICS))
     check("ring boundaries are the level rule's thirds", LEVEL_BOUNDARIES == (1 / 3, 2 / 3))
+
+
+def without_pool(rank: str, pool: int, group: str) -> str | None:
+    """Return a rank_texts rank minus its " of N <group>" ending, or None if it does not end that way."""
+    ending = f" of {pool} {GROUP_LABELS[group]}"
+    return rank[: -len(ending)] if rank.endswith(ending) else None
 
 
 def check_players(conn: sqlite3.Connection, tiers: dict[str, str]) -> None:
@@ -97,8 +103,10 @@ def check_players(conn: sqlite3.Connection, tiers: dict[str, str]) -> None:
             expected = pctl.at[player_id, f"{SEASON_COLUMNS[metric]}_pctl"]
             if sliced[row["short"]] != expected or row["percentile"] != expected:
                 fail(f"{player_id} {metric}: slice {sliced[row['short']]} != percentile {expected}")
-            if table.iloc[index]["Rank"] != ranks[group][player_id][metric]:
-                fail(f"{player_id} {metric}: rank {table.iloc[index]['Rank']!r}")
+            shown_rank, full_rank = table.iloc[index]["Rank"], ranks[group][player_id][metric]
+            if shown_rank is None or shown_rank != without_pool(full_rank, pools[group], group) \
+                    or " of " in shown_rank or row["rank"] != full_rank:
+                fail(f"{player_id} {metric}: shown rank {shown_rank!r} vs rank_texts {full_rank!r}")
             if row["level"] != level(expected, pools[group]) or row["level"] not in LEVELS:
                 fail(f"{player_id} {metric}: level {row['level']!r}")
             color = [c for trace in bars for t, c in zip(trace.theta, trace.marker.color) if t == row["short"]][0]
@@ -128,6 +136,14 @@ def check_players(conn: sqlite3.Connection, tiers: dict[str, str]) -> None:
         side = pp.comparison_table(profile, other)
         if list(side["Metric"]) != list(table["Metric"]) or len(side.columns) != 5:
             fail(f"{player_id}: comparison table shape")
+        other_id = int(other["player_id"])
+        for index, metric in enumerate(pp.PIZZA_ORDER):
+            for who, pid in ((profile["name"], player_id), (other["name"], other_id)):
+                want = without_pool(ranks[group][pid][metric], pools[group], group)
+                if want is None or side.iloc[index][f"{who}: rank"] != want:
+                    fail(f"{player_id} vs {other_id} {metric}: comparison rank {side.iloc[index][f'{who}: rank']!r}")
+        if pp.rank_caption(profile) != f"Ranks are out of {pools[group]} {GROUP_LABELS[group]}":
+            fail(f"{player_id}: rank caption {pp.rank_caption(profile)!r}")
         counts["comparisons"] += 1
     print(f"  {counts['players']} players, {counts['slices']} slices and {counts['texts']} texts checked; "
           f"{counts['comparisons']} radars built")
@@ -243,18 +259,18 @@ def check_season_numbers(conn: sqlite3.Connection, tiers: dict[str, str]) -> Non
             "SELECT SUM(minutes), SUM(goals), SUM(penalty_goals), SUM(assists), SUM(npxg), COUNT(*) "
             "FROM player_match WHERE player_id = ?", (pid,)).fetchone()
         per_goal = "–" if goals == 0 else str(round(minutes / goals))
-        ga90 = f"{round((goals + assists) / minutes * 90, 2):.2f}"
+        g90, a90 = f"{goals * 90 / minutes:.2f}", f"{assists * 90 / minutes:.2f}"
         diff = round((goals - pens) - npxg, 1)
         diff_text = ("+" if diff >= 0 else "\u2212") + f"{abs(diff):.1f}"
         expected = [("Goals (penalties)", f"{goals} ({pens})"), ("Assists", str(assists)),
-                    ("Minutes per goal", per_goal), ("Goals + assists per 90", ga90),
+                    ("Minutes per goal", per_goal), ("Goals per 90", g90), ("Assists per 90", a90),
                     ("Non-penalty goals vs npxG", diff_text)]
         numbers = pp.season_numbers(pp.load_profile(conn, pid, tiers))
         check(f"{name}: {', '.join(f'{label} {value}' for label, value in expected)}",
               [(label, value) for label, value, _ in numbers] == expected,
               "" if [(lb, v) for lb, v, _ in numbers] == expected else str(numbers))
         check(f"{name}: npxG difference has the luck note, nothing else has help",
-              [h for *_, h in numbers] == [None, None, None, None, pp.GOALS_VS_NPXG_HELP])
+              [h for *_, h in numbers] == [None, None, None, None, None, pp.GOALS_VS_NPXG_HELP])
 
         spells = pp.club_spells(conn, pid)
         figure = pp.timeline_figure(spells)
@@ -287,6 +303,13 @@ def check_season_numbers(conn: sqlite3.Connection, tiers: dict[str, str]) -> Non
               and lines[0].line.color == CHART["dark"] and notes == [f"avg {minutes / played:.0f} min"])
         check(f"{name}: the y-axis leaves room for the highest dot",
               all(y < figure.layout.yaxis.range[1] for trace in dots.values() for y in trace.y))
+        missed = any(m[5] is None for spell in spells for m in spell["matches"])
+        legend = [t.name for t in figure.data if t.showlegend is not False]
+        want = ([spell["club"] for spell in spells] if len(spells) > 1 else []) \
+            + (["Did not play"] if missed else []) + (["Goal"] if goals else []) + (["Assist"] if assists else []) \
+            + [pp.AVERAGE_LEGEND]
+        check(f"{name}: legend explains every marker once ({', '.join(want)})",
+              figure.layout.showlegend is True and sorted(legend) == sorted(want), str(legend))
     profile = pp.load_profile(conn, ids["Lea Schüller"], tiers)
     other = pp.load_profile(conn, ids["Alexandra Popp"], tiers)
     pizza_text = [t for t in pp.pizza_figure(profile).data if t.type == "scatterpolar" and t.mode == "text"]
