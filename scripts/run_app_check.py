@@ -95,8 +95,8 @@ def check_edits() -> None:
 
 def check_display(conn) -> None:
     print("3. Labels, flags, breakdown")
-    check("teams after a move", ff.format_teams("VfL Wolfsburg WFC,Köln") == "VfL Wolfsburg WFC / Köln"
-          and ff.format_teams("Köln") == "Köln")
+    check("teams after a move, with display club names", ff.format_teams("VfL Wolfsburg WFC,Köln")
+          == "VfL Wolfsburg / 1. FC Köln" and ff.format_teams("Köln") == "1. FC Köln")
     check("Fit column: label and score only", ff.fit_text(78.69) == "Strong fit · 78.7/100")
     check("label agrees with the one-decimal score", ff.fit_text(84.96) == "Excellent fit · 85.0/100"
           and ff.fit_text(84.94) == "Strong fit · 84.9/100")
@@ -595,6 +595,139 @@ def check_time_budget() -> None:
         conn.close()
 
 
+def check_profile_page() -> None:
+    print("10. Player Profile page (AppTest, offline mode)")
+    from streamlit.testing.v1 import AppTest
+
+    from src import player_profile as pp
+
+    with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as conn:
+        ids = dict(conn.execute("SELECT player_name, player_id FROM player_season_p90").fetchall())
+    conn.close()
+    environment = {k: v for k, v in os.environ.items() if k not in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "LLM_PROVIDER")}
+    with mock.patch.dict(os.environ, environment, clear=True), \
+            mock.patch.object(llm, "SECRETS_PATH", PROJECT_ROOT / "no-such-dir" / "secrets.toml"), \
+            mock.patch.object(llm, "call_llm", no_model_calls), \
+            mock.patch.object(parser_module, "call_llm", no_model_calls), \
+            mock.patch.object(report_module, "call_llm", no_model_calls):
+        at = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=90).run()
+        at.switch_page("views/player_profile.py").run()
+        from src.clubs import alphabetical_key
+
+        def clean(label):
+            check(f"{label}: no exception or error", not at.exception and not at.error,
+                  "; ".join([e.value for e in at.exception] + [e.value for e in at.error]))
+
+        def player_box():
+            return at.selectbox(key="profile_player")
+
+        def club_label():
+            return at.get("popover")[0].proto.popover.label
+
+        clean("load")
+        check("no group: hint, player box with all 168 players, clubs greyed out, no table",
+              any(c.value == "Type a player's name, or choose a position group to browse the list."
+                  for c in at.caption)
+              and len(player_box().options) == 168 and player_box().value is None
+              and club_label() == "All clubs" and at.get("popover")[0].proto.popover.disabled
+              and not at.dataframe and not at.get("plotly_chart")
+              and at.selectbox(key="profile_group").value is None
+              and "All positions" not in at.selectbox(key="profile_group").options)
+        labels = player_box().options
+        check("the full list is A-Z by first name, accent-aware, 'First Last (Club)'",
+              labels[0] == "Adriana Achcińska (1. FC Köln)" and labels == sorted(labels, key=alphabetical_key))
+
+        player_box().set_value(ids["Lea Schüller"]).run()
+        clean("pick a player with no group")
+        check("picking a player first: profile opens, group set to hers, clubs 'All clubs'",
+              any(h.value == "Lea Schüller" for h in at.header) and len(at.get("plotly_chart")) == 1
+              and at.selectbox(key="profile_group").value == "Striker" and club_label() == "All clubs"
+              and not at.get("popover")[0].proto.popover.disabled and player_box().value == ids["Lea Schüller"])
+
+        at.selectbox(key="profile_group").set_value("Center Back").run()
+        clean("change to another group")
+        check("another group: the player resets and the center back table appears",
+              player_box().value is None and not at.get("plotly_chart") and len(at.dataframe) == 1
+              and len(at.dataframe[0].value) == 37 and len(player_box().options) == 37)
+
+        at.selectbox(key="profile_group").set_value("Striker").run()
+        clean("pick a group")
+        check("group picked: club button 'All clubs', 23 strikers in the picker and the start table",
+              club_label() == "All clubs" and len(player_box().options) == 23 and len(at.dataframe) == 1
+              and len(at.dataframe[0].value) == 23 and list(at.dataframe[0].value.columns) == list(pp.TABLE_START)
+              and any(c.value == "23 strikers · all clubs · click a card to open her profile" for c in at.caption))
+
+        at.button_group(key="profile_clubs").set_value(["Bayern München W", "VfL Wolfsburg WFC"]).run()
+        clean("pick two clubs")
+        allowed = {"FC Bayern München", "VfL Wolfsburg"}
+        check("two clubs via the chips: 'all clubs' off, button '2 clubs', only their players",
+              at.checkbox(key="profile_all_clubs").value is False and club_label() == "2 clubs"
+              and len(player_box().options) > 0
+              and all(set(label[label.index("(") + 1:-1].split(" / ")) & allowed for label in player_box().options))
+        at.checkbox(key="profile_all_clubs").check().run()
+        clean("select all clubs")
+        check("ticking 'all clubs' clears the chips", at.button_group(key="profile_clubs").value == []
+              and club_label() == "All clubs" and len(player_box().options) == 23)
+
+        table = at.dataframe[0]
+        from streamlit.proto.Dataframe_pb2 import Dataframe
+        check("start table rows are clickable (single-row selection)",
+              list(table.proto.selection_mode) == [Dataframe.SINGLE_ROW], str(list(table.proto.selection_mode)))
+        table_ids = at.session_state["profile_table_ids"]
+        check("a clicked row maps to that row's player (the click itself is a browser test)",
+              pp.clicked_player(table_ids, [0]) == ids[table.value["Player"].iloc[0]]
+              and pp.clicked_player(table_ids, [5]) == ids[table.value["Player"].iloc[5]]
+              and pp.clicked_player(table_ids, []) is None and pp.clicked_player(table_ids, [99]) is None)
+
+        player_box().set_value(ids["Lea Schüller"]).run()
+        clean("select a player")
+        check("player selected: header with display club, pizza and 14-row table",
+              any(h.value == "Lea Schüller" for h in at.header)
+              and any("FC Bayern München · Striker" in m.value for m in at.markdown)
+              and len(at.get("plotly_chart")) == 1 and len(at.dataframe) == 1 and len(at.dataframe[0].value) == 14
+              and list(at.dataframe[0].value.columns) == list(pp.TABLE_COLUMNS))
+        captions = [c.value for c in at.caption]
+        check("small-group caption and lighter-slice caption; no less-dependable info box",
+              any(c.startswith("Small comparison group: she is compared with only 23 strikers") for c in captions)
+              and any(pp.LESS_DEPENDABLE_CHART_CAPTION in c for c in captions)
+              and not any(i.value.startswith("Less dependable statistics:") for i in at.info))
+        # The comparison box sits under the "Compare" view, which replaces the pizza and table.
+        at.button_group(key="profile_view").set_value("Compare").run()
+        clean("switch to the Compare view")
+        compare = at.selectbox(key="profile_compare")
+        check("comparison: 22 other strikers from all clubs, not her, empty by default",
+              len(compare.options) == 22 and compare.value is None and "(all clubs)" in compare.proto.label
+              and not any(o.startswith("Lea Schüller") for o in compare.options))
+        compare.set_value(ids["Alexandra Popp"]).run()
+        clean("select a comparison player")
+        check("comparison: radar, axis-order caption and side-by-side table", len(at.get("plotly_chart")) == 1
+              and any(c.value == pp.RADAR_CAPTION for c in at.caption) and len(at.dataframe) == 1
+              and len(at.dataframe[0].value.columns) == 5)
+        shown = " ".join([m.value for m in at.markdown] + [c.value for c in at.caption] + [i.value for i in at.info])
+        check("no percentiles or ordinals on the page", "percentile" not in shown.lower()
+              and not pp.ORDINAL.search(shown))
+
+        at.button_group(key="profile_clubs").set_value(["VfL Wolfsburg WFC"]).run()
+        clean("club filter that excludes her")
+        check("she no longer matches: player and comparison reset, start table for VfL Wolfsburg",
+              player_box().value is None and club_label() == "VfL Wolfsburg"
+              and ("profile_compare" not in at.session_state or at.session_state["profile_compare"] is None)
+              and len(at.dataframe) == 1 and set(at.dataframe[0].value["Club"]) == {"VfL Wolfsburg"})
+
+        at.selectbox(key="profile_group").set_value("Center Back").run()
+        at.button_group(key="profile_clubs").set_value(["Köln"]).run()
+        clean("a club with a mid-season transfer")
+        check("transfer included under her second club", "Sara Agrež (VfL Wolfsburg / 1. FC Köln)" in player_box().options)
+        player_box().set_value(ids["Sara Agrež"]).run()
+        check("transfer player: both clubs in the header and the two-clubs caption",
+              any("VfL Wolfsburg / 1. FC Köln" in m.value for m in at.markdown)
+              and any(c.value.startswith("Two clubs in one season: her figures combine her matches for VfL Wolfsburg "
+                                         "and 1. FC Köln") for c in at.caption))
+        at.selectbox(key="profile_group").set_value("Striker").run()
+        clean("switch the group filter")
+        check("group switch: the center back is reset", player_box().value is None)
+
+
 def main() -> None:
     with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as conn:
         check_controls()
@@ -606,6 +739,7 @@ def main() -> None:
     check_pitch()
     check_time_budget()
     check_manual_start()
+    check_profile_page()
     check_page()
     print()
     if failures:

@@ -255,6 +255,22 @@ def rank_text(better: int, tied: bool, pool_size: int, group_label: str) -> str:
     return f"{'tied ' if tied else ''}#{better + 1} of {pool_size} {group_label}"
 
 
+def strongest_first(percentile_of: dict[str, float]) -> list[str]:
+    """Return the allowed metrics from her highest percentile to her lowest.
+
+    Ties keep ALLOWED_METRICS order. The reports take the first three as her
+    strongest areas, and the Player Profile cards take the first one.
+    """
+    order = {metric: index for index, metric in enumerate(ALLOWED_METRICS)}
+    return sorted(ALLOWED_METRICS, key=lambda metric: (-percentile_of[metric], order[metric]))
+
+
+def weakest_first(percentile_of: dict[str, float]) -> list[str]:
+    """Return the allowed metrics from her lowest percentile to her highest (ties in ALLOWED_METRICS order)."""
+    order = {metric: index for index, metric in enumerate(ALLOWED_METRICS)}
+    return sorted(ALLOWED_METRICS, key=lambda metric: (percentile_of[metric], order[metric]))
+
+
 def _check_database_matches(conn: sqlite3.Connection) -> None:
     """Raise if the database's metrics or groups no longer match this module.
 

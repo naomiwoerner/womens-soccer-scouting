@@ -14,6 +14,23 @@ import sqlite3
 from dataclasses import dataclass, replace
 
 from src.eda import metric_reliability
+from src.wording import (
+    LESS_DEPENDABLE_PREFIX,
+    LESS_DEPENDABLE_SHARE,
+    LESS_DEPENDABLE_SUFFIX,
+    LESS_DEPENDABLE_TAG,
+    LEVEL_ABOVE,
+    LEVEL_BELOW,
+    LEVEL_MIDDLE,
+    LEVELS,
+    PER_90_DECIMALS,
+    PERCENT_DECIMALS,
+    PERCENT_METRICS,
+    small_group_caveat,
+    two_clubs_caveat,
+)
+from src.wording import format_value as _format_value
+from src.wording import level as _level
 from src.grounding import GroundingResult, check_grounding, metrics_named
 from src.llm import (
     TIME_BUDGET_REACHED,
@@ -36,15 +53,14 @@ from src.fit import (
     fit_scores,
     players_ranked_below,
     rank_text,
+    strongest_first,
+    weakest_first,
 )
 
 LIMITED_MINUTES = 900
 SMALL_POOL = 30
 LOW_RELIABILITY_SHARE = 0.5
 PROFILE_METRICS = 3
-PER_90_DECIMALS = 2
-PERCENT_DECIMALS = 1
-PERCENT_METRICS = ("pass_completion_pct",)
 SECTIONS = ("summary", "strengths", "weaknesses", "playing_style", "fit_for_profile", "caveats")
 # The sections the model writes. "caveats" (Limitations) is always built in code.
 MODEL_SECTIONS = SECTIONS[:-1]
@@ -64,24 +80,14 @@ MIN_BULLETS, MAX_BULLETS = 2, 4
 # at least half (partial) or fewer than half (none).
 CLEAR_MATCH, PARTIAL_MATCH = (3, 4), (1, 2)
 MATCH_LABELS = {"clear": "clear match", "partial": "partial match", "none": "no match"}
-# A strongest or weakest area's level: she ranks above fewer than a third of
-# the other players (below the group), more than two thirds (above), or between.
-LEVEL_BELOW, LEVEL_MIDDLE, LEVEL_ABOVE = "below the group", "around the middle of the group", "above the group"
-LEVELS = (LEVEL_BELOW, LEVEL_MIDDLE, LEVEL_ABOVE)
+# Levels (LEVEL_BELOW/MIDDLE/ABOVE) and their rule live in src/wording.py.
 # Shorter names for the request description built from weights.
 REQUEST_METRIC_NAMES = {**METRIC_NAMES, "npxg": "npxG", "xa": "xA"}
 # Put in the fact sheet's caveats when none apply, so a report copies a fixed sentence.
 # It names only what the computed caveats cover, so it never contradicts the
 # less-dependable-statistics line that build_limitations may add after it.
 NO_CAVEATS = "No limitations were flagged for her playing time, the size of the comparison group or a change of club."
-# The Limitations line naming the low-reliability metrics a report mentions.
-LESS_DEPENDABLE_PREFIX = "Less dependable statistics: "
-LESS_DEPENDABLE_SUFFIX = (
-    ". Over a single season these numbers swing a lot from one set of matches to another, so treat them "
-    "as rough indications. This applies to every player in the data, not just her."
-)
-LESS_DEPENDABLE_SHARE = ", which make up {share} of the fit score"
-LESS_DEPENDABLE_TAG = " (less dependable statistic)"
+# The "less dependable" Limitations wording (PREFIX, SUFFIX, SHARE, TAG) lives in src/wording.py.
 
 SYSTEM_PROMPT = f"""You write short scouting reports for a professional football scout. Each report is about one outfield player from the 2023/24 Frauen-Bundesliga, whom a tactical-fit tool has shortlisted for the scout's request.
 
@@ -142,13 +148,6 @@ class ScoutingReport:
     grounding: GroundingResult | None = None
     first_grounding: GroundingResult | None = None
     first_sections: dict | None = None
-
-
-def _format_value(metric: str, value: float) -> tuple[str, str]:
-    """Return (value, unit) as display strings for a metric's season value."""
-    if metric in PERCENT_METRICS:
-        return f"{value:.{PERCENT_DECIMALS}f}%", "of passes completed"
-    return f"{value:.{PER_90_DECIMALS}f}", "per 90 minutes"
 
 
 def _format_share(share: float) -> str:
@@ -253,33 +252,11 @@ def _caveats(
             f"{LESS_DEPENDABLE_PREFIX}{names}{LESS_DEPENDABLE_SHARE.format(share=_format_share(low_share))}"
         )
     if fit_result.pool_size < SMALL_POOL:
-        caveats.append(
-            f"Small comparison group: she is compared with only {fit_result.pool_size} {group_label}, "
-            "so moving up or down one place makes a big difference."
-        )
+        caveats.append(small_group_caveat(fit_result.pool_size, group_label))
     teams = season["teams"].split(",")
     if len(teams) > 1:
-        caveats.append(
-            f"Two clubs in one season: her figures combine her matches for {' and '.join(teams)} "
-            "after a mid-season move, so they mix her time in two different teams."
-        )
+        caveats.append(two_clubs_caveat(teams))
     return caveats or [NO_CAVEATS]
-
-
-def _level(percentile: float, pool_size: int) -> str:
-    """Return a strongest/weakest area's level from the exact count of players below her.
-
-    Below the group: she ranks above fewer than a third of the other players;
-    above the group: more than two thirds; otherwise around the middle.
-    Compared in whole numbers, so exact thirds are never misread.
-    """
-    others = pool_size - 1
-    below = players_ranked_below(percentile, pool_size)
-    if others == 0 or 3 * below < others:
-        return LEVEL_BELOW
-    if 3 * below > 2 * others:
-        return LEVEL_ABOVE
-    return LEVEL_MIDDLE
 
 
 def _match(percentile: float, pool_size: int) -> str:
@@ -352,15 +329,9 @@ def build_fact_sheet(conn: sqlite3.Connection, fit_result: FitResult, player_id:
 
     weighted = [weighted_entry(metric, weight) for metric, weight in fit_result.weights.items()]
     verdict = _fit_judgement({"player": {"position_group": group}, "weighted_metrics": weighted})
-    order = {metric: index for index, metric in enumerate(ALLOWED_METRICS)}
-    by_percentile = sorted(
-        ALLOWED_METRICS,
-        key=lambda metric: (-percentiles[f"{SEASON_COLUMNS[metric]}_pctl"], order[metric]),
-    )
-    lowest_first = sorted(
-        ALLOWED_METRICS,
-        key=lambda metric: (percentiles[f"{SEASON_COLUMNS[metric]}_pctl"], order[metric]),
-    )
+    percentile_of = {metric: percentiles[f"{SEASON_COLUMNS[metric]}_pctl"] for metric in ALLOWED_METRICS}
+    by_percentile = strongest_first(percentile_of)
+    lowest_first = weakest_first(percentile_of)
     score = row["fit_score"]
     return {
         "player": {
