@@ -42,7 +42,7 @@ Use fit_badge(), level_badge() and status_badge() from src/theme.py; never hand-
 ## Typography
 
 - Headings in Manrope 600, body and numbers in Inter 400 (as currently set up); no other fonts. Sentence case everywhere (page titles too, e.g. "Player profile"). No all-caps except small sidebar section headers and small field labels (CLUB, POSITION).
-- Four sizes only: page title 28px/600 deep teal; section 18px/600; body 15px/400; meta 13px/400 secondary text.
+- Four sizes only: page title 28px/700 deep teal; section 18px/700; body 15px/400; meta 13px/400 secondary text.
 - Small top padding on pages (about 1.5rem); no large empty space above the title.
 - Tabular numerals for numbers in metrics and tables.
 
