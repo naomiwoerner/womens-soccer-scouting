@@ -34,20 +34,28 @@ from src.wording import (
 PIZZA_ORDER = tuple(metric for metrics in METRIC_CATEGORIES.values() for metric in metrics)
 CATEGORY_OF = {metric: category for category, metrics in METRIC_CATEGORIES.items() for metric in metrics}
 assert sorted(PIZZA_ORDER) == sorted(ALLOWED_METRICS), "the pizza shows every allowed metric once"
-# One colour per group: the first five slots of the validated categorical
-# palette (dataviz reference palette; colourblind-safe, checked with its validator).
+# Colours from the design system (src/theme.py METRIC_GROUP_COLORS and CHART; not
+# imported, so this module stays free of Streamlit). One muted colour per metric
+# group, and a lighter version of it for less dependable metrics.
 CATEGORY_COLORS = {
-    "Shooting": "#2a78d6",
-    "Creating chances": "#eb6834",
-    "Passing": "#1baf7a",
-    "Carrying": "#eda100",
-    "Defending": "#e87ba4",
+    "Shooting": "#3D6280",
+    "Creating chances": "#C0704A",
+    "Passing": "#12808A",
+    "Carrying": "#B7902F",
+    "Defending": "#7A4E7E",
 }
-assert tuple(CATEGORY_COLORS) == tuple(METRIC_CATEGORIES)
-# The two players in a comparison: palette slots 1 and 2 (blue, orange).
-COMPARISON_COLORS = ("#2a78d6", "#eb6834")
-DEPENDABLE_OPACITY, LESS_DEPENDABLE_OPACITY = 0.9, 0.35
-RING_COLOR = "#9a9993"
+LESS_DEPENDABLE_COLORS = {
+    "Shooting": "#A8B8C6",
+    "Creating chances": "#E3BFAE",
+    "Passing": "#94C6CA",
+    "Carrying": "#DFCDA1",
+    "Defending": "#C3AFC5",
+}
+assert tuple(CATEGORY_COLORS) == tuple(LESS_DEPENDABLE_COLORS) == tuple(METRIC_CATEGORIES)
+# The two players in a comparison (and two clubs on the timeline): teal, then slate blue.
+COMPARISON_COLORS = ("#12808A", "#3D6280")
+RING_COLOR = "#5F6B6D"
+RING_TEXT_COLOR = "#5F6B6D"
 RELIABILITY_WORDS = {"high": "high", "moderate": "moderate", "low": LESS_DEPENDABLE_BADGE}
 LESS_DEPENDABLE_CHART_CAPTION = PROFILE_LESS_DEPENDABLE_CAPTION
 RADAR_CAPTION = (
@@ -272,7 +280,7 @@ def _ring_traces(theta: list[str]) -> list[go.Scatterpolar]:
     traces.append(
         go.Scatterpolar(
             r=[lower / 2, (lower + upper) / 2, (upper + 1) / 2], theta=[theta[0]] * 3, mode="text",
-            text=list(LEVELS), textfont={"size": 10, "color": "#52514e"}, hoverinfo="skip", showlegend=False,
+            text=list(LEVELS), textfont={"size": 10, "color": RING_TEXT_COLOR}, hoverinfo="skip", showlegend=False,
         )
     )
     return traces
@@ -307,9 +315,8 @@ def pizza_figure(profile: dict) -> go.Figure:
                 theta=[row["short"] for row in members],
                 name=category,
                 marker={
-                    "color": color,
-                    "opacity": [LESS_DEPENDABLE_OPACITY if row["reliability"] == "low" else DEPENDABLE_OPACITY
-                                for row in members],
+                    "color": [LESS_DEPENDABLE_COLORS[category] if row["reliability"] == "low" else color
+                              for row in members],
                     "line": {"color": "white", "width": 2},
                 },
                 customdata=[hover_text(row) for row in members],
@@ -365,7 +372,8 @@ def text_problems(texts: list[str], allow_percent: bool) -> list[str]:
 CARD_GROUPS = ("Striker", "Attacking Midfield/Winger", "Defensive/Central Midfield", "Full Back/Wing Back",
                "Center Back")
 assert sorted(CARD_GROUPS) == sorted(OUTFIELD_GROUPS)
-GROUP_COLORS = dict(zip(CARD_GROUPS, ("#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4")))
+# One accent for every row (design system: no colourful palettes outside the metric groups).
+GROUP_COLORS = dict.fromkeys(CARD_GROUPS, "#12808A")
 # Short, bracket-free skill names for the cards' strongest and weakest area.
 CARD_METRIC_LABELS = {
     "npxg": "Expected goals",
@@ -487,12 +495,12 @@ CARD_CSS = """
 .pp-card { flex: 0 0 calc((100% - 3 * 14px) / 3.5); min-width: 220px; max-width: 320px; box-sizing: border-box;
            scroll-snap-align: start; display: flex; flex-direction: column; gap: 4px; overflow: hidden;
            padding: 14px 16px 13px; border-radius: 12px; text-decoration: none !important; color: inherit !important;
-           border: 1px solid rgba(128, 128, 128, 0.28); border-top: 4px solid var(--accent);
-           background: rgba(128, 128, 128, 0.06); cursor: pointer;
+           border: 1px solid #DCE3E1; border-top: 4px solid var(--accent);
+           background: #FFFFFF; cursor: pointer;
            transition: transform 120ms ease, box-shadow 120ms ease, background 120ms ease; }
 .pp-card:last-child { margin-right: 48px; }
-.pp-card:hover { transform: translateY(-3px); background: rgba(128, 128, 128, 0.12);
-                 box-shadow: 0 5px 14px rgba(0, 0, 0, 0.14); }
+.pp-card:hover { transform: translateY(-3px); border-color: #12808A;
+                 box-shadow: 0 5px 14px rgba(14, 59, 67, 0.12); }
 .pp-head { display: flex; align-items: center; gap: 10px; margin-bottom: 2px; }
 .pp-initials { flex: 0 0 36px; height: 36px; border-radius: 50%; display: flex; align-items: center;
                justify-content: center; font-weight: 600; font-size: 0.82rem; color: #ffffff;
@@ -509,14 +517,20 @@ CARD_CSS = """
 .pp-label { display: inline-block; width: 7.4em; margin-right: 0.7em; vertical-align: baseline;
             font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.6; }
 .pp-skill { font-weight: 600; }
-.pp-star { color: #eda100; }
+.pp-star { color: #12808A; display: inline-flex; vertical-align: -0.12em; }
 </style>
 """
 
 
+# The Material "star" icon as inline SVG (the card HTML cannot use :material/star:).
+STAR_ICON = ('<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">'
+             '<path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/>'
+             "</svg>")
+
+
 def _card_html(card: dict, watched: bool = False) -> str:
     e = html.escape
-    star = '<span class="pp-star" title="On your watchlist">★</span> ' if watched else ""
+    star = f'<span class="pp-star" title="On your watchlist">{STAR_ICON}</span> ' if watched else ""
     details = " · ".join(part for part in (card["nationality"], f"{card['minutes']} minutes",
                                             f"{card['matches']} matches") if part)
     return (
@@ -536,7 +550,7 @@ def _card_html(card: dict, watched: bool = False) -> str:
 
 
 def cards_html(rows: dict[str, list[dict]], watched: frozenset[int] = frozenset()) -> str:
-    """Return the landing card rows as HTML: one horizontally scrolling row per group (★ for watched)."""
+    """Return the landing card rows as HTML: one horizontally scrolling row per group (a star for watched)."""
     parts = [CARD_CSS]
     for group, cards in rows.items():
         parts.append(f'<div class="pp-row-title">{html.escape(GROUP_HEADINGS[group])}'

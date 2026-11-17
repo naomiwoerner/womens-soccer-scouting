@@ -63,9 +63,11 @@ from src.fit_finder import (
 )
 from src.pitch import group_from_selection, pitch_figure
 from src.report import SECTION_TITLES, rank_texts
+from src.theme import CHART, METRIC_GROUP_COLORS, SEGMENT_COLORS, badges, status_badge, style_figure
 
 logger = logging.getLogger(__name__)
-SERIES_COLORS = ("#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300")
+# grounding_badge's colours mapped to the design system's status kinds.
+STATUS_KINDS = {"green": "verified", "red": "error"}
 state = st.session_state
 state.setdefault("parse_id", 0)  # profile 0 is the empty, hand-built one
 state.setdefault("profile_source", BASIS_MANUAL)
@@ -132,10 +134,7 @@ def request_section() -> None:
 def understood_section(outcome) -> None:
     """Show how the request was understood, or why it was rejected."""
     st.subheader("How the request was understood")
-    if outcome.source == "llm":
-        st.badge("AI model", icon=":material/smart_toy:", color="blue")
-    else:
-        st.badge("Offline keyword rules", icon=":material/rule:", color="gray")
+    st.html(badges(status_badge("AI model" if outcome.source == "llm" else "Offline keyword rules")))
     if outcome.fallback_reason:
         st.caption(f"The AI model was not used for this request: {outcome.fallback_reason} Searching again will retry it.")
     if outcome.status == "rejected":
@@ -150,8 +149,10 @@ def pitch_and_group(pid: int) -> str | None:
     key = f"group_{pid}"
     group = state.get(key)
     st.markdown("**Position group** — click a zone on the pitch to switch")
+    figure = style_figure(pitch_figure(group))
+    figure.update_layout(plot_bgcolor=CHART["pitch_fill"])  # style_figure clears the background; keep the grass
     event = st.plotly_chart(
-        pitch_figure(group),
+        figure,
         key=f"pitch_{pid}_{group}",
         on_select="rerun",
         selection_mode="points",
@@ -171,14 +172,21 @@ def pitch_and_group(pid: int) -> str | None:
 def metric_explainer() -> None:
     """The "What do these metrics mean?" popover: one tab per category, plain-language explanations."""
     tiers = reliability_tiers()
-    with st.popover(f"ⓘ {EXPLAINER_TITLE}", width="stretch"):
+    with st.popover(EXPLAINER_TITLE, icon=":material/info:", width="stretch"):
+        # Each metric gets the pizza chart's group colour as a left accent (light for less dependable).
+        st.html("<style>" + "".join(
+            f".st-key-explainer_{metric} {{ border-left: 3px solid "
+            f"{METRIC_GROUP_COLORS[category]['light' if tiers.get(metric) == 'low' else 'color']}; "
+            "padding-left: 10px; }"
+            for category, metrics in METRIC_CATEGORIES.items() for metric in metrics) + "</style>")
         for tab, (category, metrics) in zip(st.tabs(list(METRIC_CATEGORIES)), METRIC_CATEGORIES.items()):
             with tab:
                 for metric in metrics:
                     tag = f" :gray-badge[{LESS_DEPENDABLE_BADGE}]" if tiers.get(metric) == "low" else ""
-                    st.markdown(f"**{SHORT_METRIC_NAMES[metric]}**{tag}  \n{METRIC_EXPLANATIONS[metric]}")
-                    if metric in METRIC_EXAMPLES:
-                        st.caption(METRIC_EXAMPLES[metric])
+                    with st.container(key=f"explainer_{metric}", gap="small"):
+                        st.markdown(f"**{SHORT_METRIC_NAMES[metric]}**{tag}  \n{METRIC_EXPLANATIONS[metric]}")
+                        if metric in METRIC_EXAMPLES:
+                            st.caption(METRIC_EXAMPLES[metric])
                 if category == "Creating chances":
                     st.caption(CHANCE_QUALITY_NOTE)
         st.caption(LESS_DEPENDABLE_CAPTION)
@@ -232,7 +240,7 @@ def breakdown_chart(fit_result, ranks: dict[int, dict[str, str]]) -> go.Figure:
                 x=rows["contribution"],
                 name=f"{METRIC_NAMES[metric]} ({fit_result.weights[metric]:.0%})",
                 orientation="h",
-                marker={"color": SERIES_COLORS[index % len(SERIES_COLORS)], "line": {"color": "white", "width": 2}},
+                marker={"color": SEGMENT_COLORS[index % len(SEGMENT_COLORS)], "line": {"color": "white", "width": 2}},
                 customdata=rows["rank_phrase"],
                 hovertemplate="<b>%{y}</b><br>" + METRIC_NAMES[metric] + ": %{x:.1f} points · %{customdata}<extra></extra>",
             )
@@ -247,14 +255,12 @@ def breakdown_chart(fit_result, ranks: dict[int, dict[str, str]]) -> go.Figure:
         margin={"l": 8, "r": 40, "t": 40, "b": 30},
         xaxis={"range": [0, 105],
                "title": "Fit score (0–100): each segment = metric weight × share of the group she ranks above",
-               "gridcolor": "#e4e3df", "zeroline": False},
+               "zeroline": False},
         yaxis={"categoryorder": "array", "categoryarray": list(reversed(order)), "automargin": True},
         # Stacked bars reverse the legend by default; "normal" lists it in segment order (left to right).
         legend={"orientation": "h", "y": 1.02, "yanchor": "bottom", "x": 0, "title": None, "traceorder": "normal"},
-        plot_bgcolor="rgba(0,0,0,0)",
-        paper_bgcolor="rgba(0,0,0,0)",
     )
-    return figure
+    return style_figure(figure)
 
 
 def report_section(conn, fit_result, group: str, sliders: dict[str, int], min_minutes: int) -> None:
@@ -282,8 +288,8 @@ def report_section(conn, fit_result, group: str, sliders: dict[str, int], min_mi
         return
     report = saved["report"]
     label, color = grounding_badge(report)
-    st.badge(report_source_label(report), color="blue" if report.source == "llm" else "gray")
-    st.badge(label, color=color)
+    st.html(badges(status_badge(report_source_label(report)),
+                   status_badge(label, STATUS_KINDS.get(color, "neutral"))))
     for note in report.notes:
         st.caption(note)
     if report.grounding and report.grounding.warnings:

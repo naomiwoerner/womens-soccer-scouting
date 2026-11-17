@@ -35,6 +35,11 @@ def check(label: str, condition: bool, detail: str = "") -> None:
         failures.append(label)
 
 
+def badge_html(at) -> str:
+    """Return the HTML of every st.html element (the theme's status badges) as one string."""
+    return " ".join(element.proto.body for element in at.get("html"))
+
+
 def no_model_calls(*args, **kwargs):
     raise AssertionError("a model call was made during the offline check")
 
@@ -253,6 +258,10 @@ def check_pitch() -> None:
           all(pitch.group_at(x, y) == name for name, trace in traces.items() for x, y in zip(trace.x, trace.y)))
     fills = [shape.fillcolor for shape in figure.layout.shapes if shape.fillcolor]
     check("the selected zone is highlighted", fills.count(pitch.SELECTED_FILL) == 1)
+    from src.theme import CHART
+    check("pitch colours follow the theme: sage fill, white lines, teal selected zone",
+          (pitch.GRASS, pitch.LINES, pitch.SELECTED_FILL)
+          == (CHART["pitch_fill"], CHART["pitch_line"], CHART["pitch_selected"]))
     events = (
         ({"selection": {"points": [{"x": 34.5, "y": 100.5, "customdata": "Striker"}]}}, "Striker"),
         ({"selection": {"points": [{"x": 4.5, "y": 20.5, "customdata": ["Full Back/Wing Back"]}]}}, "Full Back/Wing Back"),
@@ -293,7 +302,7 @@ def check_page() -> None:
         check("example fills the text box with the full request",
               at.text_area(key="request_text").value == ff.EXAMPLE_REQUESTS[0][1]
               and at.button[1].label == ff.EXAMPLE_REQUESTS[0][0])
-        check("offline badge and note", any("Offline keyword rules" in m.value for m in at.markdown)
+        check("offline badge and note", "Offline keyword rules" in badge_html(at)
               and any(ff.OFFLINE_MODE_NOTE[:40] in m.value for m in at.markdown))
         check("pool caption above the table",
               any(c.value == "23 strikers with at least 600 minutes · top 10 shown" for c in at.caption))
@@ -330,8 +339,8 @@ def check_page() -> None:
             "Summary", "Strongest areas", "Weakest areas", "Playing style", "Fit for the profile", "Limitations")), str(titles))
         check("no 'Caveats' heading is shown", "Caveats" not in titles)
         check("report: offline template and verified badge",
-              any("Offline template" in m.value for m in at.markdown)
-              and any("Fact check: verified" in m.value for m in at.markdown))
+              "Offline template" in badge_html(at)
+              and "✓ Fact check: verified" in badge_html(at))
         bullets = [line[2:] for m in at.markdown for line in m.value.splitlines() if line.startswith("- ")]
         check("report bullets start with a capital letter", bullets and all(b[:1].isupper() or not b[:1].isalpha()
                                                                             for b in bullets), str(bullets[:3]))
@@ -382,12 +391,13 @@ def check_manual_start() -> None:
               and len(at.dataframe[0].value) == 10 and len(at.get("plotly_chart")) == 2
               and at.slider(key="w_0_npxg").value == ff.NEW_METRIC_WEIGHT)
         picker = at.multiselect(key="metrics_0")
-        check("picker: 'Performance metrics', per-90 caption, ⓘ pointing to the explainer",
+        check("picker: 'Performance metrics', per-90 caption, help pointing to the explainer",
               picker.proto.label == ff.METRICS_LABEL and ff.EXPLAINER_TITLE in picker.proto.help
               and any(c.value == ff.PER_90_CAPTION for c in at.caption))
         popovers = at.get("popover")
         check("explainer is a popover next to the picker, not an expander",
-              len(popovers) == 1 and popovers[0].proto.popover.label == f"ⓘ {ff.EXPLAINER_TITLE}"
+              len(popovers) == 1 and popovers[0].proto.popover.label == ff.EXPLAINER_TITLE
+              and popovers[0].proto.popover.icon == ":material/info:"
               and not any(e.label == ff.EXPLAINER_TITLE for e in at.expander),
               popovers[0].proto.popover.label if popovers else "no popover")
         tab_labels = [tab.label for tab in at.tabs]
@@ -414,7 +424,7 @@ def check_manual_start() -> None:
               and ff.LESS_DEPENDABLE_CAPTION in captions
               and not any(line.lstrip().startswith("- ") for tab in at.tabs for md in tab.markdown
                           for line in md.value.splitlines()))
-        check("each weight slider keeps the full explanation as the ⓘ tooltip",
+        check("each weight slider keeps the full explanation as the help tooltip",
               at.slider(key="w_0_npxg").proto.help == ff.full_explanation("npxg")
               and ff.METRIC_EXAMPLES["npxg"] in at.slider(key="w_0_npxg").proto.help
               and at.slider(key="w_0_pressures").proto.help == ff.METRIC_EXPLANATIONS["pressures"])
@@ -424,7 +434,7 @@ def check_manual_start() -> None:
                                                                 for c in at.caption))
         [b for b in at.button if b.label == "Write scouting report"][0].click().run()
         clean("manual report")
-        check("manual profile: offline report written", any("Offline template" in m.value for m in at.markdown)
+        check("manual profile: offline report written", "Offline template" in badge_html(at)
               and "Strongest areas" in [s.value for s in at.subheader])
 
         at.button[1].click().run()  # an example search
@@ -434,7 +444,7 @@ def check_manual_start() -> None:
               and any(ff.REPLACED_MANUAL_CAPTION == c.value for c in at.caption)
               and at.selectbox(key="group_1").value == "Striker"
               and set(at.multiselect(key="metrics_1").value) != {"npxg", "pressures"}
-              and not any("Offline template" in m.value for m in at.markdown))
+              and "Offline template" not in badge_html(at))
         at.button[1].click().run()
         check("a second search does not claim to replace a manual profile",
               not any(ff.REPLACED_MANUAL_CAPTION == c.value for c in at.caption))

@@ -225,3 +225,6 @@ data/raw/*
 # Local Player Profile watchlist (per machine, not committed)
 data/watchlist.json
 data/watchlist.tmp
+
+# macOS Finder metadata (never commit)
+.DS_Store

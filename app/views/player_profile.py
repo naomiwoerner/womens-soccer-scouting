@@ -46,6 +46,7 @@ from src.player_profile import (
     timeline_figure,
     valid_choice,
 )
+from src.theme import style_figure
 
 logger = logging.getLogger(__name__)
 state = st.session_state
@@ -164,8 +165,8 @@ def header(profile: dict) -> None:
     name_column, watch_column = st.columns([4, 1], vertical_alignment="center")
     name_column.header(profile["name"], anchor=False)
     watched = profile["player_id"] in load_watchlist()
-    watch_column.button("★ On watchlist" if watched else "☆ Add to watchlist", key="profile_watch",
-                        on_click=toggle_watch, args=(profile["player_id"],), width="stretch",
+    watch_column.button("On watchlist" if watched else "Add to watchlist", key="profile_watch",
+                        icon=":material/star:" if watched else ":material/star_border:", on_click=toggle_watch, args=(profile["player_id"],), width="stretch",
                         type="secondary" if watched else "primary",
                         help="Click to remove her from your watchlist." if watched else None)
     st.markdown(
@@ -201,7 +202,7 @@ def _open_player(player_id: int) -> None:
 
 def season(profile: dict) -> None:
     spells = profile_spells(profile["player_id"])
-    st.plotly_chart(timeline_figure(spells), width="stretch", config={"displayModeBar": False})
+    st.plotly_chart(style_figure(timeline_figure(spells)), width="stretch", config={"displayModeBar": False})
     caption = MISSED_CAPTION
     if len(spells) > 1:
         caption += f" The dashed line marks her move from {spells[0]['club']} to {spells[1]['club']}."
@@ -209,7 +210,7 @@ def season(profile: dict) -> None:
 
 
 def overview(profile: dict) -> None:
-    st.plotly_chart(pizza_figure(profile), width="stretch", config={"displayModeBar": False})
+    st.plotly_chart(style_figure(pizza_figure(profile)), width="stretch", config={"displayModeBar": False})
     st.caption("Each slice shows the share of her position group she ranks above (longer is better). "
                "The rings mark the boundaries between below the group, around the middle and above the group. "
                + LESS_DEPENDABLE_CHART_CAPTION)
@@ -223,14 +224,14 @@ def similar(profile: dict) -> None:
         st.info("No similar players found.")
         return
     for column, other in zip(st.columns(len(players)), players):
-        with column.container(border=True):
+        with column.container(border=True, key=f"panel_similar_{other['player_id']}"):
             st.markdown(f"**{other['name']}**")
             st.caption(f"{other['clubs']}  \n{other['nationality']}")
             st.caption(f"Closest on: {other['closest'][0]} and {other['closest'][1]}")
             st.button("Open profile", key=f"similar_open_{other['player_id']}", on_click=_open_player,
                       args=(other["player_id"],), width="stretch")
             st.button("Compare", key=f"similar_compare_{other['player_id']}", on_click=_compare_with,
-                      args=(other["player_id"],), width="stretch", type="primary")
+                      args=(other["player_id"],), width="stretch")
 
 
 def comparison(profile: dict) -> None:
@@ -251,7 +252,7 @@ def comparison(profile: dict) -> None:
     if other is None:
         st.info("That player is no longer in the data.")
         return
-    st.plotly_chart(radar_figure(profile, other), width="stretch", config={"displayModeBar": False})
+    st.plotly_chart(style_figure(radar_figure(profile, other)), width="stretch", config={"displayModeBar": False})
     st.caption(RADAR_CAPTION)
     st.dataframe(comparison_table(profile, other), hide_index=True, width="stretch")
 
