@@ -190,8 +190,23 @@ _CSS = f"""
 .st-key-report_strengths {{ border-left: 3px solid #237447; padding-left: 14px; }}
 .st-key-report_weaknesses {{ border-left: 3px solid #8E5D14; padding-left: 14px; }}
 
+/* Report header score: large deep-teal number, small "/ 100", fit badge underneath */
+.tf-score {{ display: flex; flex-direction: column; align-items: flex-end; gap: 8px; padding-top: 6px; }}
+.tf-score-line {{ display: flex; align-items: baseline; gap: 4px; white-space: nowrap; }}
+.tf-score-num {{
+    font-family: Manrope, {FONT_FAMILY}; font-size: 2.75rem; font-weight: 700; line-height: 1;
+    color: {COLORS["primary"]}; font-variant-numeric: tabular-nums; letter-spacing: -0.02em;
+}}
+.tf-score-max {{ font-size: 0.95rem; color: {COLORS["text_secondary"]}; }}
+.st-key-panel_report h2 a {{ color: inherit; text-decoration: none; }}
+.st-key-panel_report h2 a:hover {{ color: {COLORS["accent"]}; text-decoration: underline; }}
+
 /* Printing (e.g. a scouting report): no sidebar, toolbar or widgets */
 @media print {{
+    /* Keep badge and score colours, and the report header's two columns side by side */
+    .tf-badge, .tf-score {{ -webkit-print-color-adjust: exact; print-color-adjust: exact; }}
+    .st-key-report_head [data-testid="stHorizontalBlock"] {{ flex-wrap: nowrap !important; }}
+    .st-key-report_head [data-testid="stColumn"] {{ min-width: 0 !important; }}
     [data-testid="stSidebar"], [data-testid="stHeader"], [data-testid="stToolbar"],
     [data-testid="stBaseButton-primary"], [data-testid="stBaseButton-secondary"] {{ display: none !important; }}
     [class*="st-key-panel"] {{ box-shadow: none; break-inside: avoid; }}
@@ -255,6 +270,15 @@ def dossier_html(name_initials: str, facts: list[tuple[str, str]]) -> str:
                     for label, value in facts if value)
     return (f'<div class="tf-dossier"><div class="tf-avatar">{escape(name_initials)}</div>'
             f'<div class="tf-facts">{cells}</div></div>')
+
+
+def score_html(score: float, label: str) -> str:
+    """Return the report header's score block: a large score with one decimal, "/ 100", and the fit badge.
+
+    label is a FIT_LABEL_STYLES key ("Strong"); the score is shown only here, not in the badge.
+    """
+    return (f'<div class="tf-score"><div class="tf-score-line"><span class="tf-score-num">{float(score):.1f}</span>'
+            f'<span class="tf-score-max">/ 100</span></div>{fit_badge(label)}</div>')
 
 
 def badges(*items: str) -> str:

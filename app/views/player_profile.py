@@ -163,29 +163,20 @@ def cards(players, group: str | None = None) -> None:
     st.html(profile_cards_html(tuple(int(pid) for pid in players["player_id"]), tuple(load_watchlist()), back_query))
 
 
-def watch_from_link() -> None:
-    """Handle a card star (?watch=<id>[&group=..&clubs=..]) before any widget is drawn, then clear the link.
+def list_from_link() -> None:
+    """Restore the list's group and clubs from a card star link (&group=..&clubs=..), then clear them.
 
-    Toggles her on the watchlist, says so in a toast, and restores the list's group and clubs.
+    The star itself (?watch=<id>) is handled in app.py by apply_watch_link, before the navigation.
     """
-    if "watch" not in st.query_params:
+    if "group" not in st.query_params:
         return
-    everyone = profile_player_options(None)
-    player_id = player_from_query(st.query_params.get("watch"), everyone)
     group, clubs = st.query_params.get("group"), st.query_params.get_all("clubs")
-    for key in ("watch", "group", "clubs"):
+    for key in ("group", "clubs"):
         if key in st.query_params:
             del st.query_params[key]
     if group in OUTFIELD_GROUPS:
         valid = [club for club in clubs if club in profile_club_choices()]
         state[GROUP_KEY], state[CLUBS_KEY], state[ALL_CLUBS_KEY] = group, valid, not valid
-    if player_id is None:
-        return
-    name = everyone.loc[everyone["player_id"] == player_id, "name"].iloc[0]
-    if toggle_watch(player_id):
-        st.toast(f"{name} added to your watchlist", icon=":material/star:")
-    else:
-        st.toast(f"{name} removed from your watchlist", icon=":material/star_border:")
 
 
 def start_list(group: str, clubs: list[str] | None, players) -> None:
@@ -320,7 +311,7 @@ def render() -> None:
         st.error("The database (data/scouting.db) was not found. Rebuild it with scripts/build_db.py.")
         return
     try:
-        watch_from_link()
+        list_from_link()
         open_from_link()
         group, clubs, players, player_id = choose_player()
     except sqlite3.Error:

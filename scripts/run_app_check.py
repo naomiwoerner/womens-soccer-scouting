@@ -40,6 +40,18 @@ def badge_html(at) -> str:
     return " ".join(element.proto.body for element in at.get("html"))
 
 
+def nav_titles(at) -> list[str]:
+    """Return the navigation's page titles as this run built them (AppTest keeps them per run)."""
+    return [page["page_name"] for page in at._registered_pages.values()]
+
+
+def player_name(player_id: int) -> str | None:
+    with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as conn:
+        row = conn.execute("SELECT player_name FROM players WHERE player_id = ?", (player_id,)).fetchone()
+    conn.close()
+    return row[0] if row else None
+
+
 def no_model_calls(*args, **kwargs):
     raise AssertionError("a model call was made during the offline check")
 
@@ -306,6 +318,12 @@ def check_page() -> None:
               and any(ff.OFFLINE_MODE_NOTE[:40] in m.value for m in at.markdown))
         check("pool caption above the table",
               any(c.value == "23 strikers with at least 600 minutes · top 10 shown" for c in at.caption))
+        import re
+        links = list(at.dataframe[0].value["Player"])
+        parsed = [re.fullmatch(r"player_profile\?player=(\d+)#(.+)", str(link)) for link in links]
+        check("shortlist: every name links to her own profile (player_profile?player=<id>)",
+              len(links) == 10 and all(parsed)
+              and all(player_name(int(m.group(1))) == m.group(2) for m in parsed), str(links[:2]))
         check("sliders explained: relative importance, actual weights, levels",
               any(m.value == "**Relative importance**" for m in at.markdown)
               and any(c.value.startswith("The sliders set ratios between metrics") for c in at.caption)
@@ -341,6 +359,18 @@ def check_page() -> None:
         check("report: offline template and verified badge",
               "Offline template" in badge_html(at)
               and "✓ Fact check: verified" in badge_html(at))
+        sheet = at.session_state["report"]["report"].fact_sheet
+        report_id = at.session_state["report"]["key"][0]
+        headers = [h.value for h in at.header]
+        check("report header: her name links to her profile (correct id)",
+              f"[{sheet['player']['name']}](player_profile?player={report_id})" in headers
+              and player_name(report_id) == sheet["player"]["name"], str(headers))
+        label = sheet["fit"]["label"].removesuffix(" fit")
+        html = badge_html(at)
+        check(f"report header: score {sheet['fit']['score']} large with '/ 100' and a '{label} fit' badge, shown once",
+              f'<span class="tf-score-num">{sheet["fit"]["score"]}</span>' in html
+              and '<span class="tf-score-max">/ 100</span>' in html and f">{label} fit</span>" in html
+              and html.count(sheet["fit"]["score"]) == 1)
         bullets = [line[2:] for m in at.markdown for line in m.value.splitlines() if line.startswith("- ")]
         check("report bullets start with a capital letter", bullets and all(b[:1].isupper() or not b[:1].isalpha()
                                                                             for b in bullets), str(bullets[:3]))
@@ -414,14 +444,15 @@ def check_manual_start() -> None:
         with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as tier_conn:
             low = set(metric_reliability(tier_conn, 600).query("tier == 'low'")["metric"]) & set(ff.METRIC_EXPLANATIONS)
         tier_conn.close()
+        low_tiers = {metric: "low" for metric in low}
         tagged = {m for tab in at.tabs for md in tab.markdown for m in ff.METRIC_EXPLANATIONS
                   if md.value.startswith(f"**{ff.SHORT_METRIC_NAMES[m]}** :gray-badge[{ff.LESS_DEPENDABLE_BADGE}]")}
         check("'less dependable' tags on exactly the 7 low-reliability metrics", tagged == low and len(low) == 7,
               str(sorted(tagged)))
         captions = [c.value for c in at.caption]
-        check("examples, the key passes / xA note and the less-dependable caption are captions",
+        check("examples and the key passes / xA note are captions; no less-dependable caption in the popover",
               all(ex in captions for ex in ff.METRIC_EXAMPLES.values()) and ff.CHANCE_QUALITY_NOTE in captions
-              and ff.LESS_DEPENDABLE_CAPTION in captions
+              and ff.LESS_DEPENDABLE_CAPTION not in captions
               and not any(line.lstrip().startswith("- ") for tab in at.tabs for md in tab.markdown
                           for line in md.value.splitlines()))
         check("each weight slider keeps the full explanation as the help tooltip",
@@ -448,6 +479,14 @@ def check_manual_start() -> None:
         at.button[1].click().run()
         check("a second search does not claim to replace a manual profile",
               not any(ff.REPLACED_MANUAL_CAPTION == c.value for c in at.caption))
+        pid = at.session_state["parse_id"]
+        at.multiselect(key=f"metrics_{pid}").set_value(["npxg", "np_shots"]).run()
+        clean("only less dependable metrics")
+        phrase = "of the weight is on less dependable statistics"
+        would_warn = ff.low_reliability_note({"npxg": 0.5, "np_shots": 0.5}, low_tiers) is not None
+        shown = [i.value for i in at.info] + [c.value for c in at.caption] + [w.value for w in at.warning]
+        check("all weight on less dependable metrics: the note would apply, but no warning box is shown",
+              would_warn and len(at.dataframe) == 1 and not any(phrase in text for text in shown))
 
 class FakeClock:
     """A clock the simulated slow calls move forward, so no check waits for real."""
@@ -705,7 +744,7 @@ def check_profile_page() -> None:
         check("stats row above the pizza: goals (penalties), assists, minutes per goal, G+A per 90, goals vs npxG",
               metrics == [("Goals (penalties)", "11 (0)", ""), ("Assists", "4", ""), ("Minutes per goal", "140", ""),
                           ("Goals per 90", "0.64", ""), ("Assists per 90", "0.23", ""),
-                          ("Non-penalty goals vs npxG", "\u22121.5", pp.GOALS_VS_NPXG_HELP)], str(metrics))
+                          ("Goals vs npxG", "\u22121.5", pp.GOALS_VS_NPXG_HELP)], str(metrics))
         check("pizza caption names the levels (no labels on the slices)",
               any(c.startswith(pp.PIZZA_CAPTION) for c in captions))
         ranks = list(at.dataframe[0].value["Rank"])
@@ -830,8 +869,9 @@ def check_watch_links() -> None:
               and any("Lea Schüller added to your watchlist" in t.value for t in at.toast))
         check("the list's group comes back and no player is opened",
               at.selectbox(key="profile_group").value == "Striker" and at.selectbox(key="profile_player").value is None)
-        check("the sidebar shows her in the same run",
-              any(link.proto.label == "Lea Schüller" for link in at.sidebar.get("page_link")))
+        check("the navigation counts her in the same run, and the sidebar has no watchlist any more",
+              "Watchlist (1)" in nav_titles(at) and not at.sidebar.get("page_link")
+              and not at.sidebar.button, str(nav_titles(at)))
         at.query_params.update({"watch": str(ids["Lea Schüller"]), "group": "Striker"})
         at.run()
         check("a second click removes her", watchlist.load_watchlist() == []
@@ -840,6 +880,75 @@ def check_watch_links() -> None:
         at.run()
         check("an unknown id changes nothing and shows no error", watchlist.load_watchlist() == []
               and not at.exception and not at.error)
+
+
+def check_watchlist_page() -> None:
+    print("13. Watchlist page (AppTest, temporary watchlist file)")
+    import tempfile
+
+    from streamlit.testing.v1 import AppTest
+
+    import src.watchlist as watchlist
+
+    with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as conn:
+        ids = dict(conn.execute("SELECT player_name, player_id FROM player_season_p90").fetchall())
+    conn.close()
+    lea, popp = ids["Lea Schüller"], ids["Alexandra Popp"]
+    environment = {k: v for k, v in os.environ.items() if k not in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "LLM_PROVIDER")}
+    with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, environment, clear=True), \
+            mock.patch.object(llm, "SECRETS_PATH", PROJECT_ROOT / "no-such-dir" / "secrets.toml"), \
+            mock.patch.object(llm, "call_llm", no_model_calls), \
+            mock.patch.object(watchlist, "WATCHLIST_PATH", Path(folder) / "watchlist.json"):
+
+        def open_page():
+            at = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=90).run()
+            at.switch_page("views/watchlist.py").run()
+            return at
+
+        def clean(at, label):
+            check(f"{label}: no exception or error", not at.exception and not at.error,
+                  "; ".join([e.value for e in at.exception] + [e.value for e in at.error]))
+
+        at = open_page()
+        clean(at, "empty watchlist")
+        titles = nav_titles(at)
+        check("empty: navigation says 'Watchlist', after Player profiles", "Watchlist" in titles
+              and titles.index("Watchlist") == titles.index("Player profiles") + 1, str(titles))
+        check("empty: the message and one button to Player profiles, no cards",
+              [i.value for i in at.info] == ["Your watchlist is empty. Star a player on a card or her profile "
+                                             "to save her here."]
+              and [b.label for b in at.main.button] == ["Browse player profiles"] and "pp-card" not in badge_html(at))
+        at.main.button[0].click().run()
+        check("the empty-state button opens Player profiles", [t.value for t in at.title] == ["Player Profile"])
+
+        watchlist.save_watchlist([lea, popp])
+        at = open_page()
+        clean(at, "two players")
+        html = badge_html(at)
+        check("navigation title shows the count: 'Watchlist (2)'", "Watchlist (2)" in nav_titles(at))
+        check("cards in the order added (Lea Schüller, then Alexandra Popp), as a wrapping grid",
+              'class="pp-grid"' in html and "pp-row" not in html.split("</style>")[-1]
+              and html.count('class="pp-card"') == 2 and html.index("Lea Schüller") < html.index("Alexandra Popp"))
+        check("each card opens her Player Profile page, not ?player= on this page",
+              all(f'class="pp-open" href="player_profile?player={pid}"' in html for pid in (lea, popp))
+              and 'href="?player=' not in html)
+        check("each star is filled and links to ?watch=<id>",
+              all(f'class="pp-watch is-on" href="?watch={pid}"' in html for pid in (lea, popp))
+              and html.count("pp-watch is-on") == 2)
+        downloads = at.get("download_button")
+        check("count caption and Download CSV above the cards",
+              any(c.value.startswith("2 saved players") for c in at.caption) and len(downloads) == 1
+              and downloads[0].proto.label == "Download CSV")
+
+        at.query_params["watch"] = str(lea)
+        at.run()
+        clean(at, "star removes")
+        html = badge_html(at)
+        check("the star removes her: file, toast, page and navigation count update",
+              watchlist.load_watchlist() == [popp]
+              and any("Lea Schüller removed from your watchlist" in t.value for t in at.toast)
+              and html.count('class="pp-card"') == 1 and "Lea Schüller" not in html.split("</style>")[-1]
+              and "Watchlist (1)" in nav_titles(at))
 
 
 def main() -> None:
@@ -856,6 +965,7 @@ def main() -> None:
     check_profile_page()
     check_explore_page()
     check_watch_links()
+    check_watchlist_page()
     check_page()
     print()
     if failures:

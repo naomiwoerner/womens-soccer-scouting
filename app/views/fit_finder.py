@@ -32,7 +32,6 @@ from src.fit_finder import (
     CHANCE_QUALITY_NOTE,
     EXPLAINER_TITLE,
     LESS_DEPENDABLE_BADGE,
-    LESS_DEPENDABLE_CAPTION,
     METRIC_CATEGORIES,
     METRIC_EXAMPLES,
     METRIC_EXPLANATIONS,
@@ -50,7 +49,6 @@ from src.fit_finder import (
     format_teams,
     grounding_badge,
     has_manual_profile,
-    low_reliability_note,
     pool_caption,
     profile_hint,
     report_basis,
@@ -63,19 +61,36 @@ from src.fit_finder import (
     write_report,
 )
 from src.pitch import group_from_selection, pitch_figure
+from src.player_profile import PROFILE_HREF
 from src.report import SECTION_TITLES, rank_texts
 from src.theme import (
     CHART,
     METRIC_GROUP_COLORS,
     SEGMENT_COLORS,
     badges,
-    fit_badge,
+    score_html,
     section_label,
     status_badge,
     style_figure,
 )
 
 logger = logging.getLogger(__name__)
+# Links to a player's profile from the Fit finder. Both open in a new browser tab (st.dataframe
+# links always do, and a markdown link does too), so the search, weights, shortlist and report here
+# are never touched: the profile runs in its own session.
+PROFILE_LINK_NAME = r"#(.+)$"  # the shortlist shows the name after "#" in the link
+
+
+def profile_url(name: str, player_id: int) -> str:
+    """Return the shortlist cell for a player: her profile link, with her name after "#" for display."""
+    return f"{PROFILE_HREF}{player_id}#{name}"
+
+
+def profile_link(name: str, player_id: int) -> str:
+    """Return her name as a markdown link to her profile (for the report header)."""
+    return f"[{name}]({PROFILE_HREF}{player_id})"
+
+
 # grounding_badge's colours mapped to the design system's status kinds.
 STATUS_KINDS = {"green": "verified", "red": "error"}
 state = st.session_state
@@ -199,7 +214,6 @@ def metric_explainer() -> None:
                             st.caption(METRIC_EXAMPLES[metric])
                 if category == "Creating chances":
                     st.caption(CHANCE_QUALITY_NOTE)
-        st.caption(LESS_DEPENDABLE_CAPTION)
 
 
 def weight_controls(pid: int) -> tuple[dict[str, int], int]:
@@ -300,13 +314,17 @@ def report_section(conn, fit_result, group: str, sliders: dict[str, int], min_mi
     label, color = grounding_badge(report)
     row = table[table["player_id"] == player_id].iloc[0]
     with st.container(border=True, key="panel_report"):
-        st.html(section_label(f"Scouting report · {GROUP_LABELS[group].capitalize()}"))
-        st.header(row["player"], anchor=False)
-        st.caption(f"{format_teams(row['team'])} · {int(round(row['minutes']))} minutes · "
-                   f"{report.fact_sheet['shortlist']['rank_text']}")
-        st.html(badges(fit_badge(fit_label(row["fit_score"]).removesuffix(" fit"), row["fit_score"]),
-                       status_badge(label, STATUS_KINDS.get(color, "neutral")),
-                       status_badge(report_source_label(report))))
+        heading, score = st.container(key="report_head").columns([4, 1], vertical_alignment="top")
+        with heading:
+            st.html(section_label(f"Scouting report · {GROUP_LABELS[group].capitalize()}"))
+            # Her name opens her profile in a new tab, so this report and the shortlist stay as they are.
+            st.header(profile_link(row["player"], player_id), anchor=False)
+            st.caption(f"{format_teams(row['team'])} · {int(round(row['minutes']))} minutes · "
+                       f"{report.fact_sheet['shortlist']['rank_text']}")
+            st.html(badges(status_badge(label, STATUS_KINDS.get(color, "neutral")),
+                           status_badge(report_source_label(report))))
+        with score:
+            st.html(score_html(row["fit_score"], fit_label(row["fit_score"]).removesuffix(" fit")))
         for note in report.notes:
             st.caption(note)
         if report.grounding and report.grounding.warnings:
@@ -375,10 +393,10 @@ def render() -> None:
         st.info(message)
         return
     st.caption(pool_caption(fit_result))
-    note = low_reliability_note(fit_result.weights, reliability_tiers())
-    if note:
-        st.info(note, icon=":material/info:")
     table = shortlist_table(fit_result)
+    # Each name links to her profile (opens in a new tab; the name is shown, the id is in the link).
+    table["Player"] = [profile_url(name, int(pid))
+                       for name, pid in zip(fit_result.table["player"], fit_result.table["player_id"])]
     scores = fit_result.table["fit_score"].round(1).to_list()
     table["Fit"] = [fit_label(score) for score in scores]
     table.insert(table.columns.get_loc("Fit") + 1, "Fit score", scores)
@@ -388,6 +406,8 @@ def render() -> None:
         width="stretch",
         column_config={
             "Rank": st.column_config.NumberColumn(width="small"),
+            "Player": st.column_config.LinkColumn(display_text=PROFILE_LINK_NAME,
+                                                  help="Opens her Player Profile in a new tab."),
             "Minutes": st.column_config.NumberColumn(format="%d"),
             "Fit": st.column_config.TextColumn(width="small"),
             "Fit score": st.column_config.ProgressColumn(format="%.1f", min_value=0, max_value=100,

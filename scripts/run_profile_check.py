@@ -247,6 +247,8 @@ SEASON_PLAYERS = ("Ewa Pajor", "Dominique Johanna Anna Petrone Janssen", "Ingibj
 
 
 def check_season_numbers(conn: sqlite3.Connection, tiers: dict[str, str]) -> None:
+    check("the goals vs npxG help text", pp.GOALS_VS_NPXG_HELP == "Non-penalty goals minus non-penalty expected goals. "
+          "Over one season this difference is largely luck.")
     print("6. Season numbers and the season timeline, against player_match")
     from src.theme import CHART
 
@@ -264,12 +266,12 @@ def check_season_numbers(conn: sqlite3.Connection, tiers: dict[str, str]) -> Non
         diff_text = ("+" if diff >= 0 else "\u2212") + f"{abs(diff):.1f}"
         expected = [("Goals (penalties)", f"{goals} ({pens})"), ("Assists", str(assists)),
                     ("Minutes per goal", per_goal), ("Goals per 90", g90), ("Assists per 90", a90),
-                    ("Non-penalty goals vs npxG", diff_text)]
+                    ("Goals vs npxG", diff_text)]
         numbers = pp.season_numbers(pp.load_profile(conn, pid, tiers))
         check(f"{name}: {', '.join(f'{label} {value}' for label, value in expected)}",
               [(label, value) for label, value, _ in numbers] == expected,
               "" if [(lb, v) for lb, v, _ in numbers] == expected else str(numbers))
-        check(f"{name}: npxG difference has the luck note, nothing else has help",
+        check(f"{name}: goals vs npxG explains itself and the luck, nothing else has help",
               [h for *_, h in numbers] == [None, None, None, None, None, pp.GOALS_VS_NPXG_HELP])
 
         spells = pp.club_spells(conn, pid)

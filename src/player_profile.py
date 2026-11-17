@@ -230,7 +230,8 @@ def load_profile(conn: sqlite3.Connection, player_id: int, tiers: dict[str, str]
     }
 
 
-GOALS_VS_NPXG_HELP = "Over one season this difference is largely luck."
+GOALS_VS_NPXG_HELP = ("Non-penalty goals minus non-penalty expected goals. "
+                      "Over one season this difference is largely luck.")
 
 
 def goals_vs_npxg(totals: dict) -> float:
@@ -254,7 +255,7 @@ def season_numbers(profile: dict) -> list[tuple[str, str, str | None]]:
         ("Minutes per goal", per_goal, None),
         ("Goals per 90", f"{t['goals'] * 90 / t['minutes']:.2f}", None),
         ("Assists per 90", f"{t['assists'] * 90 / t['minutes']:.2f}", None),
-        ("Non-penalty goals vs npxG", f"{difference:+.1f}".replace("-", "\u2212"), GOALS_VS_NPXG_HELP),
+        ("Goals vs npxG", f"{difference:+.1f}".replace("-", "\u2212"), GOALS_VS_NPXG_HELP),
     ]
 
 
@@ -568,6 +569,10 @@ CARD_CSS = """
            background: #FFFFFF; cursor: pointer;
            transition: transform 120ms ease, box-shadow 120ms ease, background 120ms ease; }
 .pp-card:last-child { margin-right: 48px; }
+/* Wrapping grid (Watchlist page): same cards, no sideways scrolling. */
+.pp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; padding: 6px 0 14px; }
+.pp-grid .pp-card { flex: none; min-width: 0; max-width: none; }
+.pp-grid .pp-card:last-child { margin-right: 0; }
 .pp-card:hover { transform: translateY(-3px); border-color: #12808A;
                  box-shadow: 0 5px 14px rgba(14, 59, 67, 0.12); }
 /* The whole card opens the profile: a link stretched over it. The star sits above that link. */
@@ -599,8 +604,12 @@ CARD_CSS = """
 
 
 
-def _card_html(card: dict, watched: bool = False, back_query: str = "") -> str:
-    """One card. The star links to ?watch=<id> plus back_query (the list's filters, so they survive the reload)."""
+PROFILE_HREF = "player_profile?player="  # the Player Profile page, from any other page
+
+
+def _card_html(card: dict, watched: bool = False, back_query: str = "", profile_href: str = "?player=") -> str:
+    """One card. The card opens profile_href + <id>; the star links to ?watch=<id> plus back_query
+    (the list's filters, so they survive the reload)."""
     e = html.escape
     action = "Remove from your watchlist" if watched else "Add to your watchlist"
     star = (f'<a class="pp-watch{" is-on" if watched else ""}" href="?watch={card["player_id"]}{e(back_query)}" '
@@ -609,7 +618,7 @@ def _card_html(card: dict, watched: bool = False, back_query: str = "") -> str:
                                             f"{card['matches']} matches") if part)
     return (
         f'<div class="pp-card" style="--accent: {GROUP_COLORS[card["group"]]}">'
-        f'<a class="pp-open" href="?player={card["player_id"]}" target="_self" '
+        f'<a class="pp-open" href="{profile_href}{card["player_id"]}" target="_self" '
         f'aria-label="Open the profile of {e(card["name"])}"></a>{star}'
         f'<div class="pp-name" title="{e(card["name"])}">{e(card["name"])}</div>'
         f'<div class="pp-line" title="{e(card["clubs"])}">{e(card["clubs"])}</div>'
@@ -636,6 +645,17 @@ def cards_html(rows: dict[str, list[dict]], watched: frozenset[int] = frozenset(
         parts.append('<div class="pp-row">' + "".join(_card_html(card, card["player_id"] in watched, back_query)
                                                       for card in cards) + "</div>")
     return "".join(parts)
+
+
+def cards_grid_html(cards: list[dict], watched: frozenset[int] = frozenset()) -> str:
+    """Return cards as a wrapping grid (the Watchlist page), in the given order.
+
+    Same card as the Player Profile landing view; each card opens her Player Profile page and the
+    star links to ?watch=<id> on the current page.
+    """
+    return (CARD_CSS + '<div class="pp-grid">'
+            + "".join(_card_html(card, card["player_id"] in watched, profile_href=PROFILE_HREF) for card in cards)
+            + "</div>")
 
 
 def player_from_query(value, players: pd.DataFrame) -> int | None:
