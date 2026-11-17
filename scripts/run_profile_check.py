@@ -228,9 +228,14 @@ def check_clubs(conn: sqlite3.Connection) -> None:
 
     strikers = pp.filter_players(options, "Striker", None)
     table = pp.start_table(strikers)
-    check("start table: Player, Club, Minutes, Matches in the list's order",
-          list(table.columns) == ["Player", "Club", "Minutes", "Matches"] and list(table["Player"]) == list(strikers["name"])
-          and len(table) == 23)
+    check("start table: Player, Club, Minutes, Matches, Goals, Assists in the list's order",
+          list(table.columns) == list(pp.TABLE_START) == ["Player", "Club", "Minutes", "Matches", "Goals", "Assists"]
+          and list(table["Player"]) == list(strikers["name"]) and len(table) == 23)
+    season = {name: (int(g), int(a)) for name, g, a in
+              conn.execute("SELECT player_name, goals, assists FROM player_season_p90").fetchall()}
+    check("start table: goals and assists are whole numbers from player_season_p90 (the same as the cards)",
+          all((row.Goals, row.Assists) == season[row.Player] for row in table.itertuples())
+          and str(table["Goals"].dtype).startswith("int") and str(table["Assists"].dtype).startswith("int"))
     check("start caption", pp.start_caption(23, "Striker", True, []) ==
           "23 strikers · all clubs · click a card to open her profile"
           and pp.start_caption(4, "Center Back", False, ["Köln"]).startswith("4 center backs · 1. FC Köln ·"))

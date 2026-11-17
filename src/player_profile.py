@@ -69,7 +69,7 @@ RADAR_CAPTION = (
     "The shape depends on the order of the axes, so compare the two players axis by axis, not by area."
 )
 TABLE_COLUMNS = ("Metric", "Per 90 minutes", "Rank", "Level", "Reliability")
-TABLE_START = ("Player", "Club", "Minutes", "Matches")
+TABLE_START = ("Player", "Club", "Minutes", "Matches", "Goals", "Assists")
 ORDINAL = re.compile(r"\b\d+(?:st|nd|rd|th)\b", re.IGNORECASE)
 
 
@@ -83,9 +83,10 @@ def player_options(conn: sqlite3.Connection, group: str | None = None) -> pd.Dat
     Sorting ignores accents and case (Ü with U, č with c). Columns:
     player_id, name, teams (StatsBomb names, both after a mid-season move),
     clubs (display names, "A / B"), label ("First Last (Club)"),
-    position_group, minutes, matches.
+    position_group, minutes, matches, goals, assists (the same season totals as the cards).
     """
-    query = "SELECT player_id, player_name, teams, position_group, minutes, matches FROM player_season_p90"
+    query = ("SELECT player_id, player_name, teams, position_group, minutes, matches, goals, assists "
+             "FROM player_season_p90")
     params: tuple = ()
     if group is not None:
         query += " WHERE position_group = ?"
@@ -96,7 +97,8 @@ def player_options(conn: sqlite3.Connection, group: str | None = None) -> pd.Dat
     table["clubs"] = [display_teams(teams) for teams in table["teams"]]
     table["teams"] = [team_list(teams) for teams in table["teams"]]
     table["label"] = [f"{name} ({clubs})" for name, clubs in zip(table["name"], table["clubs"])]
-    return table[["player_id", "name", "teams", "clubs", "label", "position_group", "minutes", "matches"]]
+    return table[["player_id", "name", "teams", "clubs", "label", "position_group", "minutes", "matches",
+                  "goals", "assists"]]
 
 
 def club_choices(conn: sqlite3.Connection) -> list[str]:
@@ -136,12 +138,18 @@ def clicked_player(table_ids: list[int], rows: list[int]) -> int | None:
 
 
 def start_table(players: pd.DataFrame) -> pd.DataFrame:
-    """Return the start-state table: Player, Club, Minutes, Matches, in the list's order."""
+    """Return the start-state table: Player, Club, Minutes, Matches, Goals, Assists, in the list's order.
+
+    Goals and assists are whole numbers from player_season_p90, the same as on the cards, so the table
+    can be sorted by them.
+    """
     table = pd.DataFrame({
         "Player": list(players["name"]),
         "Club": list(players["clubs"]),
         "Minutes": [int(round(m)) for m in players["minutes"]],
         "Matches": [int(m) for m in players["matches"]],
+        "Goals": [int(g) for g in players["goals"]],
+        "Assists": [int(a) for a in players["assists"]],
     })
     return table[list(TABLE_START)]
 
