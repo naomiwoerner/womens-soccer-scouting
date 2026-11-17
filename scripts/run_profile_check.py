@@ -18,6 +18,7 @@
 Run from the project root with: python scripts/run_profile_check.py
 """
 
+import re
 import sqlite3
 import sys
 from pathlib import Path
@@ -27,6 +28,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 import pandas as pd  # noqa: E402
 
+from src import hover as hover_pad  # noqa: E402
 from src import player_profile as pp  # noqa: E402
 from src.eda import metric_reliability  # noqa: E402
 from src.fit import ALLOWED_METRICS, GROUP_LABELS, OUTFIELD_GROUPS, SEASON_COLUMNS  # noqa: E402
@@ -73,6 +75,12 @@ def check_order() -> None:
     check("ring boundaries are the level rule's thirds", LEVEL_BOUNDARIES == (1 / 3, 2 / 3))
 
 
+def as_pill(rank: str, pool: int, group: str) -> str:
+    """Expected pill text for a rank: "tied #3 of 23 strikers" -> "tied #3 / 23" (pool and group checked)."""
+    suffix = f" of {pool} {GROUP_LABELS[group]}"
+    return rank[: -len(suffix)] + f" / {pool}" if rank.endswith(suffix) else f"<{rank!r} has the wrong pool>"
+
+
 def without_pool(rank: str, pool: int, group: str) -> str | None:
     """Return a rank_texts rank minus its " of N <group>" ending, or None if it does not end that way."""
     ending = f" of {pool} {GROUP_LABELS[group]}"
@@ -97,15 +105,15 @@ def check_players(conn: sqlite3.Connection, tiers: dict[str, str]) -> None:
         if [trace.name for trace in bars] != list(pp.CATEGORY_COLORS):
             fail(f"{player_id}: group traces wrong")
         sliced = {theta: r for trace in bars for theta, r in zip(trace.theta, trace.r)}
-        table = pp.profile_table(profile)
+        table = pp.metric_rows(profile)
         for index, row in enumerate(profile["metrics"]):
             metric = row["metric"]
             expected = pctl.at[player_id, f"{SEASON_COLUMNS[metric]}_pctl"]
             if sliced[row["short"]] != expected or row["percentile"] != expected:
                 fail(f"{player_id} {metric}: slice {sliced[row['short']]} != percentile {expected}")
-            shown_rank, full_rank = table.iloc[index]["Rank"], ranks[group][player_id][metric]
-            if shown_rank is None or shown_rank != without_pool(full_rank, pools[group], group) \
-                    or " of " in shown_rank or row["rank"] != full_rank:
+            shown_rank, full_rank = table[index]["Rank"], ranks[group][player_id][metric]
+            if shown_rank != as_pill(full_rank, pools[group], group) or " of " in shown_rank \
+                    or row["rank"] != full_rank or table[index]["metric"] != metric:
                 fail(f"{player_id} {metric}: shown rank {shown_rank!r} vs rank_texts {full_rank!r}")
             if row["level"] != level(expected, pools[group]) or row["level"] not in LEVELS:
                 fail(f"{player_id} {metric}: level {row['level']!r}")
@@ -113,7 +121,13 @@ def check_players(conn: sqlite3.Connection, tiers: dict[str, str]) -> None:
             palette = pp.LESS_DEPENDABLE_COLORS if tiers[metric] == "low" else pp.CATEGORY_COLORS
             if color != palette[row["category"]]:
                 fail(f"{player_id} {metric}: colour {color} != {palette[row['category']]}")
-            texts = [pp.hover_text(row), *[str(v) for v in table.iloc[index]]]
+            hover = pp.hover_text(row)
+            if f"<b>{row['name']}</b>" not in hover or full_rank not in hover \
+                    or (pp.HOVER_VARIES in hover) != (tiers[metric] == "low") \
+                    or f"color:{pp.LEVEL_TEXT_COLORS[pp.LEVEL_KINDS[row['level']]]}" not in hover \
+                    or table[index]["less_dependable"] != (tiers[metric] == "low"):
+                fail(f"{player_id} {metric}: hover or table row content")
+            texts = [hover, *[str(table[index][c]) for c in pp.TABLE_COLUMNS]]
             for problem in pp.text_problems(texts, allow_percent=metric == PASS_COMPLETION):
                 fail(f"{player_id} {metric}: {problem}")
             counts["slices"] += 1
@@ -133,17 +147,20 @@ def check_players(conn: sqlite3.Connection, tiers: dict[str, str]) -> None:
             fail(f"{player_id}: radar shapes not closed or not two colours")
         if list(shapes[0].theta[:-1]) != [r["short"] for r in profile["metrics"]]:
             fail(f"{player_id}: radar axes not in pizza order")
-        side = pp.comparison_table(profile, other)
-        if list(side["Metric"]) != list(table["Metric"]) or len(side.columns) != 5:
-            fail(f"{player_id}: comparison table shape")
+        side = pp.head_to_head_rows(profile, other)
+        if [r["metric"] for r in side] != list(pp.PIZZA_ORDER) or [r["Metric"] for r in side] != [r["Metric"] for r in table]:
+            fail(f"{player_id}: head-to-head rows not in pizza order")
         other_id = int(other["player_id"])
         for index, metric in enumerate(pp.PIZZA_ORDER):
-            for who, pid in ((profile["name"], player_id), (other["name"], other_id)):
-                want = without_pool(ranks[group][pid][metric], pools[group], group)
-                if want is None or side.iloc[index][f"{who}: rank"] != want:
-                    fail(f"{player_id} vs {other_id} {metric}: comparison rank {side.iloc[index][f'{who}: rank']!r}")
-        if pp.rank_caption(profile) != f"Ranks are out of {pools[group]} {GROUP_LABELS[group]}":
-            fail(f"{player_id}: rank caption {pp.rank_caption(profile)!r}")
+            cells = {"a": (player_id, profile), "b": (other_id, other)}
+            for who, (pid, who_profile) in cells.items():
+                cell = side[index][who]
+                if cell["rank"] != as_pill(ranks[group][pid][metric], pools[group], group) \
+                        or cell["bar"] != pctl.at[pid, f"{SEASON_COLUMNS[metric]}_pctl"]:
+                    fail(f"{player_id} vs {other_id} {metric}: head-to-head {who} {cell}")
+            ka, kb = (int(re.search(r"#(\d+) ", ranks[group][pid][metric]).group(1)) for pid in (player_id, other_id))
+            if (side[index]["a"]["better"], side[index]["b"]["better"]) != (ka < kb, kb < ka):
+                fail(f"{player_id} vs {other_id} {metric}: better rank flags")
         counts["comparisons"] += 1
     print(f"  {counts['players']} players, {counts['slices']} slices and {counts['texts']} texts checked; "
           f"{counts['comparisons']} radars built")
@@ -269,15 +286,29 @@ def check_season_numbers(conn: sqlite3.Connection, tiers: dict[str, str]) -> Non
         g90, a90 = f"{goals * 90 / minutes:.2f}", f"{assists * 90 / minutes:.2f}"
         diff = round((goals - pens) - npxg, 1)
         diff_text = ("+" if diff >= 0 else "\u2212") + f"{abs(diff):.1f}"
-        expected = [("Goals (penalties)", f"{goals} ({pens})"), ("Assists", str(assists)),
+        expected = [("Goals", str(goals)), ("Assists", str(assists)),
                     ("Minutes per goal", per_goal), ("Goals per 90", g90), ("Assists per 90", a90),
                     ("Goals vs npxG", diff_text)]
         numbers = pp.season_numbers(pp.load_profile(conn, pid, tiers))
         check(f"{name}: {', '.join(f'{label} {value}' for label, value in expected)}",
-              [(label, value) for label, value, _ in numbers] == expected,
-              "" if [(lb, v) for lb, v, _ in numbers] == expected else str(numbers))
+              [(label, value) for label, value, *_ in numbers] == expected,
+              "" if [(lb, v) for lb, v, *_ in numbers] == expected else str(numbers))
         check(f"{name}: goals vs npxG explains itself and the luck, nothing else has help",
-              [h for *_, h in numbers] == [None, None, None, None, None, pp.GOALS_VS_NPXG_HELP])
+              [h for _, _, h, _ in numbers] == [None, None, None, None, None, pp.GOALS_VS_NPXG_HELP])
+        # Her rank on goals / assists per 90 in the group, recomputed here with pandas (same pool, ties share k).
+        group = conn.execute("SELECT position_group FROM player_season_p90 WHERE player_id = ?", (pid,)).fetchone()[0]
+        pool = pd.read_sql_query("SELECT player_id, goals, assists, minutes FROM player_season_p90 "
+                                 "WHERE position_group = ?", conn, params=(group,)).set_index("player_id")
+        want_ranks = []
+        for column in ("goals", "assists"):
+            per90 = pool[column] * 90 / pool["minutes"]
+            k = int(per90.rank(method="min", ascending=False)[pid])
+            tied = int((per90 == per90[pid]).sum()) > 1
+            want_ranks.append(f"{'tied ' if tied else ''}#{k} of {len(pool)} {GROUP_LABELS[group]}")
+        penalty_word = "penalty" if pens == 1 else "penalties"
+        check(f"{name}: '{pens} {penalty_word}' under goals; per-90 ranks {want_ranks}",
+              [u for *_, u in numbers] == [("text", f"{pens} {penalty_word}"), None, None, ("rank", want_ranks[0]),
+                                           ("rank", want_ranks[1]), None], str([u for *_, u in numbers]))
 
         spells = pp.club_spells(conn, pid)
         figure = pp.timeline_figure(spells)
@@ -321,8 +352,45 @@ def check_season_numbers(conn: sqlite3.Connection, tiers: dict[str, str]) -> Non
     other = pp.load_profile(conn, ids["Alexandra Popp"], tiers)
     pizza_text = [t for t in pp.pizza_figure(profile).data if t.type == "scatterpolar" and t.mode == "text"]
     radar_text = [t for t in pp.radar_figure(profile, other).data if t.type == "scatterpolar" and t.mode == "text"]
-    check("pizza: no ring labels on the slices; the caption names the three levels",
-          not pizza_text and all(word in pp.PIZZA_CAPTION for word in LEVELS))
+    check("pizza: no ring labels on the slices; the caption's tooltip names the three levels and the lighter slices",
+          not pizza_text and all(word in pp.PIZZA_HELP for word in LEVELS)
+          and pp.LESS_DEPENDABLE_CHART_CAPTION in pp.PIZZA_HELP and "." == pp.PIZZA_CAPTION[-1]
+          and pp.PIZZA_CAPTION.count(".") == 1)
+    pizza = pp.pizza_figure(profile)
+    check("pizza hover: border in each slice's group colour; padded text (src/hover.py)",
+          all(trace.hoverlabel.bordercolor == pp.CATEGORY_COLORS[trace.name]
+              for trace in pizza.data if trace.type == "barpolar")
+          and all(text.startswith(hover_pad.EDGE_LINE) and text.endswith(hover_pad.EDGE_LINE)
+                  for trace in pizza.data if trace.type == "barpolar" for text in trace.customdata))
+    radar = pp.radar_figure(profile, other)
+    lea_trace = next(t for t in radar.data if t.name == profile["name"])
+    check("radar hover: her name first in her line colour; each point's border in its metric's group colour",
+          f"<span style='color:{pp.COMPARISON_COLORS[0]}'><b>{profile['name']}</b></span>" in lea_trace.customdata[0]
+          and list(lea_trace.hoverlabel.bordercolor)
+          == [pp.CATEGORY_COLORS[r["category"]] for r in profile["metrics"] + profile["metrics"][:1]])
+    npxg = profile["metrics"][0]
+    check("hover lines: dot and bold name, value, '#k of N group', level in its colour, 'varies a lot' for less dependable",
+          pp.hover_lines(npxg) == [f"<span style='color:{pp.CATEGORY_COLORS['Shooting']}'>●</span> <b>{npxg['name']}</b>",
+                                   f"{npxg['value']} {npxg['unit']}", npxg["rank"],
+                                   f"<span style='color:#237447'>Above the group</span>",
+                                   f"<span style='color:#5F6B6D'>{pp.HOVER_VARIES}</span>"], str(pp.hover_lines(npxg)))
+    from src.theme import LEVEL_STYLES
+    check("hover level colours are the theme's level badge text colours",
+          pp.LEVEL_TEXT_COLORS == {kind: LEVEL_STYLES[kind]["fg"] for kind in ("above", "middle", "below")})
+    check("pad_template keeps <extra></extra> at the end and pads each line",
+          hover_pad.pad_template("<b>A</b><br>B<extra></extra>")
+          == f"{hover_pad.EDGE_LINE}<br>\u00a0\u00a0<b>A</b>\u00a0\u00a0<br>\u00a0\u00a0B\u00a0\u00a0<br>{hover_pad.EDGE_LINE}<extra></extra>")
+    page = pp.metric_table_html(profile)
+    check("metric table HTML: 14 rows in pizza order, 7 'less dependable' tags, pills and level badges",
+          re.findall(r'<tr data-metric="(\w+)">', page) == list(pp.PIZZA_ORDER)
+          and page.count('<span class="tf-tag">') == sum(r["reliability"] == "low" for r in profile["metrics"])
+          and page.count('<span class="tf-pill">') == 14 and page.count('class="tf-badge"') == 14)
+    h2h = pp.head_to_head_html(profile, other)
+    check("head-to-head HTML: 14 rows, both names as headers, bold pills only for the better rank",
+          re.findall(r'<tr data-metric="(\w+)">', h2h) == list(pp.PIZZA_ORDER)
+          and f">{profile['name']}</th>" in h2h and f">{other['name']}</th>" in h2h
+          and h2h.count("tf-pill is-strong") == sum(r["a"]["better"] + r["b"]["better"]
+                                                     for r in pp.head_to_head_rows(profile, other)))
     check("radar keeps its ring labels", len(radar_text) == 1 and list(radar_text[0].text) == list(LEVELS))
 
 

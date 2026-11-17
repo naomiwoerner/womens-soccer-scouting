@@ -774,28 +774,17 @@ def check_profile_page() -> None:
     print("10. Player Profile page (AppTest, offline mode)")
     from streamlit.testing.v1 import AppTest
 
-    import streamlit as streamlit_module
-
     from src import player_profile as pp
 
     with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as conn:
         ids = dict(conn.execute("SELECT player_name, player_id FROM player_season_p90").fetchall())
     conn.close()
-    # AppTest does not expose a dataframe's height, so record (rows, height) of every st.dataframe call.
-    table_heights: list[tuple[int, object]] = []
-    real_dataframe = streamlit_module.dataframe
-
-    def recording_dataframe(data=None, *args, **kwargs):
-        table_heights.append((0 if data is None else len(data), kwargs.get("height", "auto")))
-        return real_dataframe(data, *args, **kwargs)
-
     environment = {k: v for k, v in os.environ.items() if k not in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "LLM_PROVIDER")}
     with mock.patch.dict(os.environ, environment, clear=True), \
             mock.patch.object(llm, "SECRETS_PATH", PROJECT_ROOT / "no-such-dir" / "secrets.toml"), \
             mock.patch.object(llm, "call_llm", no_model_calls), \
             mock.patch.object(parser_module, "call_llm", no_model_calls), \
-            mock.patch.object(report_module, "call_llm", no_model_calls), \
-            mock.patch.object(streamlit_module, "dataframe", recording_dataframe):
+            mock.patch.object(report_module, "call_llm", no_model_calls):
         at = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=90).run()
         at.switch_page("views/player_profile.py").run()
         from src.clubs import alphabetical_key
@@ -867,29 +856,45 @@ def check_profile_page() -> None:
 
         player_box().set_value(ids["Lea Schüller"]).run()
         clean("select a player")
-        check("player selected: header with display club, pizza and 14-row table",
+        page = badge_html(at)
+        metric_rows = re.findall(r'<tr data-metric="(\w+)">(.*?)</tr>',
+                                 page.split('<table class="tf-metrics">')[-1].split("</table>")[0], re.S)
+        check("player selected: header with display club, pizza and the 14-row metric table (HTML, no dataframe)",
               any(h.value == "Lea Schüller" for h in at.header)
-              and "FC Bayern München" in badge_html(at) and "Striker" in badge_html(at)
-              and len(at.get("plotly_chart")) == 1 and len(at.dataframe) == 1 and len(at.dataframe[0].value) == 14
-              and list(at.dataframe[0].value.columns) == list(pp.TABLE_COLUMNS))
-        check("overview table shows all 14 rows without an inner scrollbar (height='content')",
-              table_heights[-1:] == [(14, "content")], str(table_heights[-1:]))
+              and "FC Bayern München" in page and "Striker" in page
+              and len(at.get("plotly_chart")) == 1 and not at.dataframe and '<table class="tf-metrics">' in page
+              and [metric for metric, _ in metric_rows] == list(pp.PIZZA_ORDER)
+              and all(f'data-col="{c}"' in metric_rows[0][1] for c in pp.TABLE_COLUMNS), str(len(metric_rows)))
+        cells = dict(re.findall(r'<td data-col="([^"]+)"[^>]*>(.*?)</td>', metric_rows[0][1], re.S))
+        check("metric table row: group-colour dot, 'less dependable' tag, rank pill '#1 / 23', level badge",
+              f'<span class="tf-dot" style="background:{pp.CATEGORY_COLORS["Shooting"]}"></span>' in cells["Metric"]
+              and '<span class="tf-tag">less dependable</span>' in cells["Metric"]
+              and cells["Rank"] == '<span class="tf-pill">#1 / 23</span>' and "above the group</span>" in cells["Level"]
+              and sum('<span class="tf-tag">' in row for _, row in metric_rows) == 7, str(cells)[:300])
         captions = [c.value for c in at.caption]
-        check("small-group caption and lighter-slice caption; no less-dependable info box",
+        check("small-group caption; no rank caption, no lighter-slice caption under the pizza, no info box",
               any("Small comparison group: she is compared with only 23 strikers" in c for c in captions)
-              and any(pp.LESS_DEPENDABLE_CHART_CAPTION in c for c in captions)
+              and not any(c.startswith("Ranks are out of") for c in captions)
+              and not any(pp.LESS_DEPENDABLE_CHART_CAPTION in c for c in captions)
               and not any(n.startswith("Less dependable statistics:") for n in notes(at)) and not at.info)
         metrics = [(m.label, m.value, m.proto.help) for m in at.metric]
-        check("stats row above the pizza: goals (penalties), assists, minutes per goal, G+A per 90, goals vs npxG",
-              metrics == [("Goals (penalties)", "11 (0)", ""), ("Assists", "4", ""), ("Minutes per goal", "140", ""),
+        check("stats row above the pizza: goals, assists, minutes per goal, G+A per 90, goals vs npxG",
+              metrics == [("Goals", "11", ""), ("Assists", "4", ""), ("Minutes per goal", "140", ""),
                           ("Goals per 90", "0.64", ""), ("Assists per 90", "0.23", ""),
                           ("Goals vs npxG", "\u22121.5", pp.GOALS_VS_NPXG_HELP)], str(metrics))
-        check("pizza caption names the levels (no labels on the slices)",
-              any(c.startswith(pp.PIZZA_CAPTION) for c in captions))
-        ranks = list(at.dataframe[0].value["Rank"])
-        check("metric table: 'Ranks are out of 23 strikers' above it, ranks without 'of N'",
-              "Ranks are out of 23 strikers" in captions and ranks[0] == "#1"
-              and all(r.startswith(("#", "tied #")) and " of " not in r for r in ranks), str(ranks[:3]))
+        subs = re.findall(r'<div class="tf-kpi-sub"(?: title="([^"]*)")?>(.*?)</div>', page)
+        check("under the numbers: '0 penalties', and rank pills for goals and assists per 90 (full rank on hover)",
+              subs == [("", "0 penalties"), ("#3 of 23 strikers", '<span class="tf-pill">#3 / 23</span>'),
+                       ("#5 of 23 strikers", '<span class="tf-pill">#5 / 23</span>')], str(subs))
+        pizza_caption = [c for c in at.caption if c.value == pp.PIZZA_CAPTION]
+        check("pizza caption is one line; the rings and lighter slices are explained in its tooltip",
+              len(pizza_caption) == 1 and pizza_caption[0].proto.help == pp.PIZZA_HELP
+              and all(word in pp.PIZZA_HELP for word in pp.LEVELS) and pp.LESS_DEPENDABLE_CHART_CAPTION in pp.PIZZA_HELP)
+        from src.watchlist import load_watchlist
+        watch = at.button(key="profile_watch")
+        check("watchlist: a secondary star toggle that shows her state ('★ Watching' / '☆ Watch')",
+              watch.proto.type == "secondary"
+              and watch.label == ("★ Watching" if ids["Lea Schüller"] in load_watchlist() else "☆ Watch"), watch.label)
         at.button_group(key="profile_view").set_value("Season").run()
         clean("switch to the Season view")
         check("season view: timeline, marker caption, no stats row", len(at.get("plotly_chart")) == 1
@@ -912,15 +917,19 @@ def check_profile_page() -> None:
               and not any(o.startswith("Lea Schüller") for o in compare.options))
         compare.set_value(ids["Alexandra Popp"]).run()
         clean("select a comparison player")
-        check("comparison: radar, axis-order caption and side-by-side table", len(at.get("plotly_chart")) == 1
-              and any(c.value == pp.RADAR_CAPTION for c in at.caption) and len(at.dataframe) == 1
-              and len(at.dataframe[0].value.columns) == 5)
-        check("comparison table shows all 14 rows without an inner scrollbar (height='content')",
-              table_heights[-1:] == [(14, "content")], str(table_heights[-1:]))
-        side = at.dataframe[0].value
-        check("comparison table: rank caption, ranks without 'of N'",
-              any(c.value == "Ranks are out of 23 strikers" for c in at.caption)
-              and all(" of " not in r for col in ("Lea Schüller: rank", "Alexandra Popp: rank") for r in side[col]))
+        page = badge_html(at)
+        h2h = page.split('<table class="tf-h2h">')[-1].split("</table>")[0]
+        h2h_rows = re.findall(r'<tr data-metric="(\w+)">(.*?)</tr>', h2h, re.S)
+        check("comparison: radar alone, axis-order caption, then the head-to-head view (14 rows, no dataframe)",
+              len(at.get("plotly_chart")) == 1 and any(c.value == pp.RADAR_CAPTION for c in at.caption)
+              and not at.dataframe and [m for m, _ in h2h_rows] == list(pp.PIZZA_ORDER)
+              and ">Lea Schüller</th>" in h2h and ">Alexandra Popp</th>" in h2h)
+        npxg = h2h_rows[0][1]
+        check("head-to-head row: pills on both sides, the better rank bold (Lea #1 vs Popp #7 on npxG), teal and terracotta bars",
+              'tf-h2h-val a is-better' in npxg and '<span class="tf-pill is-strong">#1 / 23</span>' in npxg
+              and '<span class="tf-pill">#7 / 23</span>' in npxg and "tf-h2h-val b is-better" not in npxg
+              and f"background:{pp.COMPARISON_COLORS[0]}" in npxg and f"background:{pp.COMPARISON_COLORS[1]}" in npxg
+              and not any(c.value.startswith("Ranks are out of") for c in at.caption), npxg[:300])
         shown = " ".join([m.value for m in at.markdown] + [c.value for c in at.caption] + notes(at))
         check("no percentiles or ordinals on the page", "percentile" not in shown.lower()
               and not pp.ORDINAL.search(shown))

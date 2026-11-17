@@ -18,15 +18,16 @@ from app.shared import (
     profile_player_options,
     profile_similar,
     profile_spells,
+    toggle_with_toast,
 )
 from src.clubs import club_name
-from src.watchlist import load_watchlist, toggle_watch
+from src.watchlist import load_watchlist
 from src.fit import GROUP_LABELS, OUTFIELD_GROUPS
 from src.player_profile import (
     COMPARE_NOTE,
-    LESS_DEPENDABLE_CHART_CAPTION,
     RADAR_CAPTION,
     PIZZA_CAPTION,
+    PIZZA_HELP,
     SEASON_CAPTION,
     SIMILAR_CAPTION,
     TRANSFER_WINDOW_NOTE,
@@ -41,18 +42,18 @@ from src.player_profile import (
     start_caption,
     start_table,
     comparison_options,
-    comparison_table,
+    head_to_head_html,
     header_captions,
+    metric_table_html,
+    pill_rank,
     pizza_figure,
-    profile_table,
     radar_figure,
-    rank_caption,
     season_numbers,
     similar_card_html,
     timeline_figure,
     valid_choice,
 )
-from src.theme import dossier_html, initials, note, style_figure
+from src.theme import dossier_html, initials, note, rank_pill, style_figure
 
 logger = logging.getLogger(__name__)
 state = st.session_state
@@ -218,11 +219,11 @@ def header(profile: dict) -> None:
 
 
 def watch_button(profile: dict, column) -> None:
+    """The watchlist star toggle ("☆ Watch" / "★ Watching", secondary), showing her current state."""
     watched = profile["player_id"] in load_watchlist()
-    column.button("On watchlist" if watched else "Add to watchlist", key="profile_watch",
-                  icon=":material/star:" if watched else ":material/star_border:", on_click=toggle_watch,
-                  args=(profile["player_id"],), width="stretch", type="secondary" if watched else "primary",
-                  help="Click to remove her from your watchlist." if watched else None)
+    column.button("★ Watching" if watched else "☆ Watch", key="profile_watch", on_click=toggle_with_toast,
+                  args=(profile["player_id"], profile["name"]), width="stretch", type="secondary",
+                  help="Remove from your watchlist" if watched else "Add to your watchlist")
 
 
 def _compare_changed() -> None:
@@ -255,12 +256,20 @@ def season(profile: dict) -> None:
 def overview(profile: dict) -> None:
     with st.container(border=True, key="panel_season_numbers"):
         numbers = season_numbers(profile)
-        for column, (label, value, help_text) in zip(st.columns(len(numbers)), numbers):
+        for column, (label, value, help_text, under) in zip(st.columns(len(numbers)), numbers):
             column.metric(label, value, help=help_text)
-    st.plotly_chart(style_figure(pizza_figure(profile)), width="stretch", config={"displayModeBar": False})
-    st.caption(f"{PIZZA_CAPTION} {LESS_DEPENDABLE_CHART_CAPTION}")
-    st.caption(rank_caption(profile))
-    st.dataframe(profile_table(profile), hide_index=True, width="stretch", height="content")  # all 14 rows
+            if under is not None:
+                kind, text = under
+                body = rank_pill(pill_rank(text)) if kind == "rank" else text
+                title = f' title="{text}"' if kind == "rank" else ""
+                column.html(f'<div class="tf-kpi-sub"{title}>{body}</div>')
+    # Pizza and metric table in one wrapping row: side by side only where both fit (CSS in src/theme.py).
+    with st.container(horizontal=True, gap="medium", key="overview_row"):
+        with st.container(key="overview_pizza"):
+            st.plotly_chart(style_figure(pizza_figure(profile)), width="stretch", config={"displayModeBar": False})
+            st.caption(PIZZA_CAPTION, help=PIZZA_HELP)
+        with st.container(key="overview_table"):
+            st.html(metric_table_html(profile))  # all 14 rows, ranks as pills
 
 
 def similar(profile: dict) -> None:
@@ -302,8 +311,7 @@ def comparison(profile: dict) -> None:
         return
     st.plotly_chart(style_figure(radar_figure(profile, other)), width="stretch", config={"displayModeBar": False})
     st.caption(RADAR_CAPTION)
-    st.caption(rank_caption(profile))
-    st.dataframe(comparison_table(profile, other), hide_index=True, width="stretch", height="content")
+    st.html(head_to_head_html(profile, other))  # all 14 rows, the better rank bold
 
 
 def render() -> None:

@@ -17,12 +17,17 @@ import pandas as pd
 import plotly.graph_objects as go
 
 from src.clubs import alphabetical_key, club_name, display_teams, team_list
-from src.fit import ALLOWED_METRICS, GROUP_LABELS, METRIC_NAMES, OUTFIELD_GROUPS, SEASON_COLUMNS, strongest_first, weakest_first
+from src.fit import (ALLOWED_METRICS, GROUP_LABELS, METRIC_NAMES, OUTFIELD_GROUPS, SEASON_COLUMNS, rank_text,
+                     strongest_first, weakest_first)
 from src.fit_finder import METRIC_CATEGORIES, SHORT_METRIC_NAMES
+from src.hover import colored, dot, pad_lines
 from src.report import SMALL_POOL, rank_texts
 from src.wording import (
     LESS_DEPENDABLE_BADGE,
+    LEVEL_ABOVE,
+    LEVEL_BELOW,
     LEVEL_BOUNDARIES,
+    LEVEL_MIDDLE,
     LEVELS,
     PROFILE_LESS_DEPENDABLE_CAPTION,
     format_value,
@@ -59,16 +64,22 @@ RING_COLOR = "#5F6B6D"
 RING_TEXT_COLOR = "#5F6B6D"
 RELIABILITY_WORDS = {"high": "high", "moderate": "moderate", "low": LESS_DEPENDABLE_BADGE}
 LESS_DEPENDABLE_CHART_CAPTION = PROFILE_LESS_DEPENDABLE_CAPTION
-# The pizza has no labels on its rings (they would sit on the slices), so the caption names the levels.
-PIZZA_CAPTION = (
-    "Each slice shows the share of her position group she ranks above (longer is better). "
+# Levels as level_badge kinds, and their text colours (src/theme.py LEVEL_STYLES fg) for the hover boxes.
+LEVEL_KINDS = {LEVEL_BELOW: "below", LEVEL_MIDDLE: "middle", LEVEL_ABOVE: "above"}
+LEVEL_TEXT_COLORS = {"above": "#237447", "middle": "#5F6B6D", "below": "#8E5D14"}
+SECONDARY_TEXT = "#5F6B6D"
+HOVER_VARIES = "varies a lot over one season"  # the extra hover line for less dependable metrics
+# One line under the pizza; the rings and the lighter slices are explained in its tooltip (PIZZA_HELP).
+# The pizza has no labels on its rings (they would sit on the slices), so the tooltip names the levels.
+PIZZA_CAPTION = "Each slice shows the share of her position group she ranks above (longer is better)."
+PIZZA_HELP = (
     f"The dotted rings split the group into thirds: inside the inner ring is {LEVELS[0]}, "
-    f"between the rings {LEVELS[1]}, outside the outer ring {LEVELS[2]}."
+    f"between the rings {LEVELS[1]}, outside the outer ring {LEVELS[2]}.\n\n{PROFILE_LESS_DEPENDABLE_CAPTION}"
 )
 RADAR_CAPTION = (
     "The shape depends on the order of the axes, so compare the two players axis by axis, not by area."
 )
-TABLE_COLUMNS = ("Metric", "Per 90 minutes", "Rank", "Level", "Reliability")
+TABLE_COLUMNS = ("Metric", "Per 90 minutes", "Rank", "Level")  # the Overview's metric table
 TABLE_START = ("Player", "Club", "Minutes", "Matches", "Goals", "Assists")
 ORDINAL = re.compile(r"\b\d+(?:st|nd|rd|th)\b", re.IGNORECASE)
 
@@ -198,6 +209,7 @@ def load_profile(conn: sqlite3.Connection, player_id: int, tiers: dict[str, str]
         "SELECT COUNT(*) FROM player_season_p90 WHERE position_group = ?", (group,)
     ).fetchone()[0]
     ranks = rank_texts(conn, group)[player_id]
+    per90 = per90_ranks(conn, group, player_id)
     metrics = []
     for metric in PIZZA_ORDER:
         column = SEASON_COLUMNS[metric]
@@ -227,6 +239,8 @@ def load_profile(conn: sqlite3.Connection, player_id: int, tiers: dict[str, str]
         "minutes": f"{season['minutes']:.0f}",
         "matches": f"{season['matches']}",
         "metrics": metrics,
+        # Her rank in the group on goals and assists per 90 (display only, same pool and tie rule as rank_texts).
+        "per90_ranks": per90,
         # Display-only season totals (not used by fit scores or reports).
         "totals": {
             "minutes": float(season["minutes"]),
@@ -238,6 +252,40 @@ def load_profile(conn: sqlite3.Connection, player_id: int, tiers: dict[str, str]
     }
 
 
+def per90_ranks(conn: sqlite3.Connection, group: str, player_id: int) -> dict[str, str]:
+    """Return her rank in the group on goals and assists per 90, e.g. {"goals": "#3 of 23 strikers", ...}.
+
+    Same pool as every other rank (player_season_p90: at least 600 minutes) and the same tie rule as
+    rank_texts / rank_text: k = 1 + the number of players with a strictly higher value, "tied " when
+    another player has the same value.
+    """
+    rows = conn.execute("SELECT player_id, goals, assists, minutes FROM player_season_p90 WHERE position_group = ?",
+                        (group,)).fetchall()
+    pool, label = len(rows), GROUP_LABELS[group]
+    result = {}
+    for index, key in ((1, "goals"), (2, "assists")):
+        values = {int(row[0]): row[index] * 90 / row[3] for row in rows}
+        mine = values[player_id]
+        better = sum(value > mine for value in values.values())
+        tied = sum(value == mine for value in values.values()) > 1
+        result[key] = rank_text(better, tied, pool, label)
+    return result
+
+
+RANK_PARTS = re.compile(r"^(tied )?#(\d+) of (\d+) ")
+
+
+def pill_rank(rank: str) -> str:
+    """Return a rank for a pill: "#3 of 23 strikers" -> "#3 / 23", "tied #3 of 23 strikers" -> "tied #3 / 23"."""
+    tied, k, pool = RANK_PARTS.match(rank).groups()
+    return f"{tied or ''}#{k} / {pool}"
+
+
+def rank_number(rank: str) -> int:
+    """Return k from a rank text ("tied #3 of 23 strikers" -> 3); a lower number is a better rank."""
+    return int(RANK_PARTS.match(rank).group(2))
+
+
 GOALS_VS_NPXG_HELP = ("Non-penalty goals minus non-penalty expected goals. "
                       "Over one season this difference is largely luck.")
 
@@ -247,23 +295,25 @@ def goals_vs_npxg(totals: dict) -> float:
     return totals["goals"] - totals["penalty_goals"] - totals["npxg"]
 
 
-def season_numbers(profile: dict) -> list[tuple[str, str, str | None]]:
-    """Return the stats row above the pizza as (label, value, help) tuples.
+def season_numbers(profile: dict) -> list[tuple[str, str, str | None, tuple[str, str] | None]]:
+    """Return the stats row above the pizza as (label, value, help, under) tuples.
 
-    Goals with penalty goals in brackets, assists, minutes per goal ("–"
-    without a goal), goals per 90 and assists per 90 (two decimals) and non-penalty
-    goals vs npxG (signed with a real minus sign, one decimal).
+    Goals (with "0 penalties" under the number), assists, minutes per goal ("–" without a goal),
+    goals per 90 and assists per 90 (two decimals, with her rank in the group under them as a pill)
+    and non-penalty goals vs npxG (signed with a real minus sign, one decimal; explained in its help).
+    under is ("text", "0 penalties"), ("rank", "#3 of 23 strikers") or None.
     """
     t = profile["totals"]
     per_goal = f"{t['minutes'] / t['goals']:.0f}" if t["goals"] else "–"
     difference = round(goals_vs_npxg(t), 1) + 0.0  # + 0.0 turns -0.0 into 0.0
+    penalties = f"{t['penalty_goals']} penalt{'y' if t['penalty_goals'] == 1 else 'ies'}"
     return [
-        ("Goals (penalties)", f"{t['goals']} ({t['penalty_goals']})", None),
-        ("Assists", f"{t['assists']}", None),
-        ("Minutes per goal", per_goal, None),
-        ("Goals per 90", f"{t['goals'] * 90 / t['minutes']:.2f}", None),
-        ("Assists per 90", f"{t['assists'] * 90 / t['minutes']:.2f}", None),
-        ("Goals vs npxG", f"{difference:+.1f}".replace("-", "\u2212"), GOALS_VS_NPXG_HELP),
+        ("Goals", f"{t['goals']}", None, ("text", penalties)),
+        ("Assists", f"{t['assists']}", None, None),
+        ("Minutes per goal", per_goal, None, None),
+        ("Goals per 90", f"{t['goals'] * 90 / t['minutes']:.2f}", None, ("rank", profile["per90_ranks"]["goals"])),
+        ("Assists per 90", f"{t['assists'] * 90 / t['minutes']:.2f}", None, ("rank", profile["per90_ranks"]["assists"])),
+        ("Goals vs npxG", f"{difference:+.1f}".replace("-", "\u2212"), GOALS_VS_NPXG_HELP, None),
     ]
 
 
@@ -281,57 +331,126 @@ def _shown_value(row: dict) -> str:
     return f"{row['value']} {row['unit']}"
 
 
-def hover_text(row: dict) -> str:
-    """Return the hover text for one metric: name, value, rank, level and reliability (no percentiles)."""
-    return (
-        f"<b>{row['name']}</b><br>{_shown_value(row)}<br>{row['rank']}<br>"
-        f"{row['level'][:1].upper()}{row['level'][1:]}<br>Reliability: {RELIABILITY_WORDS[row['reliability']]}"
-    )
+def hover_lines(row: dict) -> list[str]:
+    """Return one metric's hover lines: the name in bold after its group-colour dot, the value, the
+    rank ("#7 of 23 strikers"), the level in its colour and, for a less dependable metric, a grey
+    "varies a lot over one season" (no percentiles)."""
+    lines = [
+        f"{dot(CATEGORY_COLORS[row['category']])} <b>{row['name']}</b>",
+        _shown_value(row),
+        row["rank"],
+        colored(row["level"][:1].upper() + row["level"][1:], LEVEL_TEXT_COLORS[LEVEL_KINDS[row["level"]]]),
+    ]
+    if row["reliability"] == "low":
+        lines.append(colored(HOVER_VARIES, SECONDARY_TEXT))
+    return lines
 
 
-RANK_POOL = re.compile(r" of \d+ .+$")
+def hover_text(row: dict, player: str | None = None, color: str | None = None) -> str:
+    """Return the padded hover text for one metric (src/hover.py); with player, her name comes first in
+    her line colour (the radar, where two players share the axes)."""
+    lines = hover_lines(row)
+    if player is not None:
+        lines = [colored(f"<b>{player}</b>", color or SECONDARY_TEXT), *lines]
+    return pad_lines(lines)
 
 
-def table_rank(rank: str) -> str:
-    """Return a rank for a table cell without its pool: "#1 of 23 strikers" -> "#1", "tied #3 of ..." -> "tied #3".
-
-    Display only; the full rank (rank_texts) stays as it is for hovers and reports.
-    """
-    return RANK_POOL.sub("", rank)
-
-
-def rank_caption(profile: dict) -> str:
-    """Return the line above a rank table, e.g. "Ranks are out of 23 strikers"."""
-    return f"Ranks are out of {profile['pool_size']} {profile['group_label']}"
-
-
-def profile_table(profile: dict) -> pd.DataFrame:
-    """Return the table under the pizza, in pizza order (ranks without their pool; see rank_caption)."""
-    rows = [
+def metric_rows(profile: dict) -> list[dict]:
+    """Return the Overview table's rows in pizza order: metric, name, group colour, value, rank pill text,
+    level (and its level_badge kind) and whether the metric is less dependable."""
+    return [
         {
+            "metric": row["metric"],
             "Metric": row["name"],
+            "color": CATEGORY_COLORS[row["category"]],
             "Per 90 minutes": row["value"],
-            "Rank": table_rank(row["rank"]),
+            "Rank": pill_rank(row["rank"]),
             "Level": row["level"],
-            "Reliability": RELIABILITY_WORDS[row["reliability"]],
+            "kind": LEVEL_KINDS[row["level"]],
+            "less_dependable": row["reliability"] == "low",
         }
         for row in profile["metrics"]
     ]
-    return pd.DataFrame(rows, columns=list(TABLE_COLUMNS))
 
 
-def comparison_table(first: dict, second: dict) -> pd.DataFrame:
-    """Return the side-by-side table: metric, then per-90 value and rank for each player (ranks without their pool)."""
+def _metric_name_html(name: str, color: str, less_dependable: bool = False) -> str:
+    tag = f'<span class="tf-tag">{html.escape(LESS_DEPENDABLE_BADGE)}</span>' if less_dependable else ""
+    return f'<span class="tf-dot" style="background:{color}"></span>{html.escape(name)}{tag}'
+
+
+def metric_table_html(profile: dict) -> str:
+    """Return the Overview's metric table as HTML (styles: .tf-metrics in src/theme.py).
+
+    In pizza order: metric name with its group-colour dot (and a grey "less dependable" tag for the
+    low-reliability metrics), per-90 value, rank as a pill ("#2 / 23") and level as a level badge.
+    Each row carries data-metric and each cell data-col, so checks can read it back.
+    """
+    from src.theme import level_badge, rank_pill
+
+    head = "".join(f'<th data-col="{c}"{" class=\"tf-num\"" if c == "Per 90 minutes" else ""}>{c}</th>'
+                   for c in TABLE_COLUMNS)
+    rows = "".join(
+        f'<tr data-metric="{r["metric"]}">'
+        f'<td data-col="Metric">{_metric_name_html(r["Metric"], r["color"], r["less_dependable"])}</td>'
+        f'<td data-col="Per 90 minutes" class="tf-num">{html.escape(r["Per 90 minutes"])}</td>'
+        f'<td data-col="Rank">{rank_pill(r["Rank"])}</td>'
+        f'<td data-col="Level">{level_badge(r["kind"], r["Level"])}</td></tr>'
+        for r in metric_rows(profile)
+    )
+    return (f'<div class="tf-metrics-wrap"><table class="tf-metrics"><thead><tr>{head}</tr></thead>'
+            f"<tbody>{rows}</tbody></table></div>")
+
+
+def head_to_head_rows(first: dict, second: dict) -> list[dict]:
+    """Return the Compare view's rows in pizza order: the metric, and per player the value, rank pill text,
+    bar length (the share of the group she ranks above, as on the pizza) and whether hers is the better
+    rank (a lower #; on equal ranks neither is better)."""
     rows = []
     for a, b in zip(first["metrics"], second["metrics"]):
+        ka, kb = rank_number(a["rank"]), rank_number(b["rank"])
         rows.append({
-            "Metric": a["name"],
-            f"{first['name']}: per 90 minutes": a["value"],
-            f"{first['name']}: rank": table_rank(a["rank"]),
-            f"{second['name']}: per 90 minutes": b["value"],
-            f"{second['name']}: rank": table_rank(b["rank"]),
+            "metric": a["metric"], "Metric": a["name"], "color": CATEGORY_COLORS[a["category"]],
+            "a": {"value": a["value"], "rank": pill_rank(a["rank"]), "bar": a["percentile"], "better": ka < kb},
+            "b": {"value": b["value"], "rank": pill_rank(b["rank"]), "bar": b["percentile"], "better": kb < ka},
         })
-    return pd.DataFrame(rows)
+    return rows
+
+
+def head_to_head_html(first: dict, second: dict) -> str:
+    """Return the Compare view under the radar as HTML (styles: .tf-h2h in src/theme.py).
+
+    One row per metric in pizza order: the metric in the middle with its group-colour dot; on the left the
+    first player's value and rank pill with a teal bar growing to the left, on the right the second
+    player's with a terracotta bar growing to the right. Bars use the same 0-1 scale on both sides; the
+    better rank of the two is bold. The headers are the two players' names.
+    """
+    from src.theme import rank_pill
+
+    teal, terracotta = COMPARISON_COLORS
+    e = html.escape
+
+    def side(cell: dict, who: str) -> str:
+        better = " is-better" if cell["better"] else ""
+        value = f'<span class="tf-h2h-value">{e(cell["value"])}</span>'
+        pill = rank_pill(cell["rank"], strong=cell["better"])
+        inner = f"{value}{pill}" if who == "a" else f"{pill}{value}"
+        return f'<td class="tf-h2h-val {who}{better}" data-col="{who}">{inner}</td>'
+
+    def bar(cell: dict, who: str, color: str) -> str:
+        return (f'<td class="tf-h2h-bar {who}"><span style="width:{cell["bar"] * 100:.1f}%;'
+                f'background:{color}"></span></td>')
+
+    rows = "".join(
+        f'<tr data-metric="{r["metric"]}">{side(r["a"], "a")}{bar(r["a"], "a", teal)}'
+        f'<td class="tf-h2h-metric" data-col="Metric">{_metric_name_html(r["Metric"], r["color"])}</td>'
+        f'{bar(r["b"], "b", terracotta)}{side(r["b"], "b")}</tr>'
+        for r in head_to_head_rows(first, second)
+    )
+    head = (f'<tr><th class="a" colspan="2" style="color:{teal}">{e(first["name"])}</th><th></th>'
+            f'<th class="b" colspan="2" style="color:{terracotta}">{e(second["name"])}</th></tr>')
+    return (f'<div class="tf-h2h-wrap"><table class="tf-h2h"><colgroup><col class="v"><col class="bar">'
+            f'<col class="m"><col class="bar"><col class="v"></colgroup><thead>{head}</thead>'
+            f"<tbody>{rows}</tbody></table></div>")
 
 
 def _ring_traces(theta: list[str], labels: bool = True) -> list[go.Scatterpolar]:
@@ -391,6 +510,8 @@ def pizza_figure(profile: dict) -> go.Figure:
                 },
                 customdata=[hover_text(row) for row in members],
                 hovertemplate="%{customdata}<extra></extra>",
+                # The hover box's border in the slice's group colour (frame: white and Inter, style_figure).
+                hoverlabel={"bordercolor": color},
             )
         )
     for trace in _ring_traces(theta, labels=False):
@@ -414,8 +535,10 @@ def radar_figure(first: dict, second: dict) -> go.Figure:
                 line={"color": color, "width": 2},
                 marker={"color": color, "size": 6},
                 fill="none",
-                customdata=[hover_text(row) for row in rows],
-                hovertemplate=f"<b>{profile['name']}</b><br>%{{customdata}}<extra></extra>",
+                customdata=[hover_text(row, profile["name"], color) for row in rows],
+                hovertemplate="%{customdata}<extra></extra>",
+                # Each point's hover border in its metric's group colour.
+                hoverlabel={"bordercolor": [CATEGORY_COLORS[row["category"]] for row in rows]},
             )
         )
     for trace in _ring_traces(theta):
@@ -918,7 +1041,7 @@ def timeline_figure(spells: list[dict]) -> go.Figure:
 
     def hover(match, detail: str) -> str:
         _, date, week, opponent, home, _ = match
-        return f"<b>Matchday {week}</b> · {_match_date(date)}<br>{'vs' if home else 'at'} {opponent}<br>{detail}"
+        return pad_lines([f"<b>Matchday {week}</b> · {_match_date(date)}", f"{'vs' if home else 'at'} {opponent}", detail])
 
     moved = len(spells) > 1
     for index, (spell, color) in enumerate(zip(spells, COMPARISON_COLORS)):

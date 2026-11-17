@@ -66,7 +66,7 @@ def render() -> None:
         with st.container(border=True, key="panel_watchlist"):
             entries = watchlist_entries(load_watchlist())
             if not entries:
-                st.caption("No saved players yet. Click the star on a player card, or Add to watchlist on her profile.")
+                st.caption("No saved players yet. Click the star on a player card, or ☆ Watch on her profile.")
             for entry in entries:
                 st.page_link("views/player_profile.py", label=entry["name"], icon=":material/star:",
                              query_params={"player": entry["player_id"]})
