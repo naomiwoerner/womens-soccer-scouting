@@ -245,7 +245,7 @@ def check_season_numbers(conn: sqlite3.Connection, tiers: dict[str, str]) -> Non
         per_goal = "–" if goals == 0 else str(round(minutes / goals))
         ga90 = f"{round((goals + assists) / minutes * 90, 2):.2f}"
         diff = round((goals - pens) - npxg, 1)
-        diff_text = ("+" if diff >= 0 else "-") + f"{abs(diff):.1f}"
+        diff_text = ("+" if diff >= 0 else "\u2212") + f"{abs(diff):.1f}"
         expected = [("Goals (penalties)", f"{goals} ({pens})"), ("Assists", str(assists)),
                     ("Minutes per goal", per_goal), ("Goals + assists per 90", ga90),
                     ("Non-penalty goals vs npxG", diff_text)]
@@ -296,6 +296,26 @@ def check_season_numbers(conn: sqlite3.Connection, tiers: dict[str, str]) -> Non
     check("radar keeps its ring labels", len(radar_text) == 1 and list(radar_text[0].text) == list(LEVELS))
 
 
+def check_cards(conn: sqlite3.Connection) -> None:
+    print("7. Landing cards: a watchlist star on every card, no initials")
+    options = pp.player_options(conn)
+    rows = pp.card_rows(conn, options)
+    watched = frozenset({int(options["player_id"].iloc[0])})
+    page = pp.cards_html(rows, watched, "&group=Striker")
+    ids = [int(pid) for pid in options["player_id"]]
+    check("one star link per card, to ?watch=<id> with the list's filters",
+          page.count('class="pp-watch') == len(ids) == 168
+          and all(f'href="?watch={pid}&amp;group=Striker"' in page for pid in ids))
+    check("filled star only for watched players, with matching labels",
+          page.count('class="pp-watch is-on"') == 1 and page.count("Remove from your watchlist:") == 1
+          and page.count("Add to your watchlist:") == 167)
+    check("the card still opens her profile; no initials circle",
+          all(f'href="?player={pid}"' in page for pid in ids) and "pp-initials" not in page)
+    check("star icons are CSS masks (st.html strips inline svg)", "<svg" not in page.split("</style>")[-1]
+          and "mask" in pp.CARD_CSS)
+    check("no back query: plain ?watch=<id> links", f'href="?watch={ids[0]}"' in pp.cards_html(rows, watched))
+
+
 def main() -> None:
     check_order()
     with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as conn:
@@ -304,6 +324,7 @@ def main() -> None:
         check_comparisons(conn)
         check_clubs(conn)
         check_season_numbers(conn, tiers)
+        check_cards(conn)
     conn.close()
     print()
     if failures:

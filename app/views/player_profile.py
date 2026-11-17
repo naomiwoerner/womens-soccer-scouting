@@ -5,11 +5,13 @@ Layout only; the logic lives in src/player_profile.py.
 
 import logging
 import sqlite3
+from urllib.parse import urlencode
 
 import streamlit as st
 
 from app.shared import (
     DB_PATH,
+    profile_card_data,
     profile_cards_html,
     profile_club_choices,
     profile_data,
@@ -48,7 +50,7 @@ from src.player_profile import (
     timeline_figure,
     valid_choice,
 )
-from src.theme import style_figure
+from src.theme import dossier_html, initials, style_figure
 
 logger = logging.getLogger(__name__)
 state = st.session_state
@@ -145,9 +147,44 @@ def open_from_link() -> None:
     state[ALL_CLUBS_KEY], state[CLUBS_KEY] = True, []
 
 
-def cards(players) -> None:
-    """Show the landing cards: one scrolling row per group in players; a card opens her profile."""
-    st.html(profile_cards_html(tuple(int(pid) for pid in players["player_id"]), tuple(load_watchlist())))
+def cards(players, group: str | None = None) -> None:
+    """Show the landing cards: one scrolling row per group in players; a card opens her profile.
+
+    The star on each card links back here with ?watch=<id>; the chosen group and clubs ride along
+    in that link, so the same list comes back after the star is clicked.
+    """
+    back = {}
+    if group is not None:
+        back["group"] = group
+        if not state[ALL_CLUBS_KEY] and state[CLUBS_KEY]:
+            back["clubs"] = state[CLUBS_KEY]
+    back_query = "&" + urlencode(back, doseq=True) if back else ""
+    st.html(profile_cards_html(tuple(int(pid) for pid in players["player_id"]), tuple(load_watchlist()), back_query))
+
+
+def watch_from_link() -> None:
+    """Handle a card star (?watch=<id>[&group=..&clubs=..]) before any widget is drawn, then clear the link.
+
+    Toggles her on the watchlist, says so in a toast, and restores the list's group and clubs.
+    """
+    if "watch" not in st.query_params:
+        return
+    everyone = profile_player_options(None)
+    player_id = player_from_query(st.query_params.get("watch"), everyone)
+    group, clubs = st.query_params.get("group"), st.query_params.get_all("clubs")
+    for key in ("watch", "group", "clubs"):
+        if key in st.query_params:
+            del st.query_params[key]
+    if group in OUTFIELD_GROUPS:
+        valid = [club for club in clubs if club in profile_club_choices()]
+        state[GROUP_KEY], state[CLUBS_KEY], state[ALL_CLUBS_KEY] = group, valid, not valid
+    if player_id is None:
+        return
+    name = everyone.loc[everyone["player_id"] == player_id, "name"].iloc[0]
+    if toggle_watch(player_id):
+        st.toast(f"{name} added to your watchlist", icon=":material/star:")
+    else:
+        st.toast(f"{name} removed from your watchlist", icon=":material/star_border:")
 
 
 def start_list(group: str, clubs: list[str] | None, players) -> None:
@@ -156,7 +193,7 @@ def start_list(group: str, clubs: list[str] | None, players) -> None:
         st.info(no_players_message(group, state[ALL_CLUBS_KEY], state[CLUBS_KEY]))
         return
     st.caption(start_caption(len(players), group, state[ALL_CLUBS_KEY], state[CLUBS_KEY]))
-    cards(players)
+    cards(players, group)
     with st.expander("Show as table", expanded=False):
         state["profile_table_ids"] = [int(pid) for pid in players["player_id"]]
         st.dataframe(start_table(players), hide_index=True, width="stretch", on_select=_row_clicked,
@@ -164,24 +201,35 @@ def start_list(group: str, clubs: list[str] | None, players) -> None:
 
 
 def header(profile: dict) -> None:
-    name_column, watch_column = st.columns([4, 1], vertical_alignment="center")
-    name_column.header(profile["name"], anchor=False)
-    watched = profile["player_id"] in load_watchlist()
-    watch_column.button("On watchlist" if watched else "Add to watchlist", key="profile_watch",
-                        icon=":material/star:" if watched else ":material/star_border:", on_click=toggle_watch, args=(profile["player_id"],), width="stretch",
-                        type="secondary" if watched else "primary",
-                        help="Click to remove her from your watchlist." if watched else None)
-    st.markdown(
-        f"{' / '.join(profile['clubs'])} · {profile['position_group']} · "
-        f"{profile['minutes']} minutes · {profile['matches']} matches"
-    )
+    """The dossier: avatar, name, the facts we hold (club, position, nationality, playing time), watchlist."""
+    card = next(c for row in profile_card_data((profile["player_id"],)).values() for c in row)
     spells = profile_spells(profile["player_id"])
-    for line in availability_lines(spells):
-        st.markdown(f":material/event_available: {line}")
-    if len(spells) > 1:
-        st.caption(TRANSFER_WINDOW_NOTE)
-    for caption in header_captions(profile):
-        st.caption(caption)
+    with st.container(border=True, key="panel_dossier"):
+        name_column, watch_column = st.columns([4, 1], vertical_alignment="center")
+        with name_column:
+            st.header(profile["name"], anchor=False)
+            st.html(dossier_html(initials(profile["name"]), [
+                ("Club", " / ".join(profile["clubs"])),
+                ("Position", profile["position_group"]),
+                ("Nationality", card["country"]),
+                ("Minutes", profile["minutes"]),
+                ("Matches", profile["matches"]),
+            ]))
+        watch_button(profile, watch_column)
+        for line in availability_lines(spells):
+            st.caption(f":material/event_available: {line}")
+        if len(spells) > 1:
+            st.caption(TRANSFER_WINDOW_NOTE)
+        for caption in header_captions(profile):
+            st.caption(f":material/info: {caption}")
+
+
+def watch_button(profile: dict, column) -> None:
+    watched = profile["player_id"] in load_watchlist()
+    column.button("On watchlist" if watched else "Add to watchlist", key="profile_watch",
+                  icon=":material/star:" if watched else ":material/star_border:", on_click=toggle_watch,
+                  args=(profile["player_id"],), width="stretch", type="secondary" if watched else "primary",
+                  help="Click to remove her from your watchlist." if watched else None)
 
 
 def _compare_changed() -> None:
@@ -212,8 +260,9 @@ def season(profile: dict) -> None:
 
 
 def overview(profile: dict) -> None:
-    for column, (label, value, help_text) in zip(st.columns(5), season_numbers(profile)):
-        column.metric(label, value, help=help_text)
+    with st.container(border=True, key="panel_season_numbers"):
+        for column, (label, value, help_text) in zip(st.columns(5), season_numbers(profile)):
+            column.metric(label, value, help=help_text)
     st.plotly_chart(style_figure(pizza_figure(profile)), width="stretch", config={"displayModeBar": False})
     st.caption(f"{PIZZA_CAPTION} {LESS_DEPENDABLE_CHART_CAPTION}")
     st.dataframe(profile_table(profile), hide_index=True, width="stretch")
@@ -267,6 +316,7 @@ def render() -> None:
         st.error("The database (data/scouting.db) was not found. Rebuild it with scripts/build_db.py.")
         return
     try:
+        watch_from_link()
         open_from_link()
         group, clubs, players, player_id = choose_player()
     except sqlite3.Error:

@@ -11,6 +11,7 @@ import streamlit as st
 from app.shared import get_connection, model_status, parse, reliability_tiers
 from src.fit import (
     ALLOWED_METRICS,
+    fit_label,
     GROUP_LABELS,
     MAX_WEIGHTED_METRICS,
     METRIC_NAMES,
@@ -63,7 +64,16 @@ from src.fit_finder import (
 )
 from src.pitch import group_from_selection, pitch_figure
 from src.report import SECTION_TITLES, rank_texts
-from src.theme import CHART, METRIC_GROUP_COLORS, SEGMENT_COLORS, badges, status_badge, style_figure
+from src.theme import (
+    CHART,
+    METRIC_GROUP_COLORS,
+    SEGMENT_COLORS,
+    badges,
+    fit_badge,
+    section_label,
+    status_badge,
+    style_figure,
+)
 
 logger = logging.getLogger(__name__)
 # grounding_badge's colours mapped to the design system's status kinds.
@@ -288,21 +298,42 @@ def report_section(conn, fit_result, group: str, sliders: dict[str, int], min_mi
         return
     report = saved["report"]
     label, color = grounding_badge(report)
-    st.html(badges(status_badge(report_source_label(report)),
-                   status_badge(label, STATUS_KINDS.get(color, "neutral"))))
-    for note in report.notes:
-        st.caption(note)
-    if report.grounding and report.grounding.warnings:
-        with st.expander(f"{len(report.grounding.warnings)} fact-check warning(s)"):
-            for warning in report.grounding.warnings:
-                st.markdown(f"- {warning}")
-    for name, title in SECTION_TITLES.items():
-        st.subheader(title, anchor=False)
-        value = report.sections[name]
-        if isinstance(value, list):
-            st.markdown("\n".join(f"- {capitalise(item)}" for item in value))
-        else:
-            st.markdown(capitalise(value))
+    row = table[table["player_id"] == player_id].iloc[0]
+    with st.container(border=True, key="panel_report"):
+        st.html(section_label(f"Scouting report · {GROUP_LABELS[group].capitalize()}"))
+        st.header(row["player"], anchor=False)
+        st.caption(f"{format_teams(row['team'])} · {int(round(row['minutes']))} minutes · "
+                   f"{report.fact_sheet['shortlist']['rank_text']}")
+        st.html(badges(fit_badge(fit_label(row["fit_score"]).removesuffix(" fit"), row["fit_score"]),
+                       status_badge(label, STATUS_KINDS.get(color, "neutral")),
+                       status_badge(report_source_label(report))))
+        for note in report.notes:
+            st.caption(note)
+        if report.grounding and report.grounding.warnings:
+            with st.expander(f"{len(report.grounding.warnings)} fact-check warning(s)"):
+                for warning in report.grounding.warnings:
+                    st.markdown(f"- {warning}")
+        names = list(SECTION_TITLES)
+        paired = {"strengths", "weaknesses"} <= set(names)
+        for name in names:
+            if paired and name == "weaknesses":
+                continue
+            if paired and name == "strengths":
+                left, right = st.columns(2, gap="large")
+                for column, key in ((left, "strengths"), (right, "weaknesses")):
+                    with column.container(key=f"report_{key}"):
+                        report_section_body(key, SECTION_TITLES[key], report.sections[key])
+                continue
+            report_section_body(name, SECTION_TITLES[name], report.sections[name])
+
+
+def report_section_body(name: str, title: str, value) -> None:
+    """One report section: its heading, then bullets (lists) or a paragraph (text)."""
+    st.subheader(title, anchor=False)
+    if isinstance(value, list):
+        st.markdown("\n".join(f"- {capitalise(item)}" for item in value))
+    else:
+        st.markdown(capitalise(value))
 
 
 def render() -> None:
@@ -347,14 +378,20 @@ def render() -> None:
     note = low_reliability_note(fit_result.weights, reliability_tiers())
     if note:
         st.info(note, icon=":material/info:")
+    table = shortlist_table(fit_result)
+    scores = fit_result.table["fit_score"].round(1).to_list()
+    table["Fit"] = [fit_label(score) for score in scores]
+    table.insert(table.columns.get_loc("Fit") + 1, "Fit score", scores)
     st.dataframe(
-        shortlist_table(fit_result),
+        table,
         hide_index=True,
         width="stretch",
         column_config={
             "Rank": st.column_config.NumberColumn(width="small"),
             "Minutes": st.column_config.NumberColumn(format="%d"),
-            "Fit": st.column_config.TextColumn(width="large"),
+            "Fit": st.column_config.TextColumn(width="small"),
+            "Fit score": st.column_config.ProgressColumn(format="%.1f", min_value=0, max_value=100,
+                                                         help="0–100: weighted share of the group she ranks above."),
             "Flag": st.column_config.TextColumn(help="Under 900 minutes played: percentiles could move with more games."),
         },
     )

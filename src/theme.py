@@ -133,6 +133,14 @@ _CSS = f"""
     box-shadow: 0 1px 2px rgba(14, 59, 67, 0.06);
 }}
 
+/* Buttons in the dark sidebar (watchlist remove, CSV download): outlined on the sidebar colour */
+[data-testid="stSidebar"] [data-testid="stBaseButton-secondary"] {{
+    background-color: transparent; color: #E3EDEC; border-color: #24565F;
+}}
+[data-testid="stSidebar"] [data-testid="stBaseButton-secondary"]:hover {{
+    background-color: #174A53; border-color: #5FC1C9; color: #FFFFFF;
+}}
+
 /* Sidebar navigation section headers */
 [data-testid="stNavSectionHeader"] {{
     text-transform: uppercase;
@@ -150,6 +158,44 @@ _CSS = f"""
 }}
 .tf-badges {{ display: flex; flex-wrap: wrap; gap: 6px; }}
 .tf-muted {{ color: {COLORS["text_secondary"]}; font-size: 0.85rem; }}
+
+/* Small uppercase section label (sidebar watchlist, dashboard panels, report eyebrow) */
+.tf-label {{
+    font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+    color: {COLORS["text_secondary"]}; margin: 0 0 2px;
+}}
+[data-testid="stSidebar"] .tf-label {{ color: #8FB3B6; margin-top: 8px; }}
+
+/* Dossier header on the Player Profile: initials avatar, name, facts */
+.tf-dossier {{ display: flex; align-items: center; gap: 16px; }}
+.tf-avatar {{
+    flex: 0 0 56px; height: 56px; border-radius: 50%; display: flex; align-items: center;
+    justify-content: center; background: {COLORS["primary"]}; color: #FFFFFF;
+    font-family: Manrope, {FONT_FAMILY}; font-weight: 700; font-size: 1.15rem; letter-spacing: 0.02em;
+}}
+.tf-facts {{ display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 2px; }}
+.tf-fact {{ font-size: 0.9rem; color: {COLORS["text"]}; }}
+.tf-fact span {{ display: block; font-size: 0.7rem; letter-spacing: 0.05em; text-transform: uppercase;
+                 color: {COLORS["text_secondary"]}; }}
+
+/* Scouting report as a document: calm reading width, ruled section headings */
+.st-key-panel_report {{ padding: 8px 12px; }}
+.st-key-panel_report [data-testid="stMarkdownContainer"] p,
+.st-key-panel_report [data-testid="stMarkdownContainer"] li {{ line-height: 1.6; max-width: 78ch; }}
+.st-key-panel_report h3 {{
+    font-size: 0.95rem !important; padding-top: 14px !important; margin-top: 4px;
+    border-top: 1px solid {COLORS["border"]};
+}}
+.st-key-report_strengths h3, .st-key-report_weaknesses h3 {{ border-top: none; padding-top: 4px !important; }}
+.st-key-report_strengths {{ border-left: 3px solid #237447; padding-left: 14px; }}
+.st-key-report_weaknesses {{ border-left: 3px solid #8E5D14; padding-left: 14px; }}
+
+/* Printing (e.g. a scouting report): no sidebar, toolbar or widgets */
+@media print {{
+    [data-testid="stSidebar"], [data-testid="stHeader"], [data-testid="stToolbar"],
+    [data-testid="stBaseButton-primary"], [data-testid="stBaseButton-secondary"] {{ display: none !important; }}
+    [class*="st-key-panel"] {{ box-shadow: none; break-inside: avoid; }}
+}}
 </style>
 """
 
@@ -190,6 +236,25 @@ def status_badge(text: str, kind: str = "neutral") -> str:
     """Badge for statuses: 'neutral', 'verified' (adds a check mark) or 'error'."""
     prefix = "✓ " if kind == "verified" else ""
     return _badge_html(text, STATUS_STYLES.get(kind, STATUS_STYLES["neutral"]), prefix)
+
+
+def section_label(text: str) -> str:
+    """Small uppercase label for a section or panel; render with st.html(...)."""
+    return f'<div class="tf-label">{escape(text)}</div>'
+
+
+def initials(name: str) -> str:
+    """Return the first letters of a player's first and last name, e.g. "LS"."""
+    parts = name.split()
+    return (parts[0][:1] + (parts[-1][:1] if len(parts) > 1 else "")).upper()
+
+
+def dossier_html(name_initials: str, facts: list[tuple[str, str]]) -> str:
+    """Return the avatar and the labelled facts row of a player dossier (the name is a Streamlit header)."""
+    cells = "".join(f'<div class="tf-fact"><span>{escape(label)}</span>{escape(value)}</div>'
+                    for label, value in facts if value)
+    return (f'<div class="tf-dossier"><div class="tf-avatar">{escape(name_initials)}</div>'
+            f'<div class="tf-facts">{cells}</div></div>')
 
 
 def badges(*items: str) -> str:
