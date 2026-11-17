@@ -74,8 +74,12 @@ CHART = {
     "muted": "#C9D3D1",        # other players in distributions
     "grid": "#EDF1F0",
     "axis_text": "#5F6B6D",
-    "pitch_fill": "#E5ECEA",
-    "pitch_line": "#FFFFFF",
+    # Pitch: a deep teal tactics board (src/pitch.py keeps its own copy and a check compares them).
+    "pitch_fill": "#0E3B43",
+    "pitch_stripe": "#11434C",   # mowing stripes, alternating with pitch_fill
+    "pitch_line": "#5E8A90",     # markings
+    "pitch_zone": "#2C5C64",     # dashed zone outlines
+    "pitch_label": "#B8D6D8",    # unselected zone labels
     "pitch_selected": "#12808A",
 }
 
@@ -169,6 +173,75 @@ _CSS = f"""
 }}
 [data-testid="stNumberInputContainer"] :is(input, button) {{ background-color: {COLORS["surface"]}; }}
 [data-testid="stNumberInputContainer"] button:hover {{ background-color: {COLORS["accent"]}; color: #FFFFFF; }}
+
+/* Main area: about 2rem at the sides (Streamlit's wide layout leaves about 5rem), so two-column views
+   such as the Fit finder have room for their tables */
+[data-testid="stMainBlockContainer"] {{ padding-left: 2rem; padding-right: 2rem; }}
+
+/* Multiselect chips wrap onto new lines instead of scrolling sideways (a cut-off chip read "d goals)") */
+[data-testid="stMultiSelect"] div:has(> [role="group"]),
+[data-testid="stMultiSelect"] [role="group"] {{ height: auto !important; max-height: none !important; min-height: 2.5rem; }}
+[data-testid="stMultiSelectTagsContainer"] {{
+    flex-wrap: wrap; overflow: visible !important; height: auto !important; row-gap: 4px;
+    padding-top: 4px; padding-bottom: 4px;
+}}
+[data-testid="stMultiSelectTagsContainer"] [data-tag] {{ max-width: 100%; }}
+
+/* Fit finder example requests: small, light tertiary buttons in one wrapping row */
+.st-key-examples [data-testid="stBaseButton-tertiary"] {{
+    min-height: 0; padding: 2px 8px; border-radius: 999px; font-size: 0.875rem;
+    color: {COLORS["accent_hover"]}; border: 1px solid {COLORS["border"]}; background: {COLORS["surface"]};
+}}
+.st-key-examples [data-testid="stBaseButton-tertiary"]:hover {{ border-color: {COLORS["accent"]}; color: {COLORS["primary"]}; }}
+
+/* Shortlist table (src/fit_finder.shortlist_html): fixed widths for the short columns, Player and Team
+   share the rest and end in "…" only when they run out of room; sage header, hairlines, row hover */
+.tf-table-wrap {{
+    border: 1px solid {COLORS["border"]}; border-radius: 12px; overflow: hidden; background: {COLORS["surface"]};
+}}
+.tf-shortlist {{
+    width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 0.93rem; color: {COLORS["text"]};
+    font-variant-numeric: tabular-nums;
+}}
+.tf-shortlist th {{
+    background: {COLORS["sage"]}; font-weight: 500; text-align: left; padding: 8px 10px;
+    border-bottom: 1px solid {COLORS["border"]}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}}
+.tf-shortlist th[title] {{ cursor: help; }}
+.tf-shortlist td {{
+    padding: 6px 10px; border-bottom: 1px solid {COLORS["border"]}; height: 34px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle;
+}}
+.tf-shortlist tbody tr:last-child td {{ border-bottom: none; }}
+.tf-shortlist tbody tr:hover td {{ background: {COLORS["background"]}; }}
+.tf-shortlist .tf-num {{ text-align: right; }}
+.tf-shortlist td a {{ color: {COLORS["accent_hover"]}; text-decoration: none; }}
+.tf-shortlist td a:hover {{ text-decoration: underline; }}
+.tf-shortlist td[data-col="Flag"] {{ color: {COLORS["text_secondary"]}; font-size: 0.85rem; }}
+.tf-shortlist td[data-col="Fit"] {{ padding-left: 8px; padding-right: 8px; }}  /* "Moderate fit" fits at 1280 px */
+.tf-shortlist :is(th, td)[data-col="Rank"] {{ padding-left: 4px; padding-right: 8px; }}  /* "Rank" fits at 1280 px */
+.tf-shortlist td[data-col="Watch"] {{ text-align: center; padding-left: 4px; padding-right: 0; overflow: visible; }}
+/* Watchlist star (a real button): ★ teal when she is watched, ☆ grey otherwise */
+.tf-star {{
+    background: none; border: 0; padding: 2px 4px; margin: 0; cursor: pointer; line-height: 1;
+    font-size: 1.1rem; color: {COLORS["text_secondary"]}; border-radius: 4px;
+}}
+.tf-star.is-on {{ color: {COLORS["accent"]}; }}
+.tf-star:hover {{ color: {COLORS["accent_hover"]}; }}
+.tf-star:focus-visible {{ outline: 2px solid {COLORS["accent"]}; outline-offset: 1px; }}
+.tf-bar {{ display: flex; align-items: center; gap: 8px; }}
+.tf-bar-track {{ flex: 1 1 auto; height: 6px; border-radius: 3px; background: {COLORS["sage"]}; overflow: hidden; }}
+.tf-bar-fill {{ display: block; height: 100%; background: {COLORS["accent"]}; border-radius: 3px; }}
+.tf-bar-value {{ flex: 0 0 auto; min-width: 2.6em; text-align: right; }}
+
+/* Fit finder: compact "how the request was understood" and one-row weight sliders */
+.st-key-understood [data-testid="stMarkdownContainer"] li,
+.st-key-understood [data-testid="stMarkdownContainer"] p {{ font-size: 0.9rem; margin-bottom: 0; }}
+.tf-weight {{ text-align: right; font-weight: 600; color: {COLORS["primary"]}; font-variant-numeric: tabular-nums; }}
+
+/* Report strengths / weaknesses: side by side while each gets about 320 px, stacked below that */
+.st-key-report_pair [data-testid="stHorizontalBlock"] {{ flex-wrap: wrap; row-gap: 8px; }}
+.st-key-report_pair [data-testid="stColumn"] {{ flex: 1 1 320px !important; min-width: 320px !important; width: auto !important; }}
 
 /* Dataframe toolbar (search, download, fullscreen): hidden in analytical views,
    kept only on the Explore the data table (key="explore_table"). */

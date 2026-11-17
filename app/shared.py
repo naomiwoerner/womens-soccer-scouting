@@ -1,6 +1,7 @@
 """Streamlit-specific helpers shared by the app's pages: cached resources and data."""
 
 import sqlite3
+from functools import partial
 from pathlib import Path
 
 import streamlit as st
@@ -144,7 +145,6 @@ def apply_watch_link() -> None:
     if "watch" not in st.query_params:
         return
     from src.player_profile import player_from_query
-    from src.watchlist import toggle_watch
 
     everyone = profile_player_options(None)
     player_id = player_from_query(st.query_params.get("watch"), everyone)
@@ -152,7 +152,56 @@ def apply_watch_link() -> None:
     if player_id is None:
         return
     name = everyone.loc[everyone["player_id"] == player_id, "name"].iloc[0]
+    toggle_with_toast(player_id, name)
+
+
+def toggle_with_toast(player_id: int, name: str) -> None:
+    """Toggle her on the watchlist (src/watchlist.py) and say so in a toast: the cards' stars
+    (through apply_watch_link) and the Fit finder's shortlist stars both use this."""
+    from src.watchlist import toggle_watch
+
     if toggle_watch(player_id):
         st.toast(f"{name} added to your watchlist", icon=":material/star:")
     else:
         st.toast(f"{name} removed from your watchlist", icon=":material/star_border:")
+
+
+# The Fit finder's shortlist as a Components v2 element, so a star click reaches Python as a
+# trigger value in the same session (a ?watch= link would reload the page and start a new session,
+# losing the request, weights, shortlist and report). The script only handles clicks on the star
+# buttons ([data-watch]); the player links stay ordinary links that open her profile in a new tab.
+# isolate_styles=False (set on the definition; Streamlit 1.67 ignores it at mount time) mounts it in
+# the page, so the theme's .tf-shortlist styles apply.
+_SHORTLIST_JS = """
+export default function (component) {
+  const { data, setTriggerValue, parentElement } = component;
+  let root = parentElement.querySelector(":scope > .tf-shortlist-root");
+  if (!root) {
+    root = document.createElement("div");
+    root.className = "tf-shortlist-root";
+    parentElement.appendChild(root);
+  }
+  root.innerHTML = data;
+  root.querySelectorAll("button[data-watch]").forEach((star) => {
+    star.addEventListener("click", () => setTriggerValue("watch", Number(star.dataset.watch)));
+  });
+}
+"""
+_SHORTLIST_COMPONENT = st.components.v2.component("fit_finder_shortlist", js=_SHORTLIST_JS, isolate_styles=False)
+
+
+def _shortlist_star_clicked(key: str, names: dict[int, str]) -> None:
+    """Shortlist callback: toggle the starred player. Runs before the script, so the navigation's
+    "Watchlist (N)" and the shortlist's stars already show the change."""
+    player_id = (st.session_state.get(key) or {}).get("watch")
+    if player_id is not None and int(player_id) in names:
+        toggle_with_toast(int(player_id), names[int(player_id)])
+
+
+def shortlist_component(table_html: str, names: dict[int, str], key: str = "shortlist_table") -> None:
+    """Show the shortlist table (src/fit_finder.shortlist_html) with working watchlist stars.
+
+    names maps each listed player_id to her name, for the toast.
+    """
+    _SHORTLIST_COMPONENT(data=table_html, key=key, height="content",
+                         on_watch_change=partial(_shortlist_star_clicked, key, names))

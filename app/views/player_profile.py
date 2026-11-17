@@ -259,7 +259,7 @@ def overview(profile: dict) -> None:
     st.plotly_chart(style_figure(pizza_figure(profile)), width="stretch", config={"displayModeBar": False})
     st.caption(f"{PIZZA_CAPTION} {LESS_DEPENDABLE_CHART_CAPTION}")
     st.caption(rank_caption(profile))
-    st.dataframe(profile_table(profile), hide_index=True, width="stretch")
+    st.dataframe(profile_table(profile), hide_index=True, width="stretch", height="content")  # all 14 rows
 
 
 def similar(profile: dict) -> None:
@@ -300,7 +300,7 @@ def comparison(profile: dict) -> None:
     st.plotly_chart(style_figure(radar_figure(profile, other)), width="stretch", config={"displayModeBar": False})
     st.caption(RADAR_CAPTION)
     st.caption(rank_caption(profile))
-    st.dataframe(comparison_table(profile, other), hide_index=True, width="stretch")
+    st.dataframe(comparison_table(profile, other), hide_index=True, width="stretch", height="content")
 
 
 def render() -> None:

@@ -1,14 +1,17 @@
 """Tactical-Fit Finder: describe a player, adjust the profile, get a shortlist and a report.
 
-Layout only; the decisions live in src/fit_finder.py and src/pitch.py.
+Three full-width bands: the request (text, Find players, examples, how it was understood), the
+profile (the pitch beside the metric picker and one-row sliders) and the results (shortlist table,
+breakdown chart, report). Layout only; the decisions live in src/fit_finder.py and src/pitch.py.
 """
 
 import logging
+from functools import partial
 
 import plotly.graph_objects as go
 import streamlit as st
 
-from app.shared import get_connection, model_status, parse, reliability_tiers
+from app.shared import get_connection, model_status, parse, reliability_tiers, shortlist_component
 from src.fit import (
     ALLOWED_METRICS,
     fit_label,
@@ -43,10 +46,12 @@ from src.fit_finder import (
     SLIDER_MIN,
     IMPORTANCE_LEVELS,
     breakdown,
+    breakdown_caption,
     capitalise,
     full_explanation,
     empty_shortlist_message,
     format_teams,
+    group_size,
     grounding_badge,
     has_manual_profile,
     pool_caption,
@@ -55,7 +60,7 @@ from src.fit_finder import (
     report_source_label,
     request_for_report,
     requirement_from_controls,
-    shortlist_table,
+    shortlist_html,
     slider_weights,
     weight_shares,
     write_report,
@@ -63,6 +68,7 @@ from src.fit_finder import (
 from src.pitch import group_from_selection, pitch_figure
 from src.player_profile import PROFILE_HREF
 from src.report import SECTION_TITLES, rank_texts
+from src.watchlist import load_watchlist
 from src.theme import (
     CHART,
     METRIC_GROUP_COLORS,
@@ -76,15 +82,9 @@ from src.theme import (
 )
 
 logger = logging.getLogger(__name__)
-# Links to a player's profile from the Fit finder. Both open in a new browser tab (st.dataframe
-# links always do, and a markdown link does too), so the search, weights, shortlist and report here
-# are never touched: the profile runs in its own session.
-PROFILE_LINK_NAME = r"#(.+)$"  # the shortlist shows the name after "#" in the link
-
-
-def profile_url(name: str, player_id: int) -> str:
-    """Return the shortlist cell for a player: her profile link, with her name after "#" for display."""
-    return f"{PROFILE_HREF}{player_id}#{name}"
+# Links to a player's profile from the Fit finder open in a new browser tab (the shortlist's <a
+# target="_blank">, and a markdown link in the report header), so the search, weights, shortlist and
+# report here are never touched: the profile runs in its own session.
 
 
 def profile_link(name: str, player_id: int) -> str:
@@ -138,14 +138,16 @@ def request_section() -> None:
     st.text_area(
         "Describe the player you are looking for",
         key="request_text",
-        height=90,
+        height=68,  # about two lines
         placeholder="For example: a pressing number 9 who gets plenty of shots away",
     )
-    st.button("Find players", type="primary", on_click=_request_search)
-    st.caption("Or try an example:")
-    columns = st.columns(len(EXAMPLE_REQUESTS))
-    for column, (label, example) in zip(columns, EXAMPLE_REQUESTS):
-        column.button(label, on_click=_request_search, args=(example,), help=example, width="stretch")
+    # "Find players" and the examples (small, light tertiary buttons; the full request is in the tooltip)
+    # in one wrapping row.
+    with st.container(horizontal=True, gap="small", vertical_alignment="center", key="examples"):
+        st.button("Find players", type="primary", on_click=_request_search)
+        st.caption("or try an example:", width="content")
+        for label, example in EXAMPLE_REQUESTS:
+            st.button(label, type="tertiary", on_click=_request_search, args=(example,), help=example)
 
     if state.pop("search_requested", False):
         text = state.get("request_text", "").strip()
@@ -158,9 +160,12 @@ def request_section() -> None:
 
 
 def understood_section(outcome) -> None:
-    """Show how the request was understood, or why it was rejected."""
-    st.subheader("How the request was understood")
-    st.html(badges(status_badge("AI model" if outcome.source == "llm" else "Offline keyword rules")))
+    """Show how the request was understood, or why it was rejected: one heading row with the source badge,
+    then the notes in a smaller size (CSS .st-key-understood in src/theme.py)."""
+    with st.container(horizontal=True, gap="small", vertical_alignment="center"):
+        st.markdown("**How the request was understood**", width="content")
+        st.html(badges(status_badge("AI model" if outcome.source == "llm" else "Offline keyword rules")),
+                width="content")
     if outcome.fallback_reason:
         st.caption(f"The AI model was not used for this request: {outcome.fallback_reason} Searching again will retry it.")
     if outcome.status == "rejected":
@@ -171,28 +176,35 @@ def understood_section(outcome) -> None:
         st.markdown(f"- {note}")
 
 
-def pitch_and_group(pid: int) -> str | None:
+def _pitch_clicked(chart_key: str, group_key: str) -> None:
+    """Pitch callback: switch to the clicked zone's group (before the dropdown above the pitch is drawn)."""
+    clicked = group_from_selection(state.get(chart_key))
+    if clicked:
+        state[group_key] = clicked
+
+
+def pitch_and_group(conn, pid: int) -> str | None:
+    """The "Position group" row (label and a small dropdown, the keyboard way to choose) and the pitch."""
     key = f"group_{pid}"
-    group = state.get(key)
-    st.markdown("**Position group** — click a zone on the pitch to switch")
-    figure = style_figure(pitch_figure(group))
-    figure.update_layout(plot_bgcolor=CHART["pitch_fill"])  # style_figure clears the background; keep the grass
-    event = st.plotly_chart(
+    label_column, select_column = st.columns([1, 1], vertical_alignment="center")
+    label_column.markdown("**Position group**", help="Click a zone on the pitch, or choose from the list.")
+    # No index when the value is already in session state (Streamlit warns about both).
+    start = {} if key in state else {"index": None}
+    group = select_column.selectbox("Position group", OUTFIELD_GROUPS, key=key, placeholder="Pick a position",
+                                    label_visibility="collapsed", **start)
+    size = group_size(conn, group, state.get(f"min_{pid}", MINUTES_RANGE[0])) if group else None
+    figure = style_figure(pitch_figure(group, size))
+    figure.update_layout(plot_bgcolor=CHART["pitch_fill"])  # style_figure clears the background; keep the board
+    chart_key = f"pitch_{pid}_{group}"
+    st.plotly_chart(
         figure,
-        key=f"pitch_{pid}_{group}",
-        on_select="rerun",
+        key=chart_key,
+        on_select=partial(_pitch_clicked, chart_key, key),  # plotly_chart has no args=
         selection_mode="points",
         config={"displayModeBar": False},
         width="stretch",
     )
-    clicked = group_from_selection(event)
-    if clicked and clicked != group:
-        state[key] = clicked
-        st.rerun()
-    # No index when the value is already in session state (Streamlit warns about both).
-    start = {} if key in state else {"index": None}
-    return st.selectbox("Position group", OUTFIELD_GROUPS, key=key, placeholder="Pick a position",
-                        label_visibility="collapsed", **start)
+    return group
 
 
 def metric_explainer() -> None:
@@ -217,37 +229,42 @@ def metric_explainer() -> None:
                     st.caption(CHANCE_QUALITY_NOTE)
 
 
+# The "Relative importance" tooltip: what the sliders do and what the levels mean.
+IMPORTANCE_HELP = (
+    "The sliders set ratios between metrics; the percentage next to each slider is its actual weight in the "
+    "fit score.\n\n"
+    + "\n".join(f"- **{level}** = {meaning}" for level, meaning in IMPORTANCE_LEVELS.items())
+    + "\n\nOnly the ratios between metrics matter: setting all metrics to 3 or all to 5 gives the same result "
+    "(equal weight)."
+)
+
+
 def weight_controls(pid: int) -> tuple[dict[str, int], int]:
-    st.markdown("**Relative importance**")
-    st.caption("The sliders set ratios between metrics; the percentage next to each slider is its actual "
-               "weight in the fit score.")
-    with st.expander("What do the levels mean?"):
-        st.markdown("\n".join(f"- **{level}** = {meaning}" for level, meaning in IMPORTANCE_LEVELS.items()))
-        st.markdown("Only the ratios between metrics matter: setting all metrics to 3 or all to 5 gives the "
-                    "same result (equal weight). The percentages are the actual weights.")
-    st.caption(PER_90_CAPTION)
-    picker_column, explainer_column = st.columns([3, 2], vertical_alignment="bottom")
-    metrics = picker_column.multiselect(
+    """The metric picker (chips wrap, see src/theme.py), its explainer, the importance sliders, minimum minutes."""
+    metrics = st.multiselect(
         METRICS_LABEL,
         ALLOWED_METRICS,
         key=f"metrics_{pid}",
         max_selections=MAX_WEIGHTED_METRICS,
         format_func=lambda metric: SHORT_METRIC_NAMES[metric],
-        help=f"Choose up to {MAX_WEIGHTED_METRICS}. \"{EXPLAINER_TITLE}\" next to this list explains each one.",
+        help=f"Choose up to {MAX_WEIGHTED_METRICS}. \"{EXPLAINER_TITLE}\" below this list explains each "
+             f"one.\n\n{PER_90_CAPTION}",
     )
-    with explainer_column:
-        metric_explainer()
+    metric_explainer()
+    st.markdown("**Relative importance**", help=IMPORTANCE_HELP)
     sliders, share_slots = {}, {}
     for metric in metrics:
         key = f"w_{pid}_{metric}"
         if key not in state:
             state[key] = NEW_METRIC_WEIGHT
-        slider_column, share_column = st.columns([4, 1], vertical_alignment="bottom")
+        # One row per metric: name (explanation as its tooltip), slider, actual weight right-aligned.
+        name_column, slider_column, share_column = st.columns([2, 3, 0.6], vertical_alignment="center")
+        name_column.markdown(SHORT_METRIC_NAMES[metric], help=full_explanation(metric))
         sliders[metric] = slider_column.slider(METRIC_NAMES[metric], SLIDER_MIN, SLIDER_MAX, key=key,
-                                               help=full_explanation(metric))
+                                               help=full_explanation(metric), label_visibility="collapsed")
         share_slots[metric] = share_column.empty()
     for metric, share in weight_shares(sliders).items():
-        share_slots[metric].markdown(f"weight: **{share:.0%}**")
+        share_slots[metric].html(f'<div class="tf-weight">{share:.0%}</div>')
     min_minutes = st.slider("Minimum minutes played", *MINUTES_RANGE, step=MINUTES_STEP, key=f"min_{pid}")
     return sliders, min_minutes
 
@@ -293,13 +310,14 @@ def report_section(conn, fit_result, group: str, sliders: dict[str, int], min_mi
     table = fit_result.table
     options = {int(row["player_id"]): f"{int(row['rank'])}. {row['player']} ({format_teams(row['team'])})"
                for _, row in table.iterrows()}
-    player_id = st.selectbox("Player", list(options), format_func=options.get, key="report_player")
+    player_column, button_column = st.columns([3, 2], vertical_alignment="bottom")
+    player_id = player_column.selectbox("Player", list(options), format_func=options.get, key="report_player")
     parsed = state.get("parsed") if state.profile_source == BASIS_REQUEST else None
     request = request_for_report(state.get("parsed_text"), parsed, group, sliders)
     basis = report_basis(parsed, request)
     key = (player_id, group, tuple(sorted(sliders.items())), min_minutes, request)
     has_key, _ = model_status()
-    if st.button("Write scouting report", icon=":material/description:"):
+    if button_column.button("Write scouting report", icon=":material/description:", width="stretch"):
         spinner = "Writing the scouting report…" if has_key else "Writing the offline report…"
         with st.spinner(spinner):
             state.report = {
@@ -338,7 +356,8 @@ def report_section(conn, fit_result, group: str, sliders: dict[str, int], min_mi
             if paired and name == "weaknesses":
                 continue
             if paired and name == "strengths":
-                left, right = st.columns(2, gap="large")
+                # Side by side when each gets about 320 px, stacked otherwise (CSS in src/theme.py).
+                left, right = st.container(key="report_pair").columns(2, gap="large")
                 for column, key in ((left, "strengths"), (right, "weaknesses")):
                     with column.container(key=f"report_{key}"):
                         report_section_body(key, SECTION_TITLES[key], report.sections[key])
@@ -355,28 +374,8 @@ def report_section_body(name: str, title: str, value) -> None:
         st.markdown(capitalise(value))
 
 
-def render() -> None:
-    st.title("Fit finder")
-    st.caption("Describe the player you need, or build the profile yourself. The tool ranks the "
-               "Frauen-Bundesliga 2023/24 players in that position and can write a fact-checked report.")
-    request_section()
-    outcome = state.get("outcome")
-    if outcome is not None:
-        understood_section(outcome)
-
-    pid = state.parse_id
-    conn = get_connection()
-    st.subheader("Profile")
-    if state.profile_source == BASIS_REQUEST and state.get("replaced_manual"):
-        st.caption(REPLACED_MANUAL_CAPTION)
-    else:
-        st.caption("Describe the player above, or build the profile yourself: pick a position and add metrics.")
-    left, right = st.columns([2, 3], gap="large")
-    with left:
-        group = pitch_and_group(pid)
-    with right:
-        sliders, min_minutes = weight_controls(pid)
-
+def results_section(conn, group: str | None, sliders: dict[str, int], min_minutes: int) -> None:
+    """The right column: a hint until the profile is complete, then the shortlist, breakdown and report."""
     hint = profile_hint(group, sliders)
     if hint:
         note(hint)
@@ -394,33 +393,40 @@ def render() -> None:
         note(message)
         return
     st.caption(pool_caption(fit_result))
-    table = shortlist_table(fit_result)
-    # Each name links to her profile (opens in a new tab; the name is shown, the id is in the link).
-    table["Player"] = [profile_url(name, int(pid))
-                       for name, pid in zip(fit_result.table["player"], fit_result.table["player_id"])]
-    scores = fit_result.table["fit_score"].round(1).to_list()
-    table["Fit"] = [fit_label(score) for score in scores]
-    table.insert(table.columns.get_loc("Fit") + 1, "Fit score", scores)
-    st.dataframe(
-        table,
-        hide_index=True,
-        width="stretch",
-        column_config={
-            "Rank": st.column_config.NumberColumn(width="small"),
-            "Player": st.column_config.LinkColumn(display_text=PROFILE_LINK_NAME,
-                                                  help="Opens her Player Profile in a new tab."),
-            "Minutes": st.column_config.NumberColumn(format="%d"),
-            "Fit": st.column_config.TextColumn(width="small"),
-            "Fit score": st.column_config.ProgressColumn(format="%.1f", min_value=0, max_value=100,
-                                                         help="0–100: weighted share of the group she ranks above."),
-            "Flag": st.column_config.TextColumn(help="Under 900 minutes played: percentiles could move with more games."),
-        },
-    )
+    # Reserved for the "top 10 / 20 / all" control, directly above the table (empty for now, so no height).
+    st.container(key="shortlist_controls")
+    # The table with a watchlist star per row; a star click toggles her in this session (app/shared.py).
+    watched = frozenset(load_watchlist())
+    names = {int(pid): name for pid, name in zip(fit_result.table["player_id"], fit_result.table["player"])}
+    shortlist_component(shortlist_html(fit_result, PROFILE_HREF, watched), names)
     st.plotly_chart(breakdown_chart(fit_result, rank_texts(conn, group)), width="stretch",
                     config={"displayModeBar": False})
-    st.caption("A segment's maximum is the metric's weight (31% gives at most 31 points), "
-               "reached by the best player in the group.")
+    st.caption(breakdown_caption(fit_result.weights))
     report_section(conn, fit_result, group, sliders, min_minutes)
+
+
+def render() -> None:
+    st.title("Fit finder")
+    st.caption("Describe the player you need, or build the profile yourself. The tool ranks the "
+               "Frauen-Bundesliga 2023/24 players in that position and can write a fact-checked report.")
+    conn = get_connection()
+    # 1. Request band (full width)
+    request_section()
+    outcome = state.get("outcome")
+    if outcome is not None:
+        with st.container(key="understood"):
+            understood_section(outcome)
+    pid = state.parse_id
+    if state.profile_source == BASIS_REQUEST and state.get("replaced_manual"):
+        st.caption(REPLACED_MANUAL_CAPTION)
+    # 2. Profile band: the pitch beside the metrics and sliders
+    pitch_column, metrics_column = st.columns([40, 60], gap="medium")
+    with pitch_column:
+        group = pitch_and_group(conn, pid)
+    with metrics_column:
+        sliders, min_minutes = weight_controls(pid)
+    # 3. Results band (full width)
+    results_section(conn, group, sliders, min_minutes)
 
 
 try:

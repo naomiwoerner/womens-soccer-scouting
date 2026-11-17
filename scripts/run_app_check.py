@@ -55,6 +55,40 @@ def notes(at, panel: bool | None = None) -> list[str]:
     return found
 
 
+def shortlist_html(at) -> str:
+    """Return the HTML the Fit finder's shortlist component (app/shared.shortlist_component) was given."""
+    return " ".join(json.loads(element.proto.json) for element in at.get("bidi_component")
+                    if element.proto.component_name == "fit_finder_shortlist")
+
+
+def shortlist_rows(at) -> list[dict]:
+    """Return the Fit finder's HTML shortlist (src/fit_finder.shortlist_html) as one dict per row.
+
+    Keys: player_id, each column's text ("Rank", "Player", "Team", "Minutes", "Fit", "Fit score",
+    "Flag"), the star ("Watch": ★ or ☆) and its button's title, aria-label and data-watch id
+    ("star_title", "star_label", "star_id"), and, for the player, her link ("href") and its target
+    ("target"). Empty if no shortlist.
+    """
+    table = re.search(r'<table class="tf-shortlist">.*?</table>', shortlist_html(at), re.S)
+    if not table:
+        return []
+    rows = []
+    for player_id, cells in re.findall(r'<tr data-player-id="(\d+)">(.*?)</tr>', table.group(0), re.S):
+        row = {"player_id": int(player_id)}
+        for column, cell in re.findall(r'<td data-col="([^"]+)"[^>]*>(.*?)</td>', cells, re.S):
+            row[column] = unescape(re.sub(r"<[^>]+>", "", cell)).strip()
+            if column == "Player":
+                row["href"] = re.search(r'href="([^"]+)"', cell).group(1)
+                row["target"] = re.search(r'target="([^"]+)"', cell).group(1)
+            if column == "Watch":
+                row["star_title"] = re.search(r'title="([^"]+)"', cell).group(1)
+                row["star_label"] = unescape(re.search(r'aria-label="([^"]+)"', cell).group(1))
+                row["star_id"] = int(re.search(r'data-watch="(\d+)"', cell).group(1))
+                row["star_is_button"] = cell.lstrip().startswith('<button type="button"')
+        rows.append(row)
+    return rows
+
+
 def nav_titles(at) -> list[str]:
     """Return the navigation's page titles as this run built them (AppTest keeps them per run)."""
     return [page["page_name"] for page in at._registered_pages.values()]
@@ -156,6 +190,19 @@ def check_display(conn) -> None:
           ff.pool_caption(replace(at_900, eligible_players=7)) == "7 strikers with at least 900 minutes · all 7 shown")
     flagged = set(table.loc[table["Flag"] == ff.LIMITED_MINUTES_FLAG, "Player"])
     check("short flag text", ff.LIMITED_MINUTES_FLAG == "< 900 min")
+    check("breakdown caption names the first weighted metric and its weight (points round like the percentage)",
+          ff.breakdown_caption({"passes_completed": 0.3, "npxg": 0.7})
+          == "A segment's maximum is the metric's weight: completed passes has 30% of the weight, so it gives "
+             "at most 30 points, reached by the best player in the group."
+          and "has 31% of the weight, so it gives at most 31 points" in ff.breakdown_caption({"pressures": 0.3125}))
+    star_on = ff.star_button_html(7, "Lea Schüller", True)
+    star_off = ff.star_button_html(7, "Lea Schüller", False)
+    check("star buttons: real buttons with data-watch, ★/☆, tooltip and an aria-label naming her",
+          star_on.startswith('<button type="button" class="tf-star is-on" data-watch="7"')
+          and 'title="Remove from your watchlist"' in star_on and 'aria-label="Remove Lea Schüller from your watchlist"' in star_on
+          and star_on.endswith(">★</button>") and 'aria-pressed="true"' in star_on
+          and 'title="Add to your watchlist"' in star_off and 'aria-label="Add Lea Schüller to your watchlist"' in star_off
+          and star_off.endswith(">☆</button>") and "is-on" not in star_off)
     check("capitalise only the first letter", ff.capitalise("non-penalty expected goals (npxG): 0.73")
           == "Non-penalty expected goals (npxG): 0.73" and ff.capitalise("") == "" and ff.capitalise("A") == "A")
     check("plain-language note above the shortlist", "less dependable statistics" in (note or "")
@@ -286,9 +333,34 @@ def check_pitch() -> None:
     fills = [shape.fillcolor for shape in figure.layout.shapes if shape.fillcolor]
     check("the selected zone is highlighted", fills.count(pitch.SELECTED_FILL) == 1)
     from src.theme import CHART
-    check("pitch colours follow the theme: sage fill, white lines, teal selected zone",
-          (pitch.GRASS, pitch.LINES, pitch.SELECTED_FILL)
-          == (CHART["pitch_fill"], CHART["pitch_line"], CHART["pitch_selected"]))
+    check("pitch colours follow the theme: deep teal board, stripes, muted markings, dashed zones, labels, teal selection",
+          (pitch.GRASS, pitch.STRIPE, pitch.LINES, pitch.ZONE_EDGE, pitch.TEXT, pitch.SELECTED_FILL)
+          == (CHART["pitch_fill"], CHART["pitch_stripe"], CHART["pitch_line"], CHART["pitch_zone"],
+              CHART["pitch_label"], CHART["pitch_selected"])
+          and (CHART["pitch_fill"], CHART["pitch_stripe"], CHART["pitch_line"], CHART["pitch_zone"],
+               CHART["pitch_label"], CHART["pitch_selected"])
+          == ("#0E3B43", "#11434C", "#5E8A90", "#2C5C64", "#B8D6D8", "#12808A"))
+    shapes = figure.layout.shapes
+    stripes = [shape.fillcolor for shape in shapes if shape.fillcolor in (pitch.GRASS, pitch.STRIPE)]
+    zone_lines = [shape for shape in shapes if shape.line.color == pitch.ZONE_EDGE]
+    check("10 flat mowing stripes, alternating; dashed zone outlines under the markings",
+          stripes == [pitch.GRASS, pitch.STRIPE] * 5 and len(zone_lines) == sum(map(len, pitch.ZONES.values()))
+          and all(shape.line.dash and shape.layer == "below" for shape in zone_lines)
+          and all(shape.layer == "above" for shape in shapes if shape.line.color == pitch.LINES))
+    check("markings include both penalty arcs and the four corner arcs (as paths)",
+          sum(1 for shape in shapes if shape.type == "path") == 6)
+    sized = pitch.pitch_figure("Striker", 23)
+    texts = [annotation.text for annotation in sized.layout.annotations]
+    check("short labels; the selected zone shows the group size ('23 players') in white",
+          "Attacking mid" in texts and "Defensive mid" in texts and texts.count("Full backs") == 2
+          and any(t.startswith("Strikers<br>") and "23 players" in t for t in texts)
+          and all(a.font.color == pitch.SELECTED_TEXT for a in sized.layout.annotations if "23 players" in a.text)
+          and pitch.size_text(1) == "1 player")
+    full_backs = [a.text for a in pitch.pitch_figure("Full Back/Wing Back", 31).layout.annotations]
+    wingers = [a.text for a in pitch.pitch_figure("Attacking Midfield/Winger", 36).layout.annotations]
+    check("group size on both full-back flanks; for the attacking group only on 'Attacking mid'",
+          sum("31 players" in t for t in full_backs) == 2
+          and [t for t in wingers if "36 players" in t] == ["Attacking mid<br><span style='font-size:9.5px'>36 players</span>"])
     events = (
         ({"selection": {"points": [{"x": 34.5, "y": 100.5, "customdata": "Striker"}]}}, "Striker"),
         ({"selection": {"points": [{"x": 4.5, "y": 20.5, "customdata": ["Full Back/Wing Back"]}]}}, "Full Back/Wing Back"),
@@ -337,31 +409,57 @@ def check_page() -> None:
         check("pool caption above the table",
               any(c.value == "23 strikers with at least 600 minutes · top 10 shown" for c in at.caption))
         import re
-        links = list(at.dataframe[0].value["Player"])
-        parsed = [re.fullmatch(r"player_profile\?player=(\d+)#(.+)", str(link)) for link in links]
-        check("shortlist: every name links to her own profile (player_profile?player=<id>)",
-              len(links) == 10 and all(parsed)
-              and all(player_name(int(m.group(1))) == m.group(2) for m in parsed), str(links[:2]))
-        check("sliders explained: relative importance, actual weights, levels",
-              any(m.value == "**Relative importance**" for m in at.markdown)
-              and any(c.value.startswith("The sliders set ratios between metrics") for c in at.caption)
-              and any(m.value.startswith("weight: **") for m in at.markdown)
-              and any(e.label == "What do the levels mean?" for e in at.expander))
-        check("shortlist of 10 strikers", len(at.dataframe) == 1 and len(at.dataframe[0].value) == 10
+        rows = shortlist_rows(at)
+        parsed = [re.fullmatch(r"player_profile\?player=(\d+)", row["href"]) for row in rows]
+        check("shortlist: every name links to her own profile (player_profile?player=<id>), in a new tab",
+              len(rows) == 10 and all(parsed)
+              and all(player_name(int(m.group(1))) == row["Player"] for m, row in zip(parsed, rows))
+              and all(row["target"] == "_blank" for row in rows), str(rows[:1]))
+        check("shortlist is the HTML table with the same columns, not a dataframe",
+              not at.dataframe and set(rows[0]) >= set(ff.SHORTLIST_COLUMNS)
+              and ff.SHORTLIST_LAYOUT == (ff.STAR_COLUMN, *ff.SHORTLIST_COLUMNS)
+              and re.search(r"<thead><tr>" + "".join(
+                  f'<th data-col="{c}"[^>]*>{"" if c == ff.STAR_COLUMN else re.escape(c)}</th>'
+                  for c in ff.SHORTLIST_LAYOUT), shortlist_html(at)) is not None)
+        from src import watchlist
+
+        watched_now = set(watchlist.load_watchlist())
+        check("a star button first in every row: ★ if she is watched, ☆ if not, with matching tooltip and label",
+              all(row["star_is_button"] and row["star_id"] == row["player_id"]
+                  and row["Watch"] == ("★" if row["player_id"] in watched_now else "☆")
+                  and row["star_title"] == ("Remove from your watchlist" if row["player_id"] in watched_now
+                                            else "Add to your watchlist")
+                  and row["star_label"] == (f"Remove {row['Player']} from your watchlist"
+                                            if row["player_id"] in watched_now
+                                            else f"Add {row['Player']} to your watchlist")
+                  for row in rows), str(rows[:1]))
+        bidi = [e for e in at.get("bidi_component") if e.proto.component_name == "fit_finder_shortlist"]
+        check("the shortlist is a v2 component mounted in the page (not style-isolated), so the theme applies",
+              len(bidi) == 1 and bidi[0].proto.isolate_styles is False)
+        importance = [m for m in at.markdown if m.value == "**Relative importance**"]
+        check("sliders explained in the 'Relative importance' tooltip (ratios, levels); weights as '31%'",
+              len(importance) == 1 and "The sliders set ratios between metrics" in importance[0].proto.help
+              and all(f"**{level}** = {meaning}" in importance[0].proto.help
+                      for level, meaning in ff.IMPORTANCE_LEVELS.items())
+              and not any(c.value.startswith("The sliders set ratios between metrics") for c in at.caption)
+              and not any(e.label == "What do the levels mean?" for e in at.expander)
+              and not any(m.value.startswith("weight: **") for m in at.markdown)
+              and re.search(r'<div class="tf-weight">\d+%</div>', badge_html(at)) is not None)
+        check("shortlist of 10 strikers", len(rows) == 10
               and any("Shortlist: top 10 strikers" == s.value for s in at.subheader))
 
         pid = at.session_state["parse_id"]
-        first = at.dataframe[0].value["Player"].tolist()
+        first = [row["Player"] for row in rows]
         at.slider(key=f"w_{pid}_pressures").set_value(1).run()
         clean("weight change")
-        check("the shortlist updates when a weight changes", at.dataframe[0].value["Player"].tolist() != first)
+        check("the shortlist updates when a weight changes", [row["Player"] for row in shortlist_rows(at)] != first)
         check("edited weights: report will use the weights",
               any("report will describe the profile from the weights" in c.value for c in at.caption))
 
         at.slider(key=f"min_{pid}").set_value(1200).run()
         clean("minutes 1200")
-        check("minutes 1200 still lists players", len(at.dataframe[0].value) > 0
-              and (at.dataframe[0].value["Minutes"] >= 1200).all())
+        check("minutes 1200 still lists players", len(shortlist_rows(at)) > 0
+              and all(int(row["Minutes"]) >= 1200 for row in shortlist_rows(at)))
 
         at.selectbox(key=f"group_{pid}").set_value("Center Back").run()
         clean("group change")
@@ -384,7 +482,8 @@ def check_page() -> None:
               f"[{sheet['player']['name']}](player_profile?player={report_id})" in headers
               and player_name(report_id) == sheet["player"]["name"], str(headers))
         label = sheet["fit"]["label"].removesuffix(" fit")
-        html = badge_html(at)
+        # The report header only: the HTML shortlist table also shows every fit score.
+        html = re.sub(r'<table class="tf-shortlist">.*?</table>', "", badge_html(at), flags=re.S)
         check(f"report header: score {sheet['fit']['score']} large with '/ 100' and a '{label} fit' badge, shown once",
               f'<span class="tf-score-num">{sheet["fit"]["score"]}</span>' in html
               and '<span class="tf-score-max">/ 100</span>' in html and f">{label} fit</span>" in html
@@ -397,14 +496,14 @@ def check_page() -> None:
 
         at.multiselect(key=f"metrics_{pid}").set_value([]).run()
         clean("no metrics")
-        check("no metrics: hint instead of a shortlist", not at.dataframe
+        check("no metrics: hint instead of a shortlist", not shortlist_rows(at)
               and any("Add at least one metric" in n for n in notes(at)))
 
         at.text_area(key="request_text").input("We need a goalkeeper who is good with her feet").run()
         [b for b in at.button if b.label == "Find players"][0].click().run()
         clean("goalkeeper")
         check("goalkeeper: clear rejection; the profile is kept (no metrics, so a hint, no shortlist)",
-              any("Goalkeepers are excluded" in w.value for w in at.warning) and not at.dataframe)
+              any("Goalkeepers are excluded" in w.value for w in at.warning) and not shortlist_rows(at))
 
 
 
@@ -426,22 +525,23 @@ def check_manual_start() -> None:
         check("first load shows the pitch, group list, metric picker and minutes slider without a search",
               len(charts) == 1 and at.selectbox(key="group_0").value is None
               and at.multiselect(key="metrics_0").value == [] and at.slider(key="min_0").value == 600)
-        check("first load: hint, no shortlist", not at.dataframe
+        check("first load: hint, no shortlist", not shortlist_rows(at)
               and any("Pick a position on the pitch and add at least one metric" in n for n in notes(at)))
 
         at.selectbox(key="group_0").set_value("Striker").run()
         clean("group picked")
-        check("group only: asks for a metric", not at.dataframe
+        check("group only: asks for a metric", not shortlist_rows(at)
               and any("Add at least one metric" in n for n in notes(at)))
         at.multiselect(key="metrics_0").set_value(["npxg", "pressures"]).run()
         clean("metrics picked")
-        check("group and metrics: shortlist and chart appear", len(at.dataframe) == 1
-              and len(at.dataframe[0].value) == 10 and len(at.get("plotly_chart")) == 2
+        check("group and metrics: shortlist and chart appear", len(shortlist_rows(at)) == 10
+              and len(at.get("plotly_chart")) == 2
               and at.slider(key="w_0_npxg").value == ff.NEW_METRIC_WEIGHT)
         picker = at.multiselect(key="metrics_0")
-        check("picker: 'Performance metrics', per-90 caption, help pointing to the explainer",
+        check("picker: 'Performance metrics', help pointing to the explainer and saying per 90 (not a caption)",
               picker.proto.label == ff.METRICS_LABEL and ff.EXPLAINER_TITLE in picker.proto.help
-              and any(c.value == ff.PER_90_CAPTION for c in at.caption))
+              and ff.PER_90_CAPTION in picker.proto.help
+              and not any(c.value == ff.PER_90_CAPTION for c in at.caption))
         popovers = at.get("popover")
         check("explainer is a popover next to the picker, not an expander",
               len(popovers) == 1 and popovers[0].proto.popover.label == ff.EXPLAINER_TITLE
@@ -477,10 +577,18 @@ def check_manual_start() -> None:
               at.slider(key="w_0_npxg").proto.help == ff.full_explanation("npxg")
               and ff.METRIC_EXAMPLES["npxg"] in at.slider(key="w_0_npxg").proto.help
               and at.slider(key="w_0_pressures").proto.help == ff.METRIC_EXPLANATIONS["pressures"])
+        names = {m.value: m.proto.help for m in at.markdown}
+        check("one row per metric: short name (explanation as its tooltip) beside a slider with no visible label",
+              names.get(ff.SHORT_METRIC_NAMES["npxg"]) == ff.full_explanation("npxg")
+              and names.get(ff.SHORT_METRIC_NAMES["pressures"]) == ff.full_explanation("pressures")
+              and at.slider(key="w_0_npxg").proto.label_visibility.value
+              == at.slider(key="w_0_npxg").proto.label_visibility.COLLAPSED)
         check("manual profile: the report will use the position and weights",
               any(ff.BASIS_CAPTIONS[ff.BASIS_MANUAL] == c.value for c in at.caption))
-        check("chart caption explains a segment's maximum", any("A segment's maximum is the metric's weight" in c.value
-                                                                for c in at.caption))
+        check("chart caption uses the first weighted metric: npxG has 50% of the weight, at most 50 points",
+              any(c.value == "A segment's maximum is the metric's weight: non-penalty expected goals (npxG) has 50% "
+                             "of the weight, so it gives at most 50 points, reached by the best player in the group."
+                  for c in at.caption), str([c.value for c in at.caption if c.value.startswith("A segment")]))
         [b for b in at.button if b.label == "Write scouting report"][0].click().run()
         clean("manual report")
         check("manual profile: offline report written", "Offline template" in badge_html(at)
@@ -504,7 +612,7 @@ def check_manual_start() -> None:
         would_warn = ff.low_reliability_note({"npxg": 0.5, "np_shots": 0.5}, low_tiers) is not None
         shown = notes(at) + [c.value for c in at.caption] + [w.value for w in at.warning]
         check("all weight on less dependable metrics: the note would apply, but no warning box is shown",
-              would_warn and len(at.dataframe) == 1 and not any(phrase in text for text in shown))
+              would_warn and len(shortlist_rows(at)) > 0 and not any(phrase in text for text in shown))
 
 class FakeClock:
     """A clock the simulated slow calls move forward, so no check waits for real."""
@@ -666,17 +774,28 @@ def check_profile_page() -> None:
     print("10. Player Profile page (AppTest, offline mode)")
     from streamlit.testing.v1 import AppTest
 
+    import streamlit as streamlit_module
+
     from src import player_profile as pp
 
     with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as conn:
         ids = dict(conn.execute("SELECT player_name, player_id FROM player_season_p90").fetchall())
     conn.close()
+    # AppTest does not expose a dataframe's height, so record (rows, height) of every st.dataframe call.
+    table_heights: list[tuple[int, object]] = []
+    real_dataframe = streamlit_module.dataframe
+
+    def recording_dataframe(data=None, *args, **kwargs):
+        table_heights.append((0 if data is None else len(data), kwargs.get("height", "auto")))
+        return real_dataframe(data, *args, **kwargs)
+
     environment = {k: v for k, v in os.environ.items() if k not in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "LLM_PROVIDER")}
     with mock.patch.dict(os.environ, environment, clear=True), \
             mock.patch.object(llm, "SECRETS_PATH", PROJECT_ROOT / "no-such-dir" / "secrets.toml"), \
             mock.patch.object(llm, "call_llm", no_model_calls), \
             mock.patch.object(parser_module, "call_llm", no_model_calls), \
-            mock.patch.object(report_module, "call_llm", no_model_calls):
+            mock.patch.object(report_module, "call_llm", no_model_calls), \
+            mock.patch.object(streamlit_module, "dataframe", recording_dataframe):
         at = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=90).run()
         at.switch_page("views/player_profile.py").run()
         from src.clubs import alphabetical_key
@@ -753,6 +872,8 @@ def check_profile_page() -> None:
               and "FC Bayern München" in badge_html(at) and "Striker" in badge_html(at)
               and len(at.get("plotly_chart")) == 1 and len(at.dataframe) == 1 and len(at.dataframe[0].value) == 14
               and list(at.dataframe[0].value.columns) == list(pp.TABLE_COLUMNS))
+        check("overview table shows all 14 rows without an inner scrollbar (height='content')",
+              table_heights[-1:] == [(14, "content")], str(table_heights[-1:]))
         captions = [c.value for c in at.caption]
         check("small-group caption and lighter-slice caption; no less-dependable info box",
               any("Small comparison group: she is compared with only 23 strikers" in c for c in captions)
@@ -785,6 +906,8 @@ def check_profile_page() -> None:
         check("comparison: radar, axis-order caption and side-by-side table", len(at.get("plotly_chart")) == 1
               and any(c.value == pp.RADAR_CAPTION for c in at.caption) and len(at.dataframe) == 1
               and len(at.dataframe[0].value.columns) == 5)
+        check("comparison table shows all 14 rows without an inner scrollbar (height='content')",
+              table_heights[-1:] == [(14, "content")], str(table_heights[-1:]))
         side = at.dataframe[0].value
         check("comparison table: rank caption, ranks without 'of N'",
               any(c.value == "Ranks are out of 23 strikers" for c in at.caption)
