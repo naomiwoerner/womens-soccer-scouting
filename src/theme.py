@@ -248,6 +248,67 @@ _CSS = f"""
 .st-key-understood [data-testid="stMarkdownContainer"] p {{ font-size: 0.9rem; margin-bottom: 0; }}
 .tf-weight {{ text-align: right; font-weight: 600; color: {COLORS["primary"]}; font-variant-numeric: tabular-nums; }}
 
+/* Rank pill ("#2 / 23"): neutral, white with a thin border, tabular numbers; bold for the better rank */
+.tf-pill {{
+    display: inline-block; padding: 1px 8px; border-radius: 999px; border: 1px solid {COLORS["border"]};
+    background: {COLORS["surface"]}; color: {COLORS["text"]}; font-size: 0.8rem; line-height: 1.4;
+    font-variant-numeric: tabular-nums; white-space: nowrap; vertical-align: middle;
+}}
+.tf-pill.is-strong {{ font-weight: 700; color: {COLORS["primary"]}; border-color: {COLORS["text_secondary"]}; }}
+/* A metric's group-colour dot; a less dependable metric's name has a tooltip (title), shown by the cursor */
+.tf-dot {{ display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; vertical-align: 1px; }}
+.tf-metric-name[title] {{ cursor: help; }}
+/* KPI row on the Player profile: the small line under a number ("0 penalties", a rank pill) */
+.tf-kpi-sub {{ margin-top: -6px; font-size: 0.8rem; color: {COLORS["text_secondary"]}; }}
+
+/* Player profile, Overview: pizza and metric table in one wrapping row. They sit side by side only
+   where both fit (pizza at least 620 px, so it never shrinks; the table at its full width), otherwise
+   the table wraps under the pizza. */
+/* The flex items are the (unkeyed) layout wrappers around the keyed blocks, hence :has(). */
+.st-key-overview_row > [data-testid="stLayoutWrapper"]:has(> .st-key-overview_pizza) {{
+    flex: 1 1 620px !important; min-width: 620px;
+}}
+.st-key-overview_row > [data-testid="stLayoutWrapper"]:has(> .st-key-overview_table) {{
+    flex: 1 1 820px !important; min-width: min(820px, 100%);  /* the table's full width (longest row) */
+}}
+.st-key-overview_pizza, .st-key-overview_table {{ width: 100%; }}
+
+/* Metric table (Overview) and head-to-head (Compare): HTML tables, all 14 rows, centred at most 820 px */
+.tf-metrics-wrap, .tf-h2h-wrap {{ max-width: 820px; margin: 0 auto; }}
+.tf-metrics {{
+    width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.9rem; color: {COLORS["text"]};
+    border: 1px solid {COLORS["border"]}; border-radius: 12px; overflow: hidden; background: {COLORS["surface"]};
+    font-variant-numeric: tabular-nums;
+}}
+.tf-metrics th {{
+    background: {COLORS["sage"]}; font-weight: 500; text-align: left; padding: 8px 12px;
+    border-bottom: 1px solid {COLORS["border"]}; white-space: nowrap;
+}}
+.tf-metrics td {{ padding: 6px 12px; border-bottom: 1px solid {COLORS["border"]}; white-space: nowrap; }}
+.tf-metrics tbody tr:last-child td {{ border-bottom: none; }}
+.tf-metrics .tf-num {{ text-align: right; }}
+.tf-h2h {{ width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 0.9rem; color: {COLORS["text"]};
+           font-variant-numeric: tabular-nums; }}
+.tf-h2h col.v {{ width: 150px; }}
+.tf-h2h col.m {{ width: 270px; }}
+.tf-h2h th {{ font-family: Manrope, {FONT_FAMILY}; font-weight: 700; font-size: 0.95rem; padding: 4px 6px 8px;
+              border-bottom: 1px solid {COLORS["border"]}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+.tf-h2h th.a {{ text-align: left; }}
+.tf-h2h th.b {{ text-align: right; }}
+.tf-h2h td {{ padding: 6px 6px; border-bottom: 1px solid {COLORS["border"]}; white-space: nowrap; }}
+.tf-h2h tbody tr:last-child td {{ border-bottom: none; }}
+.tf-h2h-val {{ display: table-cell; }}
+.tf-h2h-val.a {{ text-align: left; }}
+.tf-h2h-val.b {{ text-align: right; }}
+.tf-h2h-value {{ display: inline-block; min-width: 3.4em; }}
+.tf-h2h-val.a .tf-h2h-value {{ margin-right: 6px; }}
+.tf-h2h-val.b .tf-h2h-value {{ margin-left: 6px; text-align: right; }}
+.tf-h2h-val.is-better .tf-h2h-value {{ font-weight: 700; color: {COLORS["primary"]}; }}
+/* min-width: a 3 px stub, so a player who ranks last (share 0) does not look like missing data */
+.tf-h2h-bar span {{ display: block; height: 8px; border-radius: 4px; min-width: 3px; }}
+.tf-h2h-bar.a span {{ margin-left: auto; }}
+.tf-h2h-metric {{ text-align: center; overflow: hidden; text-overflow: ellipsis; }}
+
 /* Report strengths / weaknesses: side by side while each gets about 320 px, stacked below that */
 .st-key-report_pair [data-testid="stHorizontalBlock"] {{ flex-wrap: wrap; row-gap: 8px; }}
 .st-key-report_pair [data-testid="stColumn"] {{ flex: 1 1 320px !important; min-width: 320px !important; width: auto !important; }}
@@ -414,6 +475,12 @@ def note_html(text: str, panel: bool = False) -> str:
 def note(text: str, panel: bool = False) -> None:
     """Show an inline note in place of st.info (hints, empty states). Keep st.error/st.warning for real errors."""
     st.html(note_html(text, panel))
+
+
+def rank_pill(text: str, strong: bool = False) -> str:
+    """Pill for a rank within the position group, e.g. rank_pill("#2 / 23"); strong=True makes it bold
+    (the better of two ranks). The text comes from src/player_profile.pill_rank."""
+    return f'<span class="tf-pill{" is-strong" if strong else ""}">{escape(text)}</span>'
 
 
 def section_label(text: str) -> str:

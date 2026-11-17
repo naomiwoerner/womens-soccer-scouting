@@ -65,6 +65,7 @@ from src.fit_finder import (
     weight_shares,
     write_report,
 )
+from src.hover import pad_template
 from src.pitch import group_from_selection, pitch_figure
 from src.player_profile import PROFILE_HREF
 from src.report import SECTION_TITLES, rank_texts
@@ -284,7 +285,9 @@ def breakdown_chart(fit_result, ranks: dict[int, dict[str, str]]) -> go.Figure:
                 orientation="h",
                 marker={"color": SEGMENT_COLORS[index % len(SEGMENT_COLORS)], "line": {"color": "white", "width": 2}},
                 customdata=rows["rank_phrase"],
-                hovertemplate="<b>%{y}</b><br>" + METRIC_NAMES[metric] + ": %{x:.1f} points · %{customdata}<extra></extra>",
+                # Same hover frame as the other charts (style_figure), with the shared padding (src/hover.py).
+                hovertemplate=pad_template("<b>%{y}</b><br>" + METRIC_NAMES[metric]
+                                           + ": %{x:.1f} points · %{customdata}<extra></extra>"),
             )
         )
     totals = fit_result.table.set_index("player")["fit_score"]
