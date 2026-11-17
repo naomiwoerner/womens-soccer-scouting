@@ -898,8 +898,27 @@ def check_profile_page() -> None:
               and watch.label == ("★ Watching" if ids["Lea Schüller"] in load_watchlist() else "☆ Watch"), watch.label)
         at.button_group(key="profile_view").set_value("Season").run()
         clean("switch to the Season view")
-        check("season view: timeline, marker caption, no stats row", len(at.get("plotly_chart")) == 1
-              and any(c.value.startswith(pp.SEASON_CAPTION) for c in at.caption) and not at.metric)
+        chooser = at.multiselect(key="profile_season_metrics")
+        check("season view: timeline, marker caption, no stats row; metric box defaults to her strongest and weakest "
+              "area (npxG, dribbles), one small chart each, the 'single matches vary' caption",
+              len(at.get("plotly_chart")) == 3
+              and any(c.value.startswith(pp.SEASON_CAPTION) for c in at.caption) and not at.metric
+              and chooser.value == ["npxg", "successful_dribbles"] and chooser.max_selections == pp.MAX_SEASON_METRICS
+              and any(c.value == pp.SEASON_METRICS_CAPTION for c in at.caption), str(chooser.value))
+        chooser.set_value(["xa", "pressures", "aerial_duels_won", "key_passes"]).run()
+        clean("choose four metrics")
+        check("four metrics: four small charts under the minutes chart", len(at.get("plotly_chart")) == 5)
+        at.button_group(key="profile_view").set_value("Overview").run()
+        at.button_group(key="profile_view").set_value("Season").run()
+        clean("leave the Season view and come back")
+        check("the metric choice is kept when switching views",
+              at.multiselect(key="profile_season_metrics").value == ["xa", "pressures", "aerial_duels_won", "key_passes"])
+        at.multiselect(key="profile_season_metrics").set_value([]).run()
+        clean("clear the metrics")
+        check("no metric: the inline note instead of empty space, only the minutes chart",
+              pp.SEASON_METRICS_HINT in notes(at) and len(at.get("plotly_chart")) == 1
+              and not any(c.value == pp.SEASON_METRICS_CAPTION for c in at.caption), str(notes(at)))
+        at.multiselect(key="profile_season_metrics").set_value(["npxg"]).run()
         at.button_group(key="profile_view").set_value("Similar players").run()
         clean("switch to the Similar players view")
         similar_html = badge_html(at)
