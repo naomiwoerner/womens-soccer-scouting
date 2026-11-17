@@ -157,6 +157,16 @@ _CSS = f"""
     [data-testid="stNumberInputContainer"], :is([data-testid="stSelectbox"], [data-testid="stMultiSelect"]) [role="group"]):focus-within {{
     border-color: {COLORS["accent"]} !important;
 }}
+/* The club filter popover on Player profiles sits in a row with selectboxes: same white field, also when
+   disabled (no position group yet; Streamlit makes it transparent), same height and corners. */
+.st-key-club_filter [data-testid="stPopoverButton"] {{
+    background-color: {COLORS["surface"]} !important;
+    border: 1px solid {COLORS["border"]} !important;
+    min-height: 2.5rem; border-radius: 0.5rem;
+}}
+.st-key-club_filter [data-testid="stPopoverButton"]:not(:disabled):is(:hover, :focus-visible) {{
+    border-color: {COLORS["accent"]} !important;
+}}
 [data-testid="stNumberInputContainer"] :is(input, button) {{ background-color: {COLORS["surface"]}; }}
 [data-testid="stNumberInputContainer"] button:hover {{ background-color: {COLORS["accent"]}; color: #FFFFFF; }}
 

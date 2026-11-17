@@ -81,7 +81,7 @@ def club_filter(active: bool = True) -> list[str] | None:
     """Show the club popover (greyed out until a group is chosen); return the clubs, or None for all."""
     choices = profile_club_choices()
     label = clubs_label(state[ALL_CLUBS_KEY], state[CLUBS_KEY])
-    with st.popover(label, icon=":material/shield:", width="stretch", disabled=not active,
+    with st.popover(label, icon=":material/shield:", width="stretch", disabled=not active, key="club_filter",
                     help=None if active else "Choose a position group first."):
         st.checkbox("Show players from all clubs", key=ALL_CLUBS_KEY, on_change=_all_clubs_changed)
         st.pills("Clubs", choices, key=CLUBS_KEY, selection_mode="multi", format_func=club_name,
