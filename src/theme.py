@@ -111,6 +111,15 @@ _INFO_ICON_PATH = (
 )
 _INFO_ICON_URI = "data:image/svg+xml," + quote(
     f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="{_INFO_ICON_PATH}"/></svg>')
+# Material Symbols "arrow_upward" / "arrow_downward" for level badges (level_badge(..., icon=)),
+# also drawn as CSS masks for the same reason.
+_ARROW_PATHS = {
+    "up": "M11 20V7.825l-5.6 5.6L4 12l8-8 8 8-1.4 1.425-5.6-5.6V20h-2Z",
+    "down": "M11 4v12.175l-5.6-5.6L4 12l8 8 8-8-1.4-1.425-5.6 5.6V4h-2Z",
+}
+_ARROW_URIS = {name: "data:image/svg+xml," + quote(
+    f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="{path}"/></svg>')
+    for name, path in _ARROW_PATHS.items()}
 
 # ---------------------------------------------------------------------------
 # CSS
@@ -288,6 +297,12 @@ _CSS = f"""
     white-space: nowrap; vertical-align: middle;
 }}
 .tf-badges {{ display: flex; flex-wrap: wrap; gap: 6px; }}
+/* Arrow icon inside a level badge (level_badge(..., icon="up"/"down")); takes the badge's text colour */
+.tf-icon {{ flex: 0 0 auto; width: 13px; height: 13px; background-color: currentColor; }}
+.tf-icon-up {{ -webkit-mask: url("{_ARROW_URIS["up"]}") center / contain no-repeat;
+               mask: url("{_ARROW_URIS["up"]}") center / contain no-repeat; }}
+.tf-icon-down {{ -webkit-mask: url("{_ARROW_URIS["down"]}") center / contain no-repeat;
+                 mask: url("{_ARROW_URIS["down"]}") center / contain no-repeat; }}
 .tf-muted {{ color: {COLORS["text_secondary"]}; font-size: 0.85rem; }}
 
 /* Small uppercase section label (sidebar watchlist, dashboard panels, report eyebrow) */
@@ -373,9 +388,14 @@ def fit_badge(label: str, score: float | None = None) -> str:
     return _badge_html(text, style)
 
 
-def level_badge(level: str, text: str) -> str:
-    """Badge for a level vs. the group: level is 'above', 'middle' or 'below'."""
-    return _badge_html(text, LEVEL_STYLES.get(level, STATUS_STYLES["neutral"]))
+def level_badge(level: str, text: str, icon: str | None = None) -> str:
+    """Badge for a level vs. the group: level is 'above', 'middle' or 'below'.
+
+    icon "up" or "down" adds a small Material arrow before the text (e.g. a card's strongest and
+    weakest area).
+    """
+    prefix = f'<span class="tf-icon tf-icon-{icon}" aria-hidden="true"></span>' if icon in _ARROW_PATHS else ""
+    return _badge_html(text, LEVEL_STYLES.get(level, STATUS_STYLES["neutral"]), prefix)
 
 
 def status_badge(text: str, kind: str = "neutral") -> str:

@@ -8,7 +8,7 @@ The app's distinctive feature is transparency: every number shows where it comes
 
 Five rules:
 1. **A metric always has its group color**: in the pizza, the metric picker, the report and the compare view. Shooting slate blue #3D6280, Creating chances terracotta #C0704A, Passing teal #12808A, Carrying ochre #B7902F, Defending plum #7A4E7E (METRIC_GROUP_COLORS).
-2. **Every number carries its context.** A metric value never appears without its rank pill ("#4 / 31") and, where it matters, a level badge (level_badge()). This replaces explanatory sentences.
+2. **Every number carries its context.** A performance metric value (one of the 14 ranked metrics) never appears without its rank pill ("#4 / 31") and, where it matters, a level badge (level_badge()). This replaces explanatory sentences.
 3. **Numbers first, prose second.** Structured values go in tables, badges and bars. Prose is only for interpretation (report summary, playing style). Keep captions under charts to one short line, or move them into a tooltip.
 4. **Every player name is a link** that opens the player profile (shortlist row, report header, similar players, watchlist, compare).
 5. **No visible Streamlit defaults:**
@@ -20,7 +20,7 @@ Five rules:
 
 | Role | Hex | Use |
 |---|---|---|
-| Primary (deep teal) | #0E3B43 | Sidebar, headings, key numbers |
+| Primary (deep teal) | #0E3B43 | Sidebar, headings, key numbers, card headers |
 | Accent (teal) | #12808A | Primary buttons, links, sliders, selected states. Never as a large background |
 | Accent hover | #0E6B74 | Hover on teal buttons (darker, keeps white text readable) |
 | Background | #F5F7F6 | Page |
@@ -59,6 +59,7 @@ Use fit_badge(), level_badge() and status_badge() from src/theme.py; never hand-
 - **Watchlist:** a star toggle everywhere ("☆ Watch" / "★ Watching") that shows its current state; not a primary button. The text characters ☆ and ★ are the one allowed exception to the no-emoji rule; don't replace them with Material icons.
 - **Filters** on one row use the same component style.
 - **Panels:** st.container(border=True, key="panel_<name>"): white, 12px corners, very soft shadow.
+- **Player cards** (Player profiles rows, Watchlist grid, Similar players): white, 1px #DCE3E1 border, 12px corners. Deep teal header with the name (white, Manrope 700, ~15px), "club · flag nationality" (#9FCFD3, ~12px, long club names wrap) and the ☆/★ watchlist star in light teal on the right. White body: goals and assists as two numbers (Manrope 700, ~18px, deep teal) with labels under them; minutes and matches with a 4px minutes bar (sage track, teal fill, her minutes over one club's full season); strongest and weakest area as level_badge pills ("above" with an up arrow, "below" with a down arrow). The whole card opens the profile; on Similar players the card has no link or star and the "Open profile" and "Compare" buttons sit under it.
 - **Tables:** st.dataframe with column_config (for example ProgressColumn for fit scores), or a styled HTML table when a cell needs pills, badges or segmented bars. Sage header.
 - **Icons:** Material icons only (:material/name:). No emoji, except the ☆/★ watchlist stars and country flags next to a nationality (via nationality_text()).
 - **Hover:** only interactive elements react (buttons, links, navigation, table rows, chart elements). Static panels never move.
@@ -76,4 +77,4 @@ Use fit_badge(), level_badge() and status_badge() from src/theme.py; never hand-
 
 ## Avoid
 
-Gradients (including fade-outs on cut-off cards), decorative imagery in analytical views, more than one primary button per view, emoji, hover motion on static elements, colorful categorical palettes outside the metric groups, every metric as its own card, animated counters, horizontal carousels for browsing players.
+Gradients (including fade-outs on cut-off cards), decorative imagery in analytical views, more than one primary button per view, emoji, hover motion on static elements, colorful categorical palettes outside the metric groups, every metric as its own card, animated counters, fade-outs on sideways-scrolling card rows.

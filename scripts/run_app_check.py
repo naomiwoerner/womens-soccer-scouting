@@ -894,6 +894,15 @@ def check_profile_page() -> None:
         clean("switch to the Season view")
         check("season view: timeline, marker caption, no stats row", len(at.get("plotly_chart")) == 1
               and any(c.value.startswith(pp.SEASON_CAPTION) for c in at.caption) and not at.metric)
+        at.button_group(key="profile_view").set_value("Similar players").run()
+        clean("switch to the Similar players view")
+        similar_html = badge_html(at)
+        similar_buttons = [b.label for b in at.main.button if b.key and b.key.startswith("similar_")]
+        check("similar players: the new card (no stretched link, no star), 'Closest on' and both buttons under each",
+              similar_html.count('class="pp-card is-static"') == 5 and 'class="pp-open"' not in similar_html
+              and 'class="pp-watch' not in similar_html and similar_html.count('class="pp-head"') == 5
+              and sum(c.value.startswith("Closest on:") for c in at.caption) == 5
+              and similar_buttons == ["Open profile", "Compare"] * 5, str(similar_buttons[:2]))
         # The comparison box sits under the "Compare" view, which replaces the pizza and table.
         at.button_group(key="profile_view").set_value("Compare").run()
         clean("switch to the Compare view")
@@ -1078,7 +1087,7 @@ def check_watchlist_page() -> None:
         check("navigation title shows the count: 'Watchlist (2)'", "Watchlist (2)" in nav_titles(at))
         check("cards in the order added (Lea Schüller, then Alexandra Popp), as a wrapping grid",
               'class="pp-grid"' in html and "pp-row" not in html.split("</style>")[-1]
-              and html.count('class="pp-card"') == 2 and html.index("Lea Schüller") < html.index("Alexandra Popp"))
+              and html.count('class="pp-card has-star"') == 2 and html.index("Lea Schüller") < html.index("Alexandra Popp"))
         check("each card opens her Player Profile page, not ?player= on this page",
               all(f'class="pp-open" href="player_profile?player={pid}"' in html for pid in (lea, popp))
               and 'href="?player=' not in html)
@@ -1097,7 +1106,7 @@ def check_watchlist_page() -> None:
         check("the star removes her: file, toast, page and navigation count update",
               watchlist.load_watchlist() == [popp]
               and any("Lea Schüller removed from your watchlist" in t.value for t in at.toast)
-              and html.count('class="pp-card"') == 1 and "Lea Schüller" not in html.split("</style>")[-1]
+              and html.count('class="pp-card has-star"') == 1 and "Lea Schüller" not in html.split("</style>")[-1]
               and "Watchlist (1)" in nav_titles(at))
 
 

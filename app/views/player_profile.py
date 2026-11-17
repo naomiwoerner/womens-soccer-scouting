@@ -48,6 +48,7 @@ from src.player_profile import (
     radar_figure,
     rank_caption,
     season_numbers,
+    similar_card_html,
     timeline_figure,
     valid_choice,
 )
@@ -268,10 +269,12 @@ def similar(profile: dict) -> None:
     if not players:
         note("No similar players found.")
         return
+    # The same player card as the lists (no stretched link, no star), with the two actions under it.
+    cards = {c["player_id"]: c for row in profile_card_data(tuple(o["player_id"] for o in players)).values()
+             for c in row}
     for column, other in zip(st.columns(len(players)), players):
-        with column.container(border=True, key=f"panel_similar_{other['player_id']}"):
-            st.markdown(f"**{other['name']}**")
-            st.caption(f"{other['clubs']}  \n{other['nationality']}")
+        with column.container(key=f"similar_{other['player_id']}", gap="small"):
+            st.html(similar_card_html(cards[other["player_id"]]))
             st.caption(f"Closest on: {other['closest'][0]} and {other['closest'][1]}")
             st.button("Open profile", key=f"similar_open_{other['player_id']}", on_click=_open_player,
                       args=(other["player_id"],), width="stretch")

@@ -336,8 +336,44 @@ def check_cards(conn: sqlite3.Connection) -> None:
           and page.count("Add to your watchlist:") == 167)
     check("the card still opens her profile; no initials circle",
           all(f'href="?player={pid}"' in page for pid in ids) and "pp-initials" not in page)
-    check("star icons are CSS masks (st.html strips inline svg)", "<svg" not in page.split("</style>")[-1]
-          and "mask" in pp.CARD_CSS)
+    check("stars are the ☆ / ★ characters (no svg, no icon masks), ★ only for watched players",
+          "<svg" not in page.split("</style>")[-1] and "mask" not in pp.CARD_CSS
+          and page.count(f'>{pp.STAR_ON}</a>') == 1 and page.count(f'>{pp.STAR_OFF}</a>') == 167)
+    check("no fade-out on the sideways-scrolling rows and no teal bar along the card's top edge",
+          "gradient" not in pp.CARD_CSS and "border-top" not in pp.CARD_CSS and "--accent" not in page
+          and "overflow-x: auto" in pp.CARD_CSS)
+    counts = {int(pid): (int(g), int(a)) for pid, g, a in
+              conn.execute("SELECT player_id, goals, assists FROM player_season_p90").fetchall()}
+    cards = [card for row in rows.values() for card in row]
+    check("goals and assists on every card come from player_season_p90",
+          len(cards) == 168 and all((card["goals"], card["assists"]) == counts[card["player_id"]] for card in cards))
+    club_matches = pp.season_matches_per_club(conn)
+    check("minutes bar: her minutes over one club's season (22 matches x 90, from the data), capped at 100%",
+          club_matches == 22 and pp.minutes_share(990, 22) == 0.5 and pp.minutes_share(5000, 22) == 1.0
+          and all(abs(card["minutes_share"] - min(1.0, float(card["minutes"]) / (22 * 90))) <= 0.5 / (22 * 90) + 1e-12
+                  for card in cards))  # the card shows minutes rounded to whole numbers
+    popp = next(card for card in cards if card["name"] == "Alexandra Popp")
+    one = pp._card_html(popp, True)
+    from src.theme import LEVEL_STYLES
+    check("card: deep teal header (name; club · flag nationality), goals/assists, '1,367 min' and '19 matches'",
+          '<div class="pp-head"><div class="pp-name">Alexandra Popp</div>'
+          '<div class="pp-sub">VfL Wolfsburg · <span class="pp-nat">🇩🇪 Germany</span></div></div>' in one
+          and "<b>7</b><span>goals</span>" in one and "<b>8</b><span>assists</span>" in one
+          and "<span>1,367 min</span><span>19 matches</span>" in one and 'style="width:69.0%"' in one
+          and "background: #0E3B43" in pp.CARD_CSS and "color: #9FCFD3" in pp.CARD_CSS, one[:400])
+    check("strongest and weakest as level pills (theme colours) with up and down arrows",
+          f'background:{LEVEL_STYLES["above"]["bg"]};color:{LEVEL_STYLES["above"]["fg"]}' in one
+          and f'background:{LEVEL_STYLES["below"]["bg"]};color:{LEVEL_STYLES["below"]["fg"]}' in one
+          and 'tf-icon-up" aria-hidden="true"></span>Shots</span>' in one
+          and 'tf-icon-down" aria-hidden="true"></span>Pressures</span>' in one)
+    moved = next(card for card in cards if " / " in card["clubs"] or "," in card["clubs"])
+    check("long club names (players who changed clubs) wrap instead of being cut off",
+          moved["clubs"] in pp._card_html(moved) and "text-overflow" not in pp.CARD_CSS.split(".pp-sub")[1].split("}")[0],
+          moved["clubs"])
+    similar = pp.similar_card_html(popp)
+    check("similar-players card: same card without the stretched link and the star",
+          'class="pp-card is-static"' in similar and "pp-open" not in similar.split("</style>")[-1]
+          and "pp-watch" not in similar.split("</style>")[-1] and "<b>7</b><span>goals</span>" in similar)
     check("no back query: plain ?watch=<id> links", f'href="?watch={ids[0]}"' in pp.cards_html(rows, watched))
 
 

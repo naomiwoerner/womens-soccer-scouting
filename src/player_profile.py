@@ -434,8 +434,6 @@ def text_problems(texts: list[str], allow_percent: bool) -> list[str]:
 CARD_GROUPS = ("Striker", "Attacking Midfield/Winger", "Defensive/Central Midfield", "Full Back/Wing Back",
                "Center Back")
 assert sorted(CARD_GROUPS) == sorted(OUTFIELD_GROUPS)
-# One accent for every row (design system: no colourful palettes outside the metric groups).
-GROUP_COLORS = dict.fromkeys(CARD_GROUPS, "#12808A")
 # Short, bracket-free skill names for the cards' strongest and weakest area.
 CARD_METRIC_LABELS = {
     "npxg": "Expected goals",
@@ -507,15 +505,41 @@ GROUP_HEADINGS = {
 }
 
 
+def season_matches_per_club(conn: sqlite3.Connection) -> int:
+    """Return how many league matches a club plays in the season (22 in the Frauen-Bundesliga 2023/24),
+    from the matches table: the most matches any club played."""
+    row = conn.execute(
+        """
+        SELECT MAX(n) FROM (
+            SELECT team, COUNT(*) AS n FROM (
+                SELECT home_team_id AS team FROM matches UNION ALL SELECT away_team_id FROM matches
+            ) GROUP BY team
+        )
+        """
+    ).fetchone()
+    return int(row[0] or 0)
+
+
+def minutes_share(minutes: float, club_matches: int) -> float:
+    """Return her minutes as a share of one club's full season (club_matches x 90), capped at 1."""
+    possible = club_matches * 90
+    return min(1.0, max(0.0, float(minutes) / possible)) if possible else 0.0
+
+
 def card_rows(conn: sqlite3.Connection, players: pd.DataFrame) -> dict[str, list[dict]]:
     """Return the landing cards per group (in CARD_GROUPS order, A-Z as in players).
 
     Each card: player_id, name, initials, clubs, group, minutes, matches,
-    nationality, and the card labels of her strongest and weakest areas,
-    chosen with the same rule as the reports' first strongest and weakest
-    area (src.fit.strongest_first / weakest_first).
+    nationality, goals and assists (player_season_p90), minutes_share (her
+    minutes over one club's full season, for the card's bar), and the card
+    labels of her strongest and weakest areas, chosen with the same rule as
+    the reports' first strongest and weakest area (src.fit.strongest_first /
+    weakest_first).
     """
     countries = dict(conn.execute("SELECT player_id, country FROM players").fetchall())
+    counts = {int(pid): (int(goals), int(assists)) for pid, goals, assists in
+              conn.execute("SELECT player_id, goals, assists FROM player_season_p90").fetchall()}
+    club_matches = season_matches_per_club(conn)
     percentiles = pd.read_sql_query("SELECT * FROM player_percentiles", conn).set_index("player_id")
     rows: dict[str, list[dict]] = {group: [] for group in CARD_GROUPS}
     for player in players.itertuples(index=False):
@@ -533,6 +557,9 @@ def card_rows(conn: sqlite3.Connection, players: pd.DataFrame) -> dict[str, list
             "matches": f"{int(player.matches)}",
             "nationality": nationality_text(countries.get(pid) or ""),
             "country": COUNTRY_NAMES.get(countries.get(pid) or "", countries.get(pid) or ""),
+            "goals": counts.get(pid, (0, 0))[0],
+            "assists": counts.get(pid, (0, 0))[1],
+            "minutes_share": minutes_share(player.minutes, club_matches),
             "strongest": CARD_METRIC_LABELS[strongest_first(percentile_of)[0]],
             "weakest": CARD_METRIC_LABELS[weakest_first(percentile_of)[0]],
         })
@@ -540,96 +567,115 @@ def card_rows(conn: sqlite3.Connection, players: pd.DataFrame) -> dict[str, list
 
 
 CARD_GAP = 14
-# The Material "star" and "star_border" icons, drawn by CSS masks: st.html strips inline <svg>.
-_STAR_PATHS = {
-    "on": "M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z",
-    "off": "M22 9.24l-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24zM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4z",
-}
-_STAR_MASKS = {state: "url(\"data:image/svg+xml," + quote(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
-                                                       f'<path d="{path}"/></svg>') + "\")"
-               for state, path in _STAR_PATHS.items()}
+# Card colours from the design system (src/theme.py; not imported at module level, so this module stays
+# free of Streamlit). The pills use theme.level_badge, imported where the card is built.
+CARD_HEAD = "#0E3B43"      # deep teal header
+CARD_HEAD_TEXT = "#9FCFD3"  # light teal: club, nationality and the star on the header
 CARD_CSS = """
 <style>
 .pp-row-title { margin: 1.2rem 0 0.2rem; font-weight: 600; font-size: 1.05rem; }
 .pp-row-title span { font-weight: 400; opacity: 0.65; margin-left: 0.45rem; font-size: 0.92rem; }
-/* The row scrolls sideways. The mask fades the right edge (works on light and dark themes,
-   since it fades whatever is there); the padding leaves room for the hover lift and shadow. */
+/* The row scrolls sideways (no fade-out at the edge: the cut-off last card shows there is more);
+   the padding leaves room for the hover shadow. */
 .pp-row { display: flex; align-items: stretch; gap: 14px; overflow-x: auto; overflow-y: hidden;
           scroll-snap-type: x proximity; padding: 10px 6px 14px 4px;
-          -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 56px), transparent 100%);
-          mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 56px), transparent 100%);
           scrollbar-width: thin; scrollbar-color: rgba(128, 128, 128, 0.55) transparent; }
 .pp-row::-webkit-scrollbar { height: 8px; }
 .pp-row::-webkit-scrollbar-thumb { background: rgba(128, 128, 128, 0.55); border-radius: 4px; }
 .pp-row::-webkit-scrollbar-track { background: rgba(128, 128, 128, 0.12); border-radius: 4px; }
 .pp-card { flex: 0 0 calc((100% - 3 * 14px) / 3.5); min-width: 220px; max-width: 320px; box-sizing: border-box;
-           position: relative; scroll-snap-align: start; display: flex; flex-direction: column; gap: 4px; overflow: hidden;
-           padding: 14px 16px 13px; border-radius: 12px; text-decoration: none !important; color: inherit !important;
-           border: 1px solid #DCE3E1; border-top: 4px solid var(--accent);
-           background: #FFFFFF; cursor: pointer;
-           transition: transform 120ms ease, box-shadow 120ms ease, background 120ms ease; }
+           position: relative; scroll-snap-align: start; display: flex; flex-direction: column; overflow: hidden;
+           border-radius: 12px; border: 1px solid #DCE3E1; background: #FFFFFF;
+           text-decoration: none !important; color: inherit !important; cursor: pointer;
+           transition: transform 120ms ease, box-shadow 120ms ease, border-color 120ms ease; }
 .pp-card:last-child { margin-right: 48px; }
 /* Wrapping grid (Watchlist page): same cards, no sideways scrolling. */
 .pp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; padding: 6px 0 14px; }
 .pp-grid .pp-card { flex: none; min-width: 0; max-width: none; }
 .pp-grid .pp-card:last-child { margin-right: 0; }
-.pp-card:hover { transform: translateY(-3px); border-color: #12808A;
-                 box-shadow: 0 5px 14px rgba(14, 59, 67, 0.12); }
+/* A single card in a column (Similar players): no link over it, so it does not react to hover. */
+.pp-card.is-static { flex: none; min-width: 0; max-width: none; cursor: default; }
+.pp-card.is-static:last-child { margin-right: 0; }
+.pp-card:not(.is-static):hover { transform: translateY(-3px); border-color: #12808A;
+                                 box-shadow: 0 5px 14px rgba(14, 59, 67, 0.12); }
 /* The whole card opens the profile: a link stretched over it. The star sits above that link. */
 .pp-open { position: absolute; inset: 0; z-index: 1; border-radius: 12px; }
-.pp-watch { position: absolute; top: 8px; right: 8px; z-index: 2; width: 32px; height: 32px; border-radius: 50%;
-            display: flex; align-items: center; justify-content: center; color: #8A9799 !important;
+/* Header: deep teal block with the name, "club · nationality" and the star */
+.pp-head { background: CARD_HEAD; padding: 12px 14px 11px; display: flex; flex-direction: column; gap: 3px; }
+.pp-card.has-star .pp-head { padding-right: 44px; }
+.pp-name { color: #FFFFFF; font-family: Manrope, Inter, sans-serif; font-weight: 700; font-size: 15px;
+           line-height: 1.3; overflow-wrap: anywhere; }
+.pp-sub { color: CARD_HEAD_TEXT; font-size: 12px; line-height: 1.35; overflow-wrap: anywhere; }
+.pp-nat { white-space: nowrap; }
+.pp-watch { position: absolute; top: 8px; right: 8px; z-index: 2; width: 30px; height: 30px; border-radius: 50%;
+            display: flex; align-items: center; justify-content: center; font-size: 19px; line-height: 1;
+            color: CARD_HEAD_TEXT !important; text-decoration: none !important;
             transition: background 120ms ease, color 120ms ease; }
-.pp-watch:hover { background: #E5ECEA; color: #12808A !important; }
-.pp-watch.is-on { color: #12808A !important; }
-.pp-watch::before { content: ""; width: 20px; height: 20px; background-color: currentColor;
-                    -webkit-mask: STAR_OFF center / contain no-repeat; mask: STAR_OFF center / contain no-repeat; }
-.pp-watch.is-on::before { -webkit-mask-image: STAR_ON; mask-image: STAR_ON; }
-/* Two lines reserved for every name, so the lines below start at the same height on every card;
-   the right padding keeps long names clear of the star. */
-.pp-name { min-width: 0; padding-right: 30px; margin-bottom: 2px; font-weight: 600; font-size: 1rem; line-height: 1.25; height: 2.5em;
-           overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
-           overflow-wrap: anywhere; }
-.pp-line { font-size: 0.84rem; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pp-details { opacity: 0.72; }
-.pp-areas { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(128, 128, 128, 0.2);
-            display: flex; flex-direction: column; gap: 3px; }
-/* Fixed width (fits "STRONGEST") plus a gap, so both skill names start at the same position. */
-.pp-label { display: inline-block; width: 7.4em; margin-right: 0.7em; vertical-align: baseline;
-            font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.6; }
-.pp-skill { font-weight: 600; }
+.pp-watch:hover { background: rgba(255, 255, 255, 0.12); color: #FFFFFF !important; }
+/* Body: goals and assists, minutes and matches with the minutes bar, strongest and weakest pills */
+.pp-body { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; }
+.pp-stats { display: flex; gap: 28px; }
+.pp-stat { display: flex; flex-direction: column; }
+.pp-stat b { font-family: Manrope, Inter, sans-serif; font-weight: 700; font-size: 18px; line-height: 1.15;
+             color: #0E3B43; font-variant-numeric: tabular-nums; }
+.pp-stat span, .pp-time { font-size: 12px; color: #5F6B6D; }
+.pp-time { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; margin-bottom: 4px; }
+.pp-bar { height: 4px; border-radius: 2px; background: #E5ECEA; overflow: hidden; }
+.pp-bar span { display: block; height: 100%; background: #12808A; border-radius: 2px; }
+.pp-areas { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.pp-areas .tf-badge { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 </style>
-""".replace("STAR_OFF", _STAR_MASKS["off"]).replace("STAR_ON", _STAR_MASKS["on"])
+""".replace("CARD_HEAD_TEXT", CARD_HEAD_TEXT).replace("CARD_HEAD", CARD_HEAD)
 
-
-
-
+STAR_ON, STAR_OFF = "★", "☆"  # the same characters as the shortlist (the design system's one emoji exception)
 PROFILE_HREF = "player_profile?player="  # the Player Profile page, from any other page
 
 
-def _card_html(card: dict, watched: bool = False, back_query: str = "", profile_href: str = "?player=") -> str:
-    """One card. The card opens profile_href + <id>; the star links to ?watch=<id> plus back_query
-    (the list's filters, so they survive the reload)."""
+def _card_html(card: dict, watched: bool = False, back_query: str = "", profile_href: str | None = "?player=",
+               star: bool = True) -> str:
+    """One player card: a deep teal header (name; "club · nationality"; the watchlist star) and a white
+    body (goals and assists, minutes and matches with a minutes bar, strongest and weakest area as
+    level pills).
+
+    The whole card opens profile_href + <id> (no link when profile_href is None); the star links to
+    ?watch=<id> plus back_query (the list's filters, so they survive the reload). star=False leaves it out.
+    """
+    from src.theme import level_badge
+
     e = html.escape
+    pid, name = card["player_id"], e(card["name"])
+    link = (f'<a class="pp-open" href="{profile_href}{pid}" target="_self" '
+            f'aria-label="Open the profile of {name}"></a>') if profile_href is not None else ""
     action = "Remove from your watchlist" if watched else "Add to your watchlist"
-    star = (f'<a class="pp-watch{" is-on" if watched else ""}" href="?watch={card["player_id"]}{e(back_query)}" '
-            f'target="_self" title="{action}" aria-label="{action}: {e(card["name"])}"></a>')
-    details = " · ".join(part for part in (card["nationality"], f"{card['minutes']} minutes",
-                                            f"{card['matches']} matches") if part)
+    watch = (f'<a class="pp-watch{" is-on" if watched else ""}" href="?watch={pid}{e(back_query)}" '
+             f'target="_self" title="{action}" aria-label="{action}: {name}">{STAR_ON if watched else STAR_OFF}</a>'
+             if star else "")
+    # Club names wrap; the flag and the country stay together on one line.
+    sub = " · ".join(part for part in (e(card["clubs"]),
+                                       f'<span class="pp-nat">{e(card["nationality"])}</span>' if card["nationality"]
+                                       else "") if part)
+    minutes = int(float(card["minutes"]))
+    matches = int(card["matches"])
+    classes = "pp-card" + (" has-star" if star else "") + ("" if profile_href is not None else " is-static")
     return (
-        f'<div class="pp-card" style="--accent: {GROUP_COLORS[card["group"]]}">'
-        f'<a class="pp-open" href="{profile_href}{card["player_id"]}" target="_self" '
-        f'aria-label="Open the profile of {e(card["name"])}"></a>{star}'
-        f'<div class="pp-name" title="{e(card["name"])}">{e(card["name"])}</div>'
-        f'<div class="pp-line" title="{e(card["clubs"])}">{e(card["clubs"])}</div>'
-        f'<div class="pp-line pp-details" title="{e(details)}">{e(details)}</div>'
-        f'<div class="pp-areas">'
-        f'<div class="pp-line" title="Strongest area: {e(card["strongest"])}"><span class="pp-label">Strongest</span>'
-        f'<span class="pp-skill">{e(card["strongest"])}</span></div>'
-        f'<div class="pp-line" title="Weakest area: {e(card["weakest"])}"><span class="pp-label">Weakest</span>'
-        f'<span class="pp-skill">{e(card["weakest"])}</span></div>'
-        "</div></div>"
+        f'<div class="{classes}">{link}{watch}'
+        f'<div class="pp-head"><div class="pp-name">{name}</div><div class="pp-sub">{sub}</div></div>'
+        '<div class="pp-body">'
+        f'<div class="pp-stats"><div class="pp-stat"><b>{int(card["goals"])}</b><span>goals</span></div>'
+        f'<div class="pp-stat"><b>{int(card["assists"])}</b><span>assists</span></div></div>'
+        f'<div><div class="pp-time"><span>{minutes:,} min</span><span>{matches} match{"" if matches == 1 else "es"}</span></div>'
+        f'<div class="pp-bar" title="{card["minutes_share"]:.0%} of a full season\'s minutes">'
+        f'<span style="width:{card["minutes_share"] * 100:.1f}%"></span></div></div>'
+        f'<div class="pp-areas" aria-label="Strongest and weakest area">'
+        f'{level_badge("above", card["strongest"], icon="up")}{level_badge("below", card["weakest"], icon="down")}'
+        "</div></div></div>"
     )
+
+
+def similar_card_html(card: dict) -> str:
+    """One card for Similar players: the same card without the stretched link and the star (the
+    "Open profile" and "Compare" buttons under it do that job, in the same session)."""
+    return CARD_CSS + _card_html(card, profile_href=None, star=False)
 
 
 def cards_html(rows: dict[str, list[dict]], watched: frozenset[int] = frozenset(), back_query: str = "") -> str:
