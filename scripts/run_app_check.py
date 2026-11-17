@@ -866,11 +866,12 @@ def check_profile_page() -> None:
               and [metric for metric, _ in metric_rows] == list(pp.PIZZA_ORDER)
               and all(f'data-col="{c}"' in metric_rows[0][1] for c in pp.TABLE_COLUMNS), str(len(metric_rows)))
         cells = dict(re.findall(r'<td data-col="([^"]+)"[^>]*>(.*?)</td>', metric_rows[0][1], re.S))
-        check("metric table row: group-colour dot, 'less dependable' tag, rank pill '#1 / 23', level badge",
+        check("metric table row: group-colour dot, a 'less dependable' tooltip on the name (no tag), pill '#1 / 23', level badge",
               f'<span class="tf-dot" style="background:{pp.CATEGORY_COLORS["Shooting"]}"></span>' in cells["Metric"]
-              and '<span class="tf-tag">less dependable</span>' in cells["Metric"]
+              and f'<span class="tf-metric-name" title="{pp.LESS_DEPENDABLE_TOOLTIP}">' in cells["Metric"]
+              and "tf-tag" not in page and "less dependable</span>" not in cells["Metric"]
               and cells["Rank"] == '<span class="tf-pill">#1 / 23</span>' and "above the group</span>" in cells["Level"]
-              and sum('<span class="tf-tag">' in row for _, row in metric_rows) == 7, str(cells)[:300])
+              and sum(f'title="{pp.LESS_DEPENDABLE_TOOLTIP}"' in row for _, row in metric_rows) == 7, str(cells)[:300])
         captions = [c.value for c in at.caption]
         check("small-group caption; no rank caption, no lighter-slice caption under the pizza, no info box",
               any("Small comparison group: she is compared with only 23 strikers" in c for c in captions)

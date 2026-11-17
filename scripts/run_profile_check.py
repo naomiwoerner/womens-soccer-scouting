@@ -381,9 +381,12 @@ def check_season_numbers(conn: sqlite3.Connection, tiers: dict[str, str]) -> Non
           hover_pad.pad_template("<b>A</b><br>B<extra></extra>")
           == f"{hover_pad.EDGE_LINE}<br>\u00a0\u00a0<b>A</b>\u00a0\u00a0<br>\u00a0\u00a0B\u00a0\u00a0<br>{hover_pad.EDGE_LINE}<extra></extra>")
     page = pp.metric_table_html(profile)
-    check("metric table HTML: 14 rows in pizza order, 7 'less dependable' tags, pills and level badges",
+    check("metric table HTML: 14 rows in pizza order, 'less dependable' tooltips (no tags) on the low-reliability names, pills, badges",
           re.findall(r'<tr data-metric="(\w+)">', page) == list(pp.PIZZA_ORDER)
-          and page.count('<span class="tf-tag">') == sum(r["reliability"] == "low" for r in profile["metrics"])
+          and page.count(f'title="{pp.LESS_DEPENDABLE_TOOLTIP}"') == sum(r["reliability"] == "low" for r in profile["metrics"]) == 7
+          and pp.LESS_DEPENDABLE_TOOLTIP == "Less dependable: varies a lot over one season" and "tf-tag" not in page
+          and all((f'title="{pp.LESS_DEPENDABLE_TOOLTIP}"' in row) == (r["reliability"] == "low")
+                  for row, r in zip(re.findall(r'<tr data-metric="\w+">(.*?)</tr>', page, re.S), profile["metrics"]))
           and page.count('<span class="tf-pill">') == 14 and page.count('class="tf-badge"') == 14)
     from src.theme import _CSS as theme_css
     check("head-to-head bars keep a 3px stub, so a player who ranks last does not look like missing data",

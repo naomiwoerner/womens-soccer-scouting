@@ -69,6 +69,8 @@ LEVEL_KINDS = {LEVEL_BELOW: "below", LEVEL_MIDDLE: "middle", LEVEL_ABOVE: "above
 LEVEL_TEXT_COLORS = {"above": "#237447", "middle": "#5F6B6D", "below": "#8E5D14"}
 SECONDARY_TEXT = "#5F6B6D"
 HOVER_VARIES = "varies a lot over one season"  # the extra hover line for less dependable metrics
+# Tooltip on a less dependable metric's name in the metric table (no tag in the table itself).
+LESS_DEPENDABLE_TOOLTIP = f"{LESS_DEPENDABLE_BADGE.capitalize()}: {HOVER_VARIES}"
 # One line under the pizza; the rings and the lighter slices are explained in its tooltip (PIZZA_HELP).
 # The pizza has no labels on its rings (they would sit on the slices), so the tooltip names the levels.
 PIZZA_CAPTION = "Each slice shows the share of her position group she ranks above (longer is better)."
@@ -374,15 +376,19 @@ def metric_rows(profile: dict) -> list[dict]:
 
 
 def _metric_name_html(name: str, color: str, less_dependable: bool = False) -> str:
-    tag = f'<span class="tf-tag">{html.escape(LESS_DEPENDABLE_BADGE)}</span>' if less_dependable else ""
-    return f'<span class="tf-dot" style="background:{color}"></span>{html.escape(name)}{tag}'
+    """A metric's name after its group-colour dot; a less dependable metric gets a tooltip on the name
+    (LESS_DEPENDABLE_TOOLTIP) instead of a tag."""
+    title = f' title="{html.escape(LESS_DEPENDABLE_TOOLTIP)}"' if less_dependable else ""
+    return (f'<span class="tf-dot" style="background:{color}"></span>'
+            f'<span class="tf-metric-name"{title}>{html.escape(name)}</span>')
 
 
 def metric_table_html(profile: dict) -> str:
     """Return the Overview's metric table as HTML (styles: .tf-metrics in src/theme.py).
 
-    In pizza order: metric name with its group-colour dot (and a grey "less dependable" tag for the
-    low-reliability metrics), per-90 value, rank as a pill ("#2 / 23") and level as a level badge.
+    In pizza order: metric name with its group-colour dot (a low-reliability metric has the tooltip
+    "Less dependable: varies a lot over one season" on its name), per-90 value, rank as a pill ("#2 / 23")
+    and level as a level badge.
     Each row carries data-metric and each cell data-col, so checks can read it back.
     """
     from src.theme import level_badge, rank_pill

@@ -255,12 +255,9 @@ _CSS = f"""
     font-variant-numeric: tabular-nums; white-space: nowrap; vertical-align: middle;
 }}
 .tf-pill.is-strong {{ font-weight: 700; color: {COLORS["primary"]}; border-color: {COLORS["text_secondary"]}; }}
-/* A metric's group-colour dot, and the grey "less dependable" tag after its name */
+/* A metric's group-colour dot; a less dependable metric's name has a tooltip (title), shown by the cursor */
 .tf-dot {{ display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; vertical-align: 1px; }}
-.tf-tag {{
-    display: inline-block; margin-left: 8px; padding: 0 6px; border-radius: 4px; background: {COLORS["sage"]};
-    color: {COLORS["text_secondary"]}; font-size: 0.72rem; line-height: 1.5; vertical-align: 1px; white-space: nowrap;
-}}
+.tf-metric-name[title] {{ cursor: help; }}
 /* KPI row on the Player profile: the small line under a number ("0 penalties", a rank pill) */
 .tf-kpi-sub {{ margin-top: -6px; font-size: 0.8rem; color: {COLORS["text_secondary"]}; }}
 
