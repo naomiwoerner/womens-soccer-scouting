@@ -51,7 +51,7 @@ from src.player_profile import (
     timeline_figure,
     valid_choice,
 )
-from src.theme import dossier_html, initials, style_figure
+from src.theme import dossier_html, initials, note, style_figure
 
 logger = logging.getLogger(__name__)
 state = st.session_state
@@ -81,7 +81,7 @@ def club_filter(active: bool = True) -> list[str] | None:
     """Show the club popover (greyed out until a group is chosen); return the clubs, or None for all."""
     choices = profile_club_choices()
     label = clubs_label(state[ALL_CLUBS_KEY], state[CLUBS_KEY])
-    with st.popover(label, icon=":material/shield:", width="stretch", disabled=not active,
+    with st.popover(label, icon=":material/shield:", width="stretch", disabled=not active, key="club_filter",
                     help=None if active else "Choose a position group first."):
         st.checkbox("Show players from all clubs", key=ALL_CLUBS_KEY, on_change=_all_clubs_changed)
         st.pills("Clubs", choices, key=CLUBS_KEY, selection_mode="multi", format_func=club_name,
@@ -182,7 +182,7 @@ def list_from_link() -> None:
 def start_list(group: str, clubs: list[str] | None, players) -> None:
     """Show the matching players as cards, with the table (row click opens a profile) in an expander."""
     if players.empty:
-        st.info(no_players_message(group, state[ALL_CLUBS_KEY], state[CLUBS_KEY]))
+        note(no_players_message(group, state[ALL_CLUBS_KEY], state[CLUBS_KEY]))
         return
     st.caption(start_caption(len(players), group, state[ALL_CLUBS_KEY], state[CLUBS_KEY]))
     cards(players, group)
@@ -266,7 +266,7 @@ def similar(profile: dict) -> None:
     st.caption(SIMILAR_CAPTION)
     players = profile_similar(profile["player_id"])
     if not players:
-        st.info("No similar players found.")
+        note("No similar players found.")
         return
     for column, other in zip(st.columns(len(players)), players):
         with column.container(border=True, key=f"panel_similar_{other['player_id']}"):
@@ -295,7 +295,7 @@ def comparison(profile: dict) -> None:
         return
     other = profile_data(int(other_id))
     if other is None:
-        st.info("That player is no longer in the data.")
+        note("That player is no longer in the data.")
         return
     st.plotly_chart(style_figure(radar_figure(profile, other)), width="stretch", config={"displayModeBar": False})
     st.caption(RADAR_CAPTION)
@@ -304,7 +304,7 @@ def comparison(profile: dict) -> None:
 
 
 def render() -> None:
-    st.title("Player Profile")
+    st.title("Player profiles")
     st.caption("One player's 14 performance metrics, ranked within her position group "
                "(players with at least 600 minutes, Frauen-Bundesliga 2023/24).")
     if not DB_PATH.exists():

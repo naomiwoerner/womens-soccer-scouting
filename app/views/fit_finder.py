@@ -68,6 +68,7 @@ from src.theme import (
     METRIC_GROUP_COLORS,
     SEGMENT_COLORS,
     badges,
+    note,
     score_html,
     section_label,
     status_badge,
@@ -150,7 +151,7 @@ def request_section() -> None:
         text = state.get("request_text", "").strip()
         if not text:
             state.pop("outcome", None)
-            st.info("Type a short description of the player you need, or pick one of the examples.")
+            note("Type a short description of the player you need, or pick one of the examples.")
             return
         with st.spinner("Reading the request…"):
             _start_controls(parse(text))
@@ -355,7 +356,7 @@ def report_section_body(name: str, title: str, value) -> None:
 
 
 def render() -> None:
-    st.title("Tactical-Fit Finder")
+    st.title("Fit finder")
     st.caption("Describe the player you need, or build the profile yourself. The tool ranks the "
                "Frauen-Bundesliga 2023/24 players in that position and can write a fact-checked report.")
     request_section()
@@ -378,7 +379,7 @@ def render() -> None:
 
     hint = profile_hint(group, sliders)
     if hint:
-        st.info(hint, icon=":material/touch_app:")
+        note(hint)
         return
     try:
         requirement = requirement_from_controls(group, sliders, min_minutes)
@@ -390,7 +391,7 @@ def render() -> None:
     st.subheader(f"Shortlist: top {SHORTLIST_SIZE} {GROUP_LABELS[group]}")
     message = empty_shortlist_message(fit_result)
     if message:
-        st.info(message)
+        note(message)
         return
     st.caption(pool_caption(fit_result))
     table = shortlist_table(fit_result)

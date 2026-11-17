@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="236" height="32" viewBox="0 0 236 32">
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="32" viewBox="0 0 200 32">
   <rect width="32" height="32" rx="8" fill="#12808A"/>
   <circle cx="16" cy="16" r="9" fill="none" stroke="#FFFFFF" stroke-width="2"/>
   <circle cx="16" cy="16" r="4.5" fill="none" stroke="#FFFFFF" stroke-width="2"/>
   <circle cx="16" cy="16" r="1.6" fill="#FFFFFF"/>
-  <text x="42" y="21.5" font-family="Inter, -apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#FFFFFF" letter-spacing="-0.2">Tactical-Fit Finder</text>
+  <text x="42" y="21.5" font-family="Inter, -apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="18" font-weight="600" fill="#FFFFFF" letter-spacing="-0.2">Tactical-Fit Finder</text>
 </svg>

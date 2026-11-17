@@ -24,7 +24,8 @@ from app.shared import apply_watch_link, model_status, watchlist_entries  # noqa
 from src.theme import apply_theme  # noqa: E402
 from src.watchlist import load_watchlist  # noqa: E402
 
-st.set_page_config(page_title="Women's Soccer Scouting", page_icon=":material/sports_soccer:", layout="wide")
+st.set_page_config(page_title="Women's Soccer Scouting", page_icon=":material/sports_soccer:", layout="wide",
+                   initial_sidebar_state="expanded")
 apply_theme()
 apply_watch_link()  # before the navigation, so "Watchlist (N)" counts a star clicked just now
 
@@ -43,12 +44,10 @@ pages = {
 navigation = st.navigation(pages)
 
 def sidebar() -> None:
-    """Model status and data source (the watchlist has its own page)."""
+    """Offline status (only when no key works) and data source. The active model is named on About the data."""
     with st.sidebar:
         has_key, label = model_status()
-        if has_key:
-            st.caption(f":material/smart_toy: Model: {label}")
-        else:
+        if not has_key:
             st.caption(f":material/cloud_off: {label}")
         st.caption("Data: StatsBomb open data, Frauen-Bundesliga 2023/24.")
 

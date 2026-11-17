@@ -59,7 +59,7 @@ Use fit_badge(), level_badge() and status_badge() from src/theme.py; never hand-
 - **Filters** on one row use the same component style.
 - **Panels:** st.container(border=True, key="panel_<name>"): white, 12px corners, very soft shadow.
 - **Tables:** st.dataframe with column_config (for example ProgressColumn for fit scores), or a styled HTML table when a cell needs pills, badges or segmented bars. Sage header.
-- **Icons:** Material icons only (:material/name:). No emoji, including flags (use the country name or a three-letter code) (except the ☆/★ watchlist stars).
+- **Icons:** Material icons only (:material/name:). No emoji, except the ☆/★ watchlist stars and country flags next to a nationality (via nationality_text()).
 - **Hover:** only interactive elements react (buttons, links, navigation, table rows, chart elements). Static panels never move.
 
 ## Charts (Plotly)

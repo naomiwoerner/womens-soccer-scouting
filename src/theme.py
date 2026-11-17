@@ -3,9 +3,10 @@
 Colors, fonts and most component styles come from `.streamlit/config.toml`.
 This module adds what the config cannot do:
 
-* a small CSS layer (button transitions, white panels, badges, headings),
+* a small CSS layer (button transitions, white panels and inputs, badges,
+  headings, hidden table toolbars),
 * the sidebar logo,
-* HTML badges for fit labels, levels and statuses,
+* HTML badges for fit labels, levels and statuses, and inline notes,
 * fixed chart colors for Plotly figures.
 
 Call ``apply_theme()`` once in ``app/app.py`` before ``pg.run()``; it then
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 from html import escape
 from pathlib import Path
+from urllib.parse import quote
 
 import streamlit as st
 
@@ -95,6 +97,17 @@ FONT_FAMILY = "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
 
 _ASSETS = Path(__file__).resolve().parent.parent / "app" / "assets"
 
+# Material Symbols "info" (outlined) for inline notes. st.html strips <svg> elements, so the icon is
+# drawn as a CSS mask (a data URI) on the note's ::before and takes the note's text colour.
+_INFO_ICON_PATH = (
+    "M11 17h2v-6h-2v6Zm1-8q.425 0 .713-.288T13 8q0-.425-.288-.713T12 7q-.425 0-.713.288T11 8q0 .425.288.713T12 9Zm0 "
+    "13q-2.075 0-3.9-.788t-3.175-2.137T2.788 15.9 2 12t.788-3.9 2.137-3.175T8.1 2.788 12 2t3.9.788 3.175 2.137T21.213 "
+    "8.1 22 12t-.788 3.9-2.137 3.175-3.175 2.138T12 22Zm0-2q3.35 0 5.675-2.325T20 12t-2.325-5.675T12 4 6.325 6.325 4 "
+    "12t2.325 5.675T12 20Z"
+)
+_INFO_ICON_URI = "data:image/svg+xml," + quote(
+    f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="{_INFO_ICON_PATH}"/></svg>')
+
 # ---------------------------------------------------------------------------
 # CSS
 # ---------------------------------------------------------------------------
@@ -133,7 +146,52 @@ _CSS = f"""
     box-shadow: 0 1px 2px rgba(14, 59, 67, 0.06);
 }}
 
-/* Buttons in the dark sidebar (watchlist remove, CSV download): outlined on the sidebar colour */
+/* Inputs: white with a 1 px border (the config's sage secondaryBackgroundColor is for panels, not inputs).
+   Selectbox, multiselect, text input, text area and number input (Streamlit 1.67 test ids), also in dialogs. */
+:is([data-testid="stTextInputRootElement"], [data-testid="stTextAreaRootElement"],
+    [data-testid="stNumberInputContainer"], :is([data-testid="stSelectbox"], [data-testid="stMultiSelect"]) [role="group"]) {{
+    background-color: {COLORS["surface"]} !important;
+    border: 1px solid {COLORS["border"]} !important;
+}}
+:is([data-testid="stTextInputRootElement"], [data-testid="stTextAreaRootElement"],
+    [data-testid="stNumberInputContainer"], :is([data-testid="stSelectbox"], [data-testid="stMultiSelect"]) [role="group"]):focus-within {{
+    border-color: {COLORS["accent"]} !important;
+}}
+/* The club filter popover on Player profiles sits in a row with selectboxes: same white field, also when
+   disabled (no position group yet; Streamlit makes it transparent), same height and corners. */
+.st-key-club_filter [data-testid="stPopoverButton"] {{
+    background-color: {COLORS["surface"]} !important;
+    border: 1px solid {COLORS["border"]} !important;
+    min-height: 2.5rem; border-radius: 0.5rem;
+}}
+.st-key-club_filter [data-testid="stPopoverButton"]:not(:disabled):is(:hover, :focus-visible) {{
+    border-color: {COLORS["accent"]} !important;
+}}
+[data-testid="stNumberInputContainer"] :is(input, button) {{ background-color: {COLORS["surface"]}; }}
+[data-testid="stNumberInputContainer"] button:hover {{ background-color: {COLORS["accent"]}; color: #FFFFFF; }}
+
+/* Dataframe toolbar (search, download, fullscreen): hidden in analytical views,
+   kept only on the Explore the data table (key="explore_table"). */
+[data-testid="stElementContainer"]:not(.st-key-explore_table):has([data-testid="stDataFrame"])
+    [data-testid="stElementToolbar"] {{ display: none; }}
+
+/* Inline note (see note() below): replaces st.info boxes */
+.tf-note {{
+    display: flex; align-items: flex-start; gap: 8px; margin: 2px 0;
+    color: {COLORS["text_secondary"]}; font-size: 0.9rem; line-height: 1.45;
+}}
+.tf-note::before {{
+    content: ""; flex: 0 0 16px; width: 16px; height: 16px; margin-top: 2px; background-color: currentColor;
+    -webkit-mask: url("{_INFO_ICON_URI}") center / contain no-repeat;
+    mask: url("{_INFO_ICON_URI}") center / contain no-repeat;
+}}
+.tf-note-panel {{
+    background: {COLORS["sage"]}; border-left: 3px solid {COLORS["accent"]};
+    border-radius: 0 8px 8px 0; padding: 10px 14px; color: {COLORS["text"]};
+}}
+.tf-note-panel::before {{ background-color: {COLORS["accent"]}; }}
+
+/* Buttons in the dark sidebar: outlined on the sidebar colour */
 [data-testid="stSidebar"] [data-testid="stBaseButton-secondary"] {{
     background-color: transparent; color: #E3EDEC; border-color: #24565F;
 }}
@@ -251,6 +309,18 @@ def status_badge(text: str, kind: str = "neutral") -> str:
     """Badge for statuses: 'neutral', 'verified' (adds a check mark) or 'error'."""
     prefix = "✓ " if kind == "verified" else ""
     return _badge_html(text, STATUS_STYLES.get(kind, STATUS_STYLES["neutral"]), prefix)
+
+
+def note_html(text: str, panel: bool = False) -> str:
+    """Return an inline note: info icon and secondary text, no fill (or, with panel=True, a sage panel with a
+    3 px teal left border). Plain text only; it is escaped."""
+    css_class = "tf-note tf-note-panel" if panel else "tf-note"
+    return f'<div class="{css_class}"><span>{escape(text)}</span></div>'
+
+
+def note(text: str, panel: bool = False) -> None:
+    """Show an inline note in place of st.info (hints, empty states). Keep st.error/st.warning for real errors."""
+    st.html(note_html(text, panel))
 
 
 def section_label(text: str) -> str:
