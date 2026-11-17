@@ -41,7 +41,7 @@ Use fit_badge(), level_badge() and status_badge() from src/theme.py; never hand-
 
 ## Typography
 
-- Inter only, loaded through .streamlit/config.toml. Sentence case everywhere (page titles too, e.g. "Player profile"). No all-caps except small sidebar section headers and small field labels (CLUB, POSITION).
+- Headings in Manrope 600, body and numbers in Inter 400 (as currently set up); no other fonts. Sentence case everywhere (page titles too, e.g. "Player profile"). No all-caps except small sidebar section headers and small field labels (CLUB, POSITION).
 - Four sizes only: page title 28px/600 deep teal; section 18px/600; body 15px/400; meta 13px/400 secondary text.
 - Small top padding on pages (about 1.5rem); no large empty space above the title.
 - Tabular numerals for numbers in metrics and tables.
@@ -55,11 +55,11 @@ Use fit_badge(), level_badge() and status_badge() from src/theme.py; never hand-
 ## Components
 
 - **Buttons:** one height (38px), 8px corners. One primary (teal) button per view; everything else secondary (white, outlined). Prefer icon buttons over rows of full-width buttons.
-- **Watchlist:** a star toggle everywhere ("☆ Watch" / "★ Watching") that shows its current state; not a primary button.
+- **Watchlist:** a star toggle everywhere ("☆ Watch" / "★ Watching") that shows its current state; not a primary button. The text characters ☆ and ★ are the one allowed exception to the no-emoji rule; don't replace them with Material icons.
 - **Filters** on one row use the same component style.
 - **Panels:** st.container(border=True, key="panel_<name>"): white, 12px corners, very soft shadow.
 - **Tables:** st.dataframe with column_config (for example ProgressColumn for fit scores), or a styled HTML table when a cell needs pills, badges or segmented bars. Sage header.
-- **Icons:** Material icons only (:material/name:). No emoji, including flags (use the country name or a three-letter code).
+- **Icons:** Material icons only (:material/name:). No emoji, including flags (use the country name or a three-letter code) (except the ☆/★ watchlist stars).
 - **Hover:** only interactive elements react (buttons, links, navigation, table rows, chart elements). Static panels never move.
 
 ## Charts (Plotly)
@@ -70,7 +70,7 @@ Use fit_badge(), level_badge() and status_badge() from src/theme.py; never hand-
 - Pizza: 14 slices in a fixed order grouped by metric group, each in its group color; less dependable metrics in a lighter version of that color. Rank shown at the slice end.
 - Shortlist breakdown: SEGMENT_COLORS (current colors), white separators.
 - Ring labels (below / around the middle / above) stay small and off the data.
-- Season chart: teal bars, dashed deep-teal average line with the label clear of the line, filled dots for goals, outlined dots for assists, a distinct gray marker for missed matches; a legend on the chart explains every marker.
+- Season chart: teal bars, dashed deep-teal average line with the label clear of the line, filled dots for goals, outlined dots for assists, empty circles in the club color for matches she missed (teal, or terracotta for a second club); a legend on the chart explains every marker.
 - Pitch: sage fill, white lines, selected zone teal.
 
 ## Avoid
