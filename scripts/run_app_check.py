@@ -9,9 +9,11 @@ Run from the project root with: python scripts/run_app_check.py
 
 import json
 import os
+import re
 import sqlite3
 import sys
 from dataclasses import replace
+from html import unescape
 from pathlib import Path
 from unittest import mock
 
@@ -38,6 +40,19 @@ def check(label: str, condition: bool, detail: str = "") -> None:
 def badge_html(at) -> str:
     """Return the HTML of every st.html element (the theme's status badges) as one string."""
     return " ".join(element.proto.body for element in at.get("html"))
+
+
+def notes(at, panel: bool | None = None) -> list[str]:
+    """Return the text of every inline note (src/theme.note, which replaced st.info boxes).
+
+    panel=True/False keeps only notes with/without the sage panel style; None keeps both.
+    """
+    found = []
+    for body in (element.proto.body for element in at.get("html")):
+        for css_class, text in re.findall(r'<div class="(tf-note[^"]*)"><span>(.*?)</span></div>', body, re.S):
+            if panel is None or panel == ("tf-note-panel" in css_class):
+                found.append(unescape(text))
+    return found
 
 
 def nav_titles(at) -> list[str]:
@@ -302,12 +317,15 @@ def check_page() -> None:
                   "; ".join([e.value for e in at.exception] + [e.value for e in at.error]))
 
         clean("first load")
-        check("sidebar says offline mode", any("Offline mode" in c.value for c in at.sidebar.caption))
-        check("title", [t.value for t in at.title] == ["Tactical-Fit Finder"])
+        check("sidebar says offline mode, without a 'Model:' line",
+              any("Offline mode" in c.value for c in at.sidebar.caption)
+              and not any("Model:" in c.value for c in at.sidebar.caption))
+        check("title", [t.value for t in at.title] == ["Fit finder"])
 
         at.button[0].click().run()
         clean("empty search")
-        check("empty search gives a friendly message", any("Type a short description" in i.value for i in at.info))
+        check("empty search gives a friendly inline note, no st.info box",
+              any("Type a short description" in n for n in notes(at, panel=False)) and not at.info)
 
         at.button[1].click().run()  # first example
         clean("example search")
@@ -380,7 +398,7 @@ def check_page() -> None:
         at.multiselect(key=f"metrics_{pid}").set_value([]).run()
         clean("no metrics")
         check("no metrics: hint instead of a shortlist", not at.dataframe
-              and any("Add at least one metric" in i.value for i in at.info))
+              and any("Add at least one metric" in n for n in notes(at)))
 
         at.text_area(key="request_text").input("We need a goalkeeper who is good with her feet").run()
         [b for b in at.button if b.label == "Find players"][0].click().run()
@@ -409,12 +427,12 @@ def check_manual_start() -> None:
               len(charts) == 1 and at.selectbox(key="group_0").value is None
               and at.multiselect(key="metrics_0").value == [] and at.slider(key="min_0").value == 600)
         check("first load: hint, no shortlist", not at.dataframe
-              and any("Pick a position on the pitch and add at least one metric" in i.value for i in at.info))
+              and any("Pick a position on the pitch and add at least one metric" in n for n in notes(at)))
 
         at.selectbox(key="group_0").set_value("Striker").run()
         clean("group picked")
         check("group only: asks for a metric", not at.dataframe
-              and any("Add at least one metric" in i.value for i in at.info))
+              and any("Add at least one metric" in n for n in notes(at)))
         at.multiselect(key="metrics_0").set_value(["npxg", "pressures"]).run()
         clean("metrics picked")
         check("group and metrics: shortlist and chart appear", len(at.dataframe) == 1
@@ -484,7 +502,7 @@ def check_manual_start() -> None:
         clean("only less dependable metrics")
         phrase = "of the weight is on less dependable statistics"
         would_warn = ff.low_reliability_note({"npxg": 0.5, "np_shots": 0.5}, low_tiers) is not None
-        shown = [i.value for i in at.info] + [c.value for c in at.caption] + [w.value for w in at.warning]
+        shown = notes(at) + [c.value for c in at.caption] + [w.value for w in at.warning]
         check("all weight on less dependable metrics: the note would apply, but no warning box is shown",
               would_warn and len(at.dataframe) == 1 and not any(phrase in text for text in shown))
 
@@ -739,7 +757,7 @@ def check_profile_page() -> None:
         check("small-group caption and lighter-slice caption; no less-dependable info box",
               any("Small comparison group: she is compared with only 23 strikers" in c for c in captions)
               and any(pp.LESS_DEPENDABLE_CHART_CAPTION in c for c in captions)
-              and not any(i.value.startswith("Less dependable statistics:") for i in at.info))
+              and not any(n.startswith("Less dependable statistics:") for n in notes(at)) and not at.info)
         metrics = [(m.label, m.value, m.proto.help) for m in at.metric]
         check("stats row above the pizza: goals (penalties), assists, minutes per goal, G+A per 90, goals vs npxG",
               metrics == [("Goals (penalties)", "11 (0)", ""), ("Assists", "4", ""), ("Minutes per goal", "140", ""),
@@ -771,7 +789,7 @@ def check_profile_page() -> None:
         check("comparison table: rank caption, ranks without 'of N'",
               any(c.value == "Ranks are out of 23 strikers" for c in at.caption)
               and all(" of " not in r for col in ("Lea Schüller: rank", "Alexandra Popp: rank") for r in side[col]))
-        shown = " ".join([m.value for m in at.markdown] + [c.value for c in at.caption] + [i.value for i in at.info])
+        shown = " ".join([m.value for m in at.markdown] + [c.value for c in at.caption] + notes(at))
         check("no percentiles or ordinals on the page", "percentile" not in shown.lower()
               and not pp.ORDINAL.search(shown))
 
@@ -800,6 +818,7 @@ def check_explore_page() -> None:
     print("11. Explore the data: the full data table pop-up (AppTest, offline mode)")
     from streamlit.testing.v1 import AppTest
 
+    from src import player_profile as pp
     from src.fit_finder import SHORT_METRIC_NAMES
 
     environment = {k: v for k, v in os.environ.items() if k not in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "LLM_PROVIDER")}
@@ -811,6 +830,9 @@ def check_explore_page() -> None:
         clean = lambda label: check(f"{label}: no exception or error", not at.exception and not at.error,
                                     "; ".join([e.value for e in at.exception] + [e.value for e in at.error]))
         clean("load")
+        check("title in sentence case: 'Explore the data'", [t.value for t in at.title] == ["Explore the data"])
+        check("'coming soon' is an inline note, not an st.info box",
+              not at.info and any(n.startswith("Coming soon") for n in notes(at, panel=False)))
         check("closed: one primary button, no table yet", not at.dataframe
               and [b.label for b in at.main.button] == ["Open the full data table"])  # the sidebar may list watched players
         at.main.button[0].click().run()
@@ -827,6 +849,11 @@ def check_explore_page() -> None:
         lea = table[table["Player"] == "Lea Schüller"].iloc[0] if table is not None else None
         check("values match the database (Lea Schüller: goals, npxG per 90)", lea is not None
               and lea["Goals"] == goals and lea[SHORT_METRIC_NAMES["npxg"]] == npxg)
+        # Design system: flags are allowed next to a nationality, via nationality_text() only.
+        check("nationality_text: flag then country name; unknown countries without a flag",
+              pp.nationality_text("Germany") == "\U0001F1E9\U0001F1EA Germany"
+              and pp.nationality_text("United States of America") == "\U0001F1FA\U0001F1F8 USA"
+              and pp.nationality_text("Atlantis") == "Atlantis")
         # AppTest reruns the whole script on a widget change, which closes a dialog (a browser reruns only
         # the dialog), so the filters are preset and the pop-up is opened again.
         at.session_state["explore_position"] = "Striker"
@@ -914,12 +941,12 @@ def check_watchlist_page() -> None:
         titles = nav_titles(at)
         check("empty: navigation says 'Watchlist', after Player profiles", "Watchlist" in titles
               and titles.index("Watchlist") == titles.index("Player profiles") + 1, str(titles))
-        check("empty: the message and one button to Player profiles, no cards",
-              [i.value for i in at.info] == ["Your watchlist is empty. Star a player on a card or her profile "
+        check("empty: the message (sage panel note, no st.info box) and one button to Player profiles, no cards",
+              not at.info and notes(at, panel=True) == ["Your watchlist is empty. Star a player on a card or her profile "
                                              "to save her here."]
               and [b.label for b in at.main.button] == ["Browse player profiles"] and "pp-card" not in badge_html(at))
         at.main.button[0].click().run()
-        check("the empty-state button opens Player profiles", [t.value for t in at.title] == ["Player Profile"])
+        check("the empty-state button opens Player profiles", [t.value for t in at.title] == ["Player profiles"])
 
         watchlist.save_watchlist([lea, popp])
         at = open_page()
@@ -936,9 +963,9 @@ def check_watchlist_page() -> None:
               all(f'class="pp-watch is-on" href="?watch={pid}"' in html for pid in (lea, popp))
               and html.count("pp-watch is-on") == 2)
         downloads = at.get("download_button")
-        check("count caption and Download CSV above the cards",
+        check("count caption and 'Download watchlist (CSV)' above the cards",
               any(c.value.startswith("2 saved players") for c in at.caption) and len(downloads) == 1
-              and downloads[0].proto.label == "Download CSV")
+              and downloads[0].proto.label == "Download watchlist (CSV)")
 
         at.query_params["watch"] = str(lea)
         at.run()

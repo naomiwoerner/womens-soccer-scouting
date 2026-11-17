@@ -21,7 +21,7 @@ baseFontSize = 15
 metricValueFontSize = "1.6rem"
 metricValueFontWeight = 600
 
-paddingTop = "3rem"
+paddingTop = "1.5rem"                 # small top padding above the page title
 
 dataframeHeaderBackgroundColor = "#E5ECEA"
 dataframeHeaderTextColor = "#30383B"

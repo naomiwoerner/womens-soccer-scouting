@@ -39,7 +39,10 @@ def model_line() -> str:
     except llm.LLMError:
         return "No model is configured, so the app uses its offline rules and report template."
     name = "Google Gemini Flash-Lite" if provider == "gemini" and "flash-lite" in model else provider.capitalize()
-    return f"Model: {name} (`{model}`). Without an API key, offline rules and a report template take over."
+    if llm.has_api_key():
+        return f"Model: {name} (`{model}`). Without an API key, offline rules and a report template take over."
+    return (f"Model: {name} (`{model}`). **Offline mode:** no {llm.KEY_NAMES[provider]} is set, so the offline "
+            "rules and the report template are in use.")
 
 
 def render() -> None:

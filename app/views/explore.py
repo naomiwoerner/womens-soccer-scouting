@@ -12,6 +12,7 @@ import streamlit as st
 from app.shared import get_connection, profile_card_data, profile_player_options
 from src.fit import DEFAULT_MIN_MINUTES, OUTFIELD_GROUPS, SEASON_COLUMNS
 from src.fit_finder import METRIC_CATEGORIES, SHORT_METRIC_NAMES
+from src.theme import note
 
 logger = logging.getLogger(__name__)
 ALL_POSITIONS = "All positions"
@@ -69,7 +70,7 @@ def data_table_dialog() -> None:
 
 
 def render() -> None:
-    st.title("Explore the Data")
+    st.title("Explore the data")
     with st.container(border=True, key="panel_full_table"):
         st.markdown("**Full data table**")
         st.caption(f"Every outfield player with at least {DEFAULT_MIN_MINUTES} minutes in the Frauen-Bundesliga "
@@ -77,7 +78,7 @@ def render() -> None:
                    "search by name, sort any column, or download it as CSV from the table's toolbar.")
         if st.button("Open the full data table", type="primary", icon=":material/table_view:"):
             data_table_dialog()
-    st.info("Coming soon: Distributions, correlations and team-level patterns from the EDA.")
+    note("Coming soon: distributions, correlations and team-level patterns from the EDA.")
 
 
 try:

@@ -11,6 +11,7 @@ import streamlit as st
 
 from app.shared import watchlist_entries
 from src.player_profile import cards_grid_html, watchlist_rows
+from src.theme import note
 from src.watchlist import load_watchlist, watchlist_csv
 
 logger = logging.getLogger(__name__)
@@ -21,14 +22,14 @@ def render() -> None:
     st.title("Watchlist")
     entries = watchlist_entries(load_watchlist())
     if not entries:
-        st.info(EMPTY_MESSAGE, icon=":material/star_border:")
+        note(EMPTY_MESSAGE, panel=True)
         if st.button("Browse player profiles", type="primary", icon=":material/person:"):
             st.switch_page("views/player_profile.py")
         return
     count_column, download_column = st.columns([3, 1], vertical_alignment="center")
     count_column.caption(f"{len(entries)} saved player{'s' if len(entries) != 1 else ''}, in the order you added "
                          "them · click a card to open the profile, the star to remove her")
-    download_column.download_button("Download CSV", watchlist_csv(watchlist_rows(entries)), file_name="watchlist.csv",
+    download_column.download_button("Download watchlist (CSV)", watchlist_csv(watchlist_rows(entries)), file_name="watchlist.csv",
                                     mime="text/csv", icon=":material/download:", width="stretch")
     st.html(cards_grid_html(entries, frozenset(entry["player_id"] for entry in entries)))
 
