@@ -22,17 +22,21 @@ import streamlit as st  # noqa: E402
 
 from app.shared import model_status, watchlist_entries  # noqa: E402
 from src.player_profile import watchlist_rows  # noqa: E402
+from src.theme import apply_theme  # noqa: E402
 from src.watchlist import load_watchlist, remove_watch, watchlist_csv  # noqa: E402
 
-st.set_page_config(page_title="Women's Soccer Scouting", page_icon="⚽", layout="wide")
+st.set_page_config(page_title="Women's Soccer Scouting", page_icon=":material/sports_soccer:", layout="wide")
+apply_theme()
 
-pages = [
-    st.Page("views/overview.py", title="Overview", icon=":material/home:"),
-    st.Page("views/fit_finder.py", title="Tactical-Fit Finder", icon=":material/search:", default=True),
-    st.Page("views/player_profile.py", title="Player Profile", icon=":material/person:"),
-    st.Page("views/explore.py", title="Explore the Data", icon=":material/bar_chart:"),
-    st.Page("views/about.py", title="About the data", icon=":material/info:"),
-]
+pages = {
+    "": [st.Page("views/overview.py", title="Overview", icon=":material/home:")],
+    "Scout": [
+        st.Page("views/fit_finder.py", title="Fit finder", icon=":material/manage_search:", default=True),
+        st.Page("views/player_profile.py", title="Player profiles", icon=":material/person:"),
+    ],
+    "Explore": [st.Page("views/explore.py", title="Explore the data", icon=":material/bar_chart:")],
+    "Info": [st.Page("views/about.py", title="About the data", icon=":material/info:")],
+}
 navigation = st.navigation(pages)
 
 with st.sidebar:
@@ -46,12 +50,12 @@ with st.sidebar:
     st.subheader("Watchlist", anchor=False)
     entries = watchlist_entries(load_watchlist())
     if not entries:
-        st.caption("No players yet. Use ☆ Add to watchlist on a player's profile.")
+        st.caption("No players yet. Use :material/star_border: Add to watchlist on a player's profile.")
     for entry in entries:
         link_column, remove_column = st.columns([5, 1], vertical_alignment="center")
         link_column.page_link("views/player_profile.py", label=entry["name"], icon=":material/star:",
                               query_params={"player": entry["player_id"]}, help=entry["clubs"])
-        remove_column.button("×", key=f"watch_remove_{entry['player_id']}", on_click=remove_watch,
+        remove_column.button(":material/close:", key=f"watch_remove_{entry['player_id']}", on_click=remove_watch,
                              args=(entry["player_id"],), help=f"Remove {entry['name']}")
     if entries:
         st.download_button("Download CSV", watchlist_csv(watchlist_rows(entries)), file_name="watchlist.csv",

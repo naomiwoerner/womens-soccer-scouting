@@ -43,12 +43,15 @@ HOVER_NAMES = {
 }
 INVISIBLE = "rgba(0,0,0,0)"
 GRID_STEP = 3.0
-GRASS = "#e9f2ea"
-LINES = "#9bb5a0"
-ZONE_FILL = "rgba(42, 120, 214, 0.10)"
-SELECTED_FILL = "rgba(42, 120, 214, 0.45)"
-ZONE_EDGE = "rgba(42, 120, 214, 0.35)"
-TEXT = "#0b0b0b"
+# Colours from the design system (src/theme.py CHART; not imported, so this module stays free of
+# Streamlit): sage pitch, white markings, the selected zone in teal with white text.
+GRASS = "#E5ECEA"
+LINES = "#FFFFFF"
+ZONE_FILL = "rgba(0,0,0,0)"
+SELECTED_FILL = "#12808A"
+ZONE_EDGE = "#C9D3D1"
+TEXT = "#30383B"
+SELECTED_TEXT = "#FFFFFF"
 
 
 def group_at(x: float, y: float) -> str | None:
@@ -132,7 +135,7 @@ def pitch_figure(selected: str | None) -> go.Figure:
         for x, y, text in _label_positions(group):
             figure.add_annotation(
                 x=x, y=y, text=f"<b>{text}</b>" if group == selected else text,
-                showarrow=False, font={"size": 11, "color": TEXT},
+                showarrow=False, font={"size": 11, "color": SELECTED_TEXT if group == selected else TEXT},
             )
     figure.update_layout(
         shapes=shapes + _pitch_lines(),

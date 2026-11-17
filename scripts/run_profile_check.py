@@ -61,6 +61,12 @@ def check_order() -> None:
           pp.PIZZA_ORDER == expected and sorted(expected) == sorted(ALLOWED_METRICS) and len(expected) == 14)
     check("one colour per group, five distinct colours", tuple(pp.CATEGORY_COLORS) == tuple(METRIC_CATEGORIES)
           and len(set(pp.CATEGORY_COLORS.values())) == 5)
+    from src.theme import CHART, METRIC_GROUP_COLORS
+    check("group colours and their light versions match the theme's METRIC_GROUP_COLORS",
+          {g: (pp.CATEGORY_COLORS[g], pp.LESS_DEPENDABLE_COLORS[g]) for g in pp.CATEGORY_COLORS}
+          == {g: (c["color"], c["light"]) for g, c in METRIC_GROUP_COLORS.items()})
+    check("comparison colours match the theme (teal, slate blue)",
+          pp.COMPARISON_COLORS == (CHART["primary"], CHART["comparison"]))
     direction = {m.name: m.higher_is_better for m in METRICS}
     check("every allowed metric is 'higher is better' (the view ranks ascending)",
           all(direction[m] for m in ALLOWED_METRICS))
@@ -82,9 +88,8 @@ def check_players(conn: sqlite3.Connection, tiers: dict[str, str]) -> None:
             fail(f"{player_id}: metrics not in pizza order")
         figure = pp.pizza_figure(profile)
         bars = [trace for trace in figure.data if trace.type == "barpolar"]
-        if [trace.name for trace in bars] != list(pp.CATEGORY_COLORS) or any(
-                trace.marker.color != pp.CATEGORY_COLORS[trace.name] for trace in bars):
-            fail(f"{player_id}: group traces or colours wrong")
+        if [trace.name for trace in bars] != list(pp.CATEGORY_COLORS):
+            fail(f"{player_id}: group traces wrong")
         sliced = {theta: r for trace in bars for theta, r in zip(trace.theta, trace.r)}
         table = pp.profile_table(profile)
         for index, row in enumerate(profile["metrics"]):
@@ -96,10 +101,10 @@ def check_players(conn: sqlite3.Connection, tiers: dict[str, str]) -> None:
                 fail(f"{player_id} {metric}: rank {table.iloc[index]['Rank']!r}")
             if row["level"] != level(expected, pools[group]) or row["level"] not in LEVELS:
                 fail(f"{player_id} {metric}: level {row['level']!r}")
-            opacity = [o for trace in bars for t, o in zip(trace.theta, trace.marker.opacity) if t == row["short"]][0]
-            want = pp.LESS_DEPENDABLE_OPACITY if tiers[metric] == "low" else pp.DEPENDABLE_OPACITY
-            if opacity != want:
-                fail(f"{player_id} {metric}: opacity {opacity} != {want}")
+            color = [c for trace in bars for t, c in zip(trace.theta, trace.marker.color) if t == row["short"]][0]
+            palette = pp.LESS_DEPENDABLE_COLORS if tiers[metric] == "low" else pp.CATEGORY_COLORS
+            if color != palette[row["category"]]:
+                fail(f"{player_id} {metric}: colour {color} != {palette[row['category']]}")
             texts = [pp.hover_text(row), *[str(v) for v in table.iloc[index]]]
             for problem in pp.text_problems(texts, allow_percent=metric == PASS_COMPLETION):
                 fail(f"{player_id} {metric}: {problem}")

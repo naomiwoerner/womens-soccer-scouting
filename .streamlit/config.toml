@@ -1,0 +1,42 @@
+# Visual theme for the Tactical-Fit Finder (deep teal design system).
+# Colors and roles are documented in docs/design_system.md.
+
+[theme]
+base = "light"
+primaryColor = "#12808A"              # accent: buttons, links, sliders, active states
+backgroundColor = "#F5F7F6"           # page background (off-white)
+secondaryBackgroundColor = "#E5ECEA"  # sage: inputs, panels, expanders
+textColor = "#30383B"                 # graphite body text
+linkColor = "#0E6B74"
+borderColor = "#DCE3E1"
+showWidgetBorder = true
+baseRadius = "0.5rem"                 # 8px corners on controls
+buttonRadius = "0.5rem"
+
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+headingFont = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+headingFontWeights = [600, 600, 600, 600, 500, 500]
+headingFontSizes = ["2rem", "1.5rem", "1.2rem", "1.05rem", "1rem", "0.9rem"]
+baseFontSize = 15
+metricValueFontSize = "1.6rem"
+metricValueFontWeight = 600
+
+paddingTop = "3rem"
+
+dataframeHeaderBackgroundColor = "#E5ECEA"
+dataframeHeaderTextColor = "#30383B"
+dataframeBorderColor = "#DCE3E1"
+
+# Default chart colors (used by st.* charts and Plotly with theme="streamlit").
+chartCategoricalColors = ["#12808A", "#0E3B43", "#3D6280", "#5FA9AF", "#8FB3C9", "#A9C7C4"]
+chartSequentialColors = ["#F5F7F6", "#E5ECEA", "#C9DFDD", "#A3CDCD", "#79B7BA", "#4FA0A6", "#2A8A93", "#12808A", "#0F5F68", "#0E3B43"]
+
+[theme.sidebar]
+backgroundColor = "#0E3B43"           # deep teal navigation
+secondaryBackgroundColor = "#174A53"
+textColor = "#E3EDEC"
+primaryColor = "#5FC1C9"              # light teal for active items on dark
+borderColor = "#24565F"
+
+[client]
+toolbarMode = "minimal"               # hides the Deploy button for the demo

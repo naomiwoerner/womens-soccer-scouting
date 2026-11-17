@@ -1,0 +1,225 @@
+"""Visual theme for the Streamlit app (deep teal design system).
+
+Colors, fonts and most component styles come from `.streamlit/config.toml`.
+This module adds what the config cannot do:
+
+* a small CSS layer (button transitions, white panels, badges, headings),
+* the sidebar logo,
+* HTML badges for fit labels, levels and statuses,
+* fixed chart colors for Plotly figures.
+
+Call ``apply_theme()`` once in ``app/app.py`` before ``pg.run()``; it then
+applies to every page. See ``docs/design_system.md`` for the rules behind
+the values.
+"""
+
+from __future__ import annotations
+
+from html import escape
+from pathlib import Path
+
+import streamlit as st
+
+# ---------------------------------------------------------------------------
+# Palette
+# ---------------------------------------------------------------------------
+
+COLORS = {
+    "primary": "#0E3B43",      # deep teal: navigation, headings, key numbers
+    "accent": "#12808A",       # teal: buttons, links, selected states
+    "accent_hover": "#0E6B74", # darker on hover (keeps white text readable)
+    "background": "#F5F7F6",   # page background
+    "surface": "#FFFFFF",      # cards, panels, tables
+    "sage": "#E5ECEA",         # secondary panels, table headers
+    "text": "#30383B",         # graphite body text
+    "text_secondary": "#5F6B6D",
+    "border": "#DCE3E1",
+    "error": "#B54747",        # errors only, never for player assessments
+}
+
+# Fit labels are ordered (Excellent > Strong > Moderate > Limited), so they use
+# steps of one color instead of traffic-light colors.
+FIT_LABEL_STYLES = {
+    "Excellent": {"bg": "#0E3B43", "fg": "#FFFFFF", "border": "#0E3B43"},
+    "Strong": {"bg": "#CFE3E2", "fg": "#0E3B43", "border": "#CFE3E2"},
+    "Moderate": {"bg": "#E5ECEA", "fg": "#30383B", "border": "#E5ECEA"},
+    "Limited": {"bg": "#FFFFFF", "fg": "#5F6B6D", "border": "#DCE3E1"},
+}
+
+# Levels compare a player with her position group: this is where green and
+# amber belong.
+LEVEL_STYLES = {
+    "above": {"bg": "#E1F0E6", "fg": "#237447", "border": "#E1F0E6"},
+    "middle": {"bg": "#ECEFEE", "fg": "#5F6B6D", "border": "#ECEFEE"},
+    "below": {"bg": "#F8EDD9", "fg": "#8E5D14", "border": "#F8EDD9"},
+}
+
+STATUS_STYLES = {
+    "neutral": {"bg": "#FFFFFF", "fg": "#30383B", "border": "#DCE3E1"},
+    "verified": {"bg": "#FFFFFF", "fg": "#0E3B43", "border": "#A3CDCD"},
+    "error": {"bg": "#F6E3E3", "fg": "#B54747", "border": "#F6E3E3"},
+}
+
+# ---------------------------------------------------------------------------
+# Chart colors (Plotly)
+# ---------------------------------------------------------------------------
+
+CHART = {
+    "primary": "#12808A",      # the selected player, main bars, minutes per matchday
+    "primary_light": "#A3CDCD",  # less dependable metrics (lighter slice)
+    "dark": "#0E3B43",         # average lines, goal markers
+    "comparison": "#3D6280",   # second player in a comparison (slate blue)
+    "muted": "#C9D3D1",        # other players in distributions
+    "grid": "#EDF1F0",
+    "axis_text": "#5F6B6D",
+    "pitch_fill": "#E5ECEA",
+    "pitch_line": "#FFFFFF",
+    "pitch_selected": "#12808A",
+}
+
+# Breakdown chart segments (up to 6 weighted metrics). Cool teal/slate tones
+# that stay distinguishable when stacked; separate segments with white lines.
+SEGMENT_COLORS = ["#0E3B43", "#12808A", "#3D6280", "#5FA9AF", "#8FB3C9", "#A9C7C4"]
+
+# Pizza chart and metrics popover: one muted color per metric group, with a
+# lighter version for less dependable metrics. Same order as the popover tabs.
+METRIC_GROUP_COLORS = {
+    "Shooting": {"color": "#3D6280", "light": "#A8B8C6"},          # slate blue
+    "Creating chances": {"color": "#C0704A", "light": "#E3BFAE"},  # terracotta
+    "Passing": {"color": "#12808A", "light": "#94C6CA"},           # teal
+    "Carrying": {"color": "#B7902F", "light": "#DFCDA1"},          # ochre
+    "Defending": {"color": "#7A4E7E", "light": "#C3AFC5"},         # plum
+}
+
+FONT_FAMILY = "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+
+_ASSETS = Path(__file__).resolve().parent.parent / "app" / "assets"
+
+# ---------------------------------------------------------------------------
+# CSS
+# ---------------------------------------------------------------------------
+
+_CSS = f"""
+<style>
+/* Headings: deep teal, slightly tighter tracking */
+[data-testid="stMain"] :is(h1, h2, h3) {{ color: {COLORS["primary"]} !important; letter-spacing: -0.01em; }}
+
+/* Aligned digits for metrics and HTML tables */
+[data-testid="stMetricValue"], table, .tf-num {{ font-variant-numeric: tabular-nums; }}
+[data-testid="stMetricValue"] {{ color: {COLORS["primary"]}; }}
+[data-testid="stMetricLabel"] {{ color: {COLORS["text_secondary"]}; }}
+
+/* Buttons: one height, one weight, smooth color change on hover only */
+[data-testid^="stBaseButton-"] {{
+    min-height: 38px;
+    font-weight: 500;
+    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}}
+[data-testid="stBaseButton-primary"]:hover {{
+    background-color: {COLORS["accent_hover"]};
+    border-color: {COLORS["accent_hover"]};
+}}
+[data-testid="stBaseButton-secondary"] {{ background-color: {COLORS["surface"]}; }}
+[data-testid="stBaseButton-secondary"]:hover {{
+    border-color: {COLORS["accent"]};
+    color: {COLORS["primary"]};
+}}
+
+/* White panels: st.container(border=True, key="panel_...") */
+[class*="st-key-panel"] {{
+    background: {COLORS["surface"]};
+    border-color: {COLORS["border"]} !important;
+    border-radius: 12px !important;
+    box-shadow: 0 1px 2px rgba(14, 59, 67, 0.06);
+}}
+
+/* Sidebar navigation section headers */
+[data-testid="stNavSectionHeader"] {{
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    font-size: 0.72rem;
+    color: #8FB3B6;
+}}
+
+/* Badges (see badge() below) */
+.tf-badge {{
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 0.78rem; font-weight: 500; line-height: 1.2;
+    padding: 3px 9px; border-radius: 999px; border: 1px solid transparent;
+    white-space: nowrap; vertical-align: middle;
+}}
+.tf-badges {{ display: flex; flex-wrap: wrap; gap: 6px; }}
+.tf-muted {{ color: {COLORS["text_secondary"]}; font-size: 0.85rem; }}
+</style>
+"""
+
+
+def apply_theme() -> None:
+    """Inject the CSS layer and the sidebar logo. Call once per run in app.py."""
+    st.html(_CSS)
+    logo = _ASSETS / "logo.svg"
+    icon = _ASSETS / "logo_icon.svg"
+    if logo.exists():
+        st.logo(str(logo), icon_image=str(icon) if icon.exists() else None, size="large")
+
+
+# ---------------------------------------------------------------------------
+# Badges
+# ---------------------------------------------------------------------------
+
+def _badge_html(text: str, style: dict, prefix: str = "") -> str:
+    return (
+        f'<span class="tf-badge" style="background:{style["bg"]};color:{style["fg"]};'
+        f'border-color:{style["border"]}">{prefix}{escape(text)}</span>'
+    )
+
+
+def fit_badge(label: str, score: float | None = None) -> str:
+    """Badge for a fit label, e.g. fit_badge("Strong", 75.3) -> 'Strong fit · 75.3'."""
+    style = FIT_LABEL_STYLES.get(label, STATUS_STYLES["neutral"])
+    text = f"{label} fit" if score is None else f"{label} fit · {score:.1f}"
+    return _badge_html(text, style)
+
+
+def level_badge(level: str, text: str) -> str:
+    """Badge for a level vs. the group: level is 'above', 'middle' or 'below'."""
+    return _badge_html(text, LEVEL_STYLES.get(level, STATUS_STYLES["neutral"]))
+
+
+def status_badge(text: str, kind: str = "neutral") -> str:
+    """Badge for statuses: 'neutral', 'verified' (adds a check mark) or 'error'."""
+    prefix = "✓ " if kind == "verified" else ""
+    return _badge_html(text, STATUS_STYLES.get(kind, STATUS_STYLES["neutral"]), prefix)
+
+
+def badges(*items: str) -> str:
+    """Wrap several badge strings in one row; render with st.html(...)."""
+    return f'<div class="tf-badges">{"".join(items)}</div>'
+
+
+# ---------------------------------------------------------------------------
+# Plotly
+# ---------------------------------------------------------------------------
+
+def style_figure(fig):
+    """Apply shared fonts, gridlines and hover style to a Plotly figure.
+
+    Use with st.plotly_chart(fig, theme="streamlit") or theme=None; explicit
+    colors set on traces are kept either way.
+    """
+    fig.update_layout(
+        font=dict(family=FONT_FAMILY, color=COLORS["text"], size=13),
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        hoverlabel=dict(
+            bgcolor="#FFFFFF",
+            bordercolor=COLORS["border"],
+            font=dict(family=FONT_FAMILY, color=COLORS["text"], size=12),
+        ),
+        legend=dict(font=dict(color=COLORS["text_secondary"])),
+    )
+    fig.update_xaxes(gridcolor=CHART["grid"], zerolinecolor=CHART["grid"],
+                     tickfont=dict(color=CHART["axis_text"]))
+    fig.update_yaxes(gridcolor=CHART["grid"], zerolinecolor=CHART["grid"],
+                     tickfont=dict(color=CHART["axis_text"]))
+    return fig

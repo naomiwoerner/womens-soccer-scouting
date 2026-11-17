@@ -106,7 +106,7 @@ def profile_card_data(player_ids: tuple[int, ...]) -> dict[str, list[dict]]:
 
 @st.cache_data(show_spinner=False)
 def profile_cards_html(player_ids: tuple[int, ...], watched: tuple[int, ...] = ()) -> str:
-    """Return the landing cards (Player Profile) for these players as HTML, with ★ on watched ones."""
+    """Return the landing cards (Player Profile) for these players as HTML, with a star on watched ones."""
     from src.player_profile import cards_html
 
     return cards_html(profile_card_data(player_ids), frozenset(watched))
