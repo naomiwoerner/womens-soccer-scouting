@@ -1,57 +1,78 @@
 # Design system – Tactical-Fit Finder
 
-Aesthetic: professional scouting software. Light, calm, precise, information-dense without clutter.
-Identity comes from the deep teal palette, spacing and layout, not from decoration.
+Aesthetic: professional scouting software. Light, calm, precise, information-dense without clutter. Identity comes from the deep teal palette, spacing and layout, not from decoration.
+
+## Design direction: the explainable scouting desk
+
+The app's distinctive feature is transparency: every number shows where it comes from and how much to trust it. The UI should make that visible on every screen.
+
+Five rules:
+1. **A metric always has its group color**: in the pizza, the metric picker, the report and the compare view. Shooting slate blue #3D6280, Creating chances terracotta #C0704A, Passing teal #12808A, Carrying ochre #B7902F, Defending plum #7A4E7E (METRIC_GROUP_COLORS).
+2. **Every number carries its context.** A metric value never appears without its rank pill ("#4 / 31") and, where it matters, a level badge (level_badge()). This replaces explanatory sentences.
+3. **Numbers first, prose second.** Structured values go in tables, badges and bars. Prose is only for interpretation (report summary, playing style). Keep captions under charts to one short line, or move them into a tooltip.
+4. **Every player name is a link** that opens the player profile (shortlist row, report header, similar players, watchlist, compare).
+5. **No visible Streamlit defaults:**
+   - no default blue st.info boxes (use an inline note: small info icon, secondary text color, no fill, or a sage panel with a 3 px teal left border);
+   - no sage-filled inputs (inputs are white with a 1 px border);
+   - no dataframe toolbar in analytical views (allowed only on Explore the data).
 
 ## Colors
 
 | Role | Hex | Use |
 |---|---|---|
-| Primary (deep teal) | `#0E3B43` | Sidebar, headings, key numbers |
-| Accent (teal) | `#12808A` | Primary buttons, links, sliders, selected states. Never as a large background |
-| Accent hover | `#0E6B74` | Hover on teal buttons (darker, keeps white text readable) |
-| Background | `#F5F7F6` | Page |
-| Surface | `#FFFFFF` | Panels, tables, cards |
-| Sage | `#E5ECEA` | Secondary panels, inputs, table headers |
-| Text (graphite) | `#30383B` | Body text |
-| Secondary text | `#5F6B6D` | Captions, labels (about 5.5:1 contrast on white) |
-| Border | `#DCE3E1` | Hairlines |
-| Error | `#B54747` | Errors only, never for player assessments |
+| Primary (deep teal) | #0E3B43 | Sidebar, headings, key numbers |
+| Accent (teal) | #12808A | Primary buttons, links, sliders, selected states. Never as a large background |
+| Accent hover | #0E6B74 | Hover on teal buttons (darker, keeps white text readable) |
+| Background | #F5F7F6 | Page |
+| Surface | #FFFFFF | Panels, tables, cards, inputs |
+| Sage | #E5ECEA | Secondary panels, table headers (not inputs) |
+| Text (graphite) | #30383B | Body text |
+| Secondary text | #5F6B6D | Captions, labels (about 5.5:1 contrast on white) |
+| Border | #DCE3E1 | Hairlines, input borders |
+| Error | #B54747 | Errors only, never for player assessments |
 
 ## Status colors: three systems, three meanings
 
-- **Fit labels** are ordered, so they use one color in steps: Excellent `#0E3B43` (solid) → Strong `#CFE3E2` → Moderate `#E5ECEA` → Limited (white, outlined).
-- **Levels vs. the group:** above = green (`#E1F0E6` / `#237447`), around the middle = gray, below = amber (`#F8EDD9` / `#8E5D14`).
-- **Statuses:** fact-checked = white with a teal border and check mark; watchlist = neutral outline; errors = muted red.
+- **Fit labels** (ordered, one color in steps): Excellent #0E3B43 (solid) → Strong #CFE3E2 → Moderate #E5ECEA → Limited (white, outlined).
+- **Levels vs. the group:** above = green (#E1F0E6 / #237447), around the middle = gray, below = amber (#F8EDD9 / #8E5D14).
+- **Statuses:** fact-checked = white with teal border and check mark; watchlist = neutral outline; errors = muted red.
 
-Use `fit_badge()`, `level_badge()` and `status_badge()` from `src/theme.py`; never hand-write badge colors.
+Use fit_badge(), level_badge() and status_badge() from src/theme.py; never hand-write badge colors.
 
 ## Typography
 
-- Inter only, loaded through `config.toml`. Headings weight 600, deep teal; body 400.
-- Sentence case everywhere. No display fonts, no all-caps except the small sidebar section headers.
-- Aligned digits (tabular numerals) for numbers in metrics and tables.
+- Headings in Manrope 600, body and numbers in Inter 400 (as currently set up); no other fonts. Sentence case everywhere (page titles too, e.g. "Player profile"). No all-caps except small sidebar section headers and small field labels (CLUB, POSITION).
+- Text sizes as rendered (15px base): page title (st.title) 26px/700 deep teal; section (st.header) 21px/700; subsection (st.subheader) 16.5px/600; body 15px/400; meta 13px/400 secondary text. Use st.header and st.subheader consistently for these two levels; don't add other heading sizes.
+- Small top padding on pages (about 1.5rem); no large empty space above the title.
+- Tabular numerals for numbers in metrics and tables.
+
+## Spacing and layout
+
+- Spacing scale: 8 / 16 / 32 px. Tight inside a group (label, input, caption 6–8 px apart), 32–40 px between sections.
+- Prefer two columns over one centred element with empty sides (chart beside its table; controls beside results).
+- The sidebar stays open by default on every page.
 
 ## Components
 
-- **Buttons:** one height (38px), 8px corners. One primary (teal) button per view; everything else secondary (white, outlined).
-- **Panels:** `st.container(border=True, key="panel_<name>")` gives a white panel with 12px corners and a very soft shadow.
-- **Tables:** `st.dataframe` with `column_config` (for example `ProgressColumn` for fit scores). Sage header.
-- **Icons:** Material icons only (`:material/name:`), no emoji.
+- **Buttons:** one height (38px), 8px corners. One primary (teal) button per view; everything else secondary (white, outlined). Prefer icon buttons over rows of full-width buttons.
+- **Watchlist:** a star toggle everywhere ("☆ Watch" / "★ Watching") that shows its current state; not a primary button. The text characters ☆ and ★ are the one allowed exception to the no-emoji rule; don't replace them with Material icons.
+- **Filters** on one row use the same component style.
+- **Panels:** st.container(border=True, key="panel_<name>"): white, 12px corners, very soft shadow.
+- **Tables:** st.dataframe with column_config (for example ProgressColumn for fit scores), or a styled HTML table when a cell needs pills, badges or segmented bars. Sage header.
+- **Icons:** Material icons only (:material/name:). No emoji, including flags (use the country name or a three-letter code) (except the ☆/★ watchlist stars).
 - **Hover:** only interactive elements react (buttons, links, navigation, table rows, chart elements). Static panels never move.
 
 ## Charts (Plotly)
 
-- Use `CHART`, `SEGMENT_COLORS` and `style_figure()` from `src/theme.py`.
-- Single player: teal `#12808A`; less dependable metrics in light teal `#A3CDCD`.
-- Comparison player: terracotta `#C0704A` (solid line); the first player is teal `#12808A` (solid line). A player who moved clubs uses the same two colors on the season chart.
-- Other players in distributions: muted gray `#C9D3D1`.
-- Pizza chart and metrics popover: one muted color per metric group (`METRIC_GROUP_COLORS`): Shooting slate blue `#3D6280`, Creating chances terracotta `#C0704A`, Passing teal `#12808A`, Carrying ochre `#B7902F`, Defending plum `#7A4E7E`; lighter version for less dependable metrics. These five colors appear only where metric groups are shown, except terracotta, which also marks the second player in a comparison.
-- Ring labels (below / around the middle / above) stay small and off the slices.
-- Season chart: teal bars, dashed deep-teal line for average minutes when she played, filled dots for goals, outlined dots for assists, empty circles for matches she missed; a legend on the chart explains every marker.
-- Breakdown chart: `SEGMENT_COLORS` with white separators between segments.
+- Use CHART, SEGMENT_COLORS and style_figure() from src/theme.py.
+- Single player: teal #12808A. Comparison player: terracotta #C0704A (as currently in the compare radar); both players are drawn as solid lines. Other players in distributions: muted gray #C9D3D1.
+- The five metric group colors appear only where metric groups are shown, except terracotta, which also marks the second player in a comparison. A player who moved clubs uses the same two colors (teal, then terracotta) on the season chart.
+- Pizza: 14 slices in a fixed order grouped by metric group, each in its group color; less dependable metrics in a lighter version of that color. Rank shown at the slice end.
+- Shortlist breakdown: SEGMENT_COLORS (current colors), white separators.
+- Ring labels (below / around the middle / above) stay small and off the data.
+- Season chart: teal bars, dashed deep-teal average line with the label clear of the line, filled dots for goals, outlined dots for assists, empty circles in the club color for matches she missed (teal, or terracotta for a second club); a legend on the chart explains every marker.
 - Pitch: sage fill, white lines, selected zone teal.
 
 ## Avoid
 
-Gradients, decorative imagery in analytical views, more than one primary button per view, emoji icons, hover motion on static elements, colorful categorical palettes outside the metric groups, every metric as its own card.
+Gradients (including fade-outs on cut-off cards), decorative imagery in analytical views, more than one primary button per view, emoji, hover motion on static elements, colorful categorical palettes outside the metric groups, every metric as its own card, animated counters, horizontal carousels for browsing players.
