@@ -6,7 +6,13 @@ backs and the attacking group each cover more than one rectangle. Plotly
 reports clicks on data points, not on shapes, so every zone is filled with
 a grid of invisible points labelled with its group, and a click anywhere in
 a zone selects that group.
+
+It is drawn as a dark "tactics board": deep teal with flat mowing stripes,
+muted markings at true proportions, dashed zone outlines under them, and the
+selected zone in teal with its label and group size in white.
 """
+
+import math
 
 import plotly.graph_objects as go
 
@@ -22,17 +28,19 @@ ZONES = {
     "Striker": [(17, 51, 80, 105)],
 }
 assert set(ZONES) == set(OUTFIELD_GROUPS), "one zone per position group in the data"
-# One label per rectangle, so every clickable area is named (both flanks too).
+# One label per rectangle, so every clickable area is named (both flanks too). Short, so they fit
+# the narrow flank zones; the full names are in the hover text (HOVER_NAMES).
 LABELS = {
     "Center Back": ["Center backs"],
-    "Full Back/Wing Back": ["Full backs /<br>wing backs", "Full backs /<br>wing backs"],
-    "Defensive/Central Midfield": ["Defensive /<br>central midfield"],
-    "Attacking Midfield/Winger": ["Wingers", "Wingers", "Attacking<br>midfield"],
+    "Full Back/Wing Back": ["Full backs", "Full backs"],
+    "Defensive/Central Midfield": ["Defensive mid"],
+    "Attacking Midfield/Winger": ["Wingers", "Wingers", "Attacking mid"],
     "Striker": ["Strikers"],
 }
-# Label positions that differ from a rectangle's centre: defensive midfield
-# sits below the centre circle, which reaches from y = 43.35 to 61.65.
-LABEL_OFFSETS = {("Defensive/Central Midfield", 0): (34.0, 37.0)}
+# Label positions that differ from a rectangle's centre: defensive midfield sits below the centre
+# circle (y = 43.35 to 61.65); center backs sit between the penalty arc (up to y = 20.15) and the
+# zone's top edge, rather than on the penalty box line at y = 16.5.
+LABEL_OFFSETS = {("Defensive/Central Midfield", 0): (34.0, 37.0), ("Center Back", 0): (34.0, 24.5)}
 assert all(len(LABELS[group]) == len(ZONES[group]) for group in ZONES), "one label per rectangle"
 HOVER_NAMES = {
     "Center Back": "Center backs",
@@ -43,15 +51,28 @@ HOVER_NAMES = {
 }
 INVISIBLE = "rgba(0,0,0,0)"
 GRID_STEP = 3.0
+HEIGHT = 400  # px; the width follows from the true 68:105 proportions (scaleanchor)
 # Colours from the design system (src/theme.py CHART; not imported, so this module stays free of
-# Streamlit): sage pitch, white markings, the selected zone in teal with white text.
-GRASS = "#E5ECEA"
-LINES = "#FFFFFF"
+# Streamlit): a deep teal tactics board with mowing stripes, muted markings, dashed zone outlines,
+# light labels, and the selected zone in teal with white text.
+GRASS = "#0E3B43"
+STRIPE = "#11434C"
+STRIPES = 10  # flat bands along the length, alternating GRASS and STRIPE
+LINES = "#5E8A90"
+LINE_WIDTH = 1.4
 ZONE_FILL = "rgba(0,0,0,0)"
 SELECTED_FILL = "#12808A"
-ZONE_EDGE = "#C9D3D1"
-TEXT = "#30383B"
+ZONE_EDGE = "#2C5C64"
+TEXT = "#B8D6D8"
 SELECTED_TEXT = "#FFFFFF"
+LABEL_SIZE = 10.5
+
+# Pitch dimensions (metres, IFAB).
+CENTRE_RADIUS = 9.15
+PENALTY_DEPTH, PENALTY_HALF_WIDTH = 16.5, 20.16
+SIX_YARD_DEPTH, SIX_YARD_HALF_WIDTH = 5.5, 9.16
+PENALTY_SPOT = 11.0
+CORNER_RADIUS = 1.0
 
 
 def group_at(x: float, y: float) -> str | None:
@@ -61,6 +82,22 @@ def group_at(x: float, y: float) -> str | None:
             if x0 <= x <= x1 and y0 <= y <= y1:
                 return group
     return None
+
+
+def _in_centre_channel(rectangle: tuple[float, float, float, float]) -> bool:
+    """Return True for a rectangle between the flank zones (not touching a touchline)."""
+    x0, x1, _, _ = rectangle
+    return x0 > 0 and x1 < WIDTH
+
+
+def size_label_indexes(group: str) -> list[int]:
+    """Return which of a group's rectangles show the group size: the central one if it has one, else all.
+
+    So "Attacking mid" carries it for the attacking group (not both wings too), and both
+    full-back flanks carry it because neither is more central than the other.
+    """
+    central = [i for i, rect in enumerate(ZONES[group]) if _in_centre_channel(rect)]
+    return central or list(range(len(ZONES[group])))
 
 
 def _label_positions(group: str) -> list[tuple[float, float, str]]:
@@ -88,33 +125,89 @@ def _grid_points(group: str) -> tuple[list[float], list[float]]:
     return xs, ys
 
 
+def _polyline(points: list[tuple[float, float]]) -> str:
+    """Return an SVG path through the points (Plotly shape paths have no arc command)."""
+    return "M " + " L ".join(f"{x:.3f},{y:.3f}" for x, y in points)
+
+
+def _arc(cx: float, cy: float, r: float, start: float, end: float, steps: int = 24) -> list[tuple[float, float]]:
+    """Return points on a circle from angle start to end (radians, counter-clockwise from +x)."""
+    return [(cx + r * math.cos(start + (end - start) * i / steps), cy + r * math.sin(start + (end - start) * i / steps))
+            for i in range(steps + 1)]
+
+
+def _stripes() -> list[dict]:
+    """Return the mowing stripes: STRIPES flat bands along the length, alternating two greens."""
+    band = LENGTH / STRIPES
+    return [{"type": "rect", "x0": 0, "x1": WIDTH, "y0": i * band, "y1": (i + 1) * band, "layer": "below",
+             "fillcolor": GRASS if i % 2 == 0 else STRIPE, "line": {"width": 0}} for i in range(STRIPES)]
+
+
 def _pitch_lines() -> list[dict]:
-    """Return the pitch markings as Plotly shapes."""
-    line = {"color": LINES, "width": 1.5}
+    """Return the pitch markings as Plotly shapes, at true proportions.
+
+    Outline, halfway line, centre circle and spot, both penalty and six-yard boxes, penalty
+    spots, the penalty arcs outside the box, and the four corner arcs.
+    """
+    line = {"color": LINES, "width": LINE_WIDTH}
+    mid_x, mid_y = WIDTH / 2, LENGTH / 2
+    spot = 0.35  # radius of the centre and penalty spots
+
+    def rect(x0, x1, y0, y1):
+        return {"type": "rect", "x0": x0, "x1": x1, "y0": y0, "y1": y1, "line": line, "layer": "above"}
+
+    def dot(x, y):
+        return {"type": "circle", "x0": x - spot, "x1": x + spot, "y0": y - spot, "y1": y + spot,
+                "fillcolor": LINES, "line": {"color": LINES, "width": 0}, "layer": "above"}
+
+    def path(points):
+        return {"type": "path", "path": _polyline(points), "line": line, "layer": "above"}
+
     shapes = [
-        {"type": "rect", "x0": 0, "x1": WIDTH, "y0": 0, "y1": LENGTH, "line": line, "layer": "above"},
-        {"type": "line", "x0": 0, "x1": WIDTH, "y0": LENGTH / 2, "y1": LENGTH / 2, "line": line, "layer": "above"},
-        {"type": "circle", "x0": WIDTH / 2 - 9.15, "x1": WIDTH / 2 + 9.15, "y0": LENGTH / 2 - 9.15,
-         "y1": LENGTH / 2 + 9.15, "line": line, "layer": "above"},
+        rect(0, WIDTH, 0, LENGTH),
+        {"type": "line", "x0": 0, "x1": WIDTH, "y0": mid_y, "y1": mid_y, "line": line, "layer": "above"},
+        {"type": "circle", "x0": mid_x - CENTRE_RADIUS, "x1": mid_x + CENTRE_RADIUS, "y0": mid_y - CENTRE_RADIUS,
+         "y1": mid_y + CENTRE_RADIUS, "line": line, "layer": "above"},
+        dot(mid_x, mid_y),
     ]
-    for y0, y1 in ((0, 16.5), (LENGTH - 16.5, LENGTH)):
-        shapes.append({"type": "rect", "x0": WIDTH / 2 - 20.16, "x1": WIDTH / 2 + 20.16, "y0": y0, "y1": y1,
-                       "line": line, "layer": "above"})
-    for y0, y1 in ((0, 5.5), (LENGTH - 5.5, LENGTH)):
-        shapes.append({"type": "rect", "x0": WIDTH / 2 - 9.16, "x1": WIDTH / 2 + 9.16, "y0": y0, "y1": y1,
-                       "line": line, "layer": "above"})
+    # The penalty arc is the part of a 9.15 m circle around the spot that lies outside the box.
+    outside = math.asin((PENALTY_DEPTH - PENALTY_SPOT) / CENTRE_RADIUS)
+    for goal_line, inward in ((0.0, 1), (LENGTH, -1)):
+        box_edge = goal_line + inward * PENALTY_DEPTH
+        six_edge = goal_line + inward * SIX_YARD_DEPTH
+        spot_y = goal_line + inward * PENALTY_SPOT
+        shapes += [
+            rect(mid_x - PENALTY_HALF_WIDTH, mid_x + PENALTY_HALF_WIDTH, min(goal_line, box_edge), max(goal_line, box_edge)),
+            rect(mid_x - SIX_YARD_HALF_WIDTH, mid_x + SIX_YARD_HALF_WIDTH, min(goal_line, six_edge), max(goal_line, six_edge)),
+            dot(mid_x, spot_y),
+        ]
+        if inward == 1:  # bottom goal: the arc bulges upwards
+            shapes.append(path(_arc(mid_x, spot_y, CENTRE_RADIUS, outside, math.pi - outside)))
+        else:            # top goal: the arc bulges downwards
+            shapes.append(path(_arc(mid_x, spot_y, CENTRE_RADIUS, math.pi + outside, 2 * math.pi - outside)))
+    for cx, cy, start in ((0, 0, 0.0), (WIDTH, 0, math.pi / 2), (WIDTH, LENGTH, math.pi), (0, LENGTH, 1.5 * math.pi)):
+        shapes.append(path(_arc(cx, cy, CORNER_RADIUS, start, start + math.pi / 2, steps=8)))
     return shapes
 
 
-def pitch_figure(selected: str | None) -> go.Figure:
-    """Return the pitch with every zone drawn and the selected group highlighted."""
+def size_text(count: int) -> str:
+    """Return the group size shown under the selected zone's label, e.g. "23 players"."""
+    return f"{count} player{'' if count == 1 else 's'}"
+
+
+def pitch_figure(selected: str | None, group_size: int | None = None) -> go.Figure:
+    """Return the pitch with every zone drawn and the selected group highlighted.
+
+    group_size, if given, is shown under the selected zone's label ("23 players").
+    """
     figure = go.Figure()
-    shapes = []
+    shapes = _stripes()
     for group, rectangles in ZONES.items():
         fill = SELECTED_FILL if group == selected else ZONE_FILL
         for x0, x1, y0, y1 in rectangles:
+            # Zone outlines: thin and dashed, under the markings (which are layer "above").
             shapes.append({"type": "rect", "x0": x0, "x1": x1, "y0": y0, "y1": y1, "fillcolor": fill,
-                           "line": {"color": ZONE_EDGE, "width": 1}, "layer": "below"})
+                           "line": {"color": ZONE_EDGE, "width": 1, "dash": "3px,3px"}, "layer": "below"})
     for group in ZONES:
         xs, ys = _grid_points(group)
         figure.add_trace(
@@ -132,19 +225,25 @@ def pitch_figure(selected: str | None) -> go.Figure:
                 showlegend=False,
             )
         )
-        for x, y, text in _label_positions(group):
+        sized = size_label_indexes(group) if group == selected and group_size is not None else []
+        for index, (x, y, text) in enumerate(_label_positions(group)):
+            if index in sized:
+                text = f"{text}<br><span style='font-size:9.5px'>{size_text(group_size)}</span>"
             figure.add_annotation(
-                x=x, y=y, text=f"<b>{text}</b>" if group == selected else text,
-                showarrow=False, font={"size": 11, "color": SELECTED_TEXT if group == selected else TEXT},
+                x=x, y=y, text=text, showarrow=False,
+                font={"size": LABEL_SIZE, "color": SELECTED_TEXT if group == selected else TEXT,
+                      "weight": 500 if group == selected else 400},
             )
     figure.update_layout(
         shapes=shapes + _pitch_lines(),
         plot_bgcolor=GRASS,
         paper_bgcolor="rgba(0,0,0,0)",
         margin={"l": 4, "r": 4, "t": 4, "b": 4},
-        height=460,
-        xaxis={"range": [-1, WIDTH + 1], "visible": False, "fixedrange": True},
-        yaxis={"range": [-1, LENGTH + 1], "visible": False, "fixedrange": True,
+        height=HEIGHT,
+        # constrain="domain": the plot area shrinks to the pitch's true proportions (instead of the axis
+        # ranges growing), so the board's fill ends 1 m outside the lines.
+        xaxis={"range": [-1, WIDTH + 1], "visible": False, "fixedrange": True, "constrain": "domain"},
+        yaxis={"range": [-1, LENGTH + 1], "visible": False, "fixedrange": True, "constrain": "domain",
                "scaleanchor": "x", "scaleratio": 1},
         clickmode="event+select",
         dragmode=False,

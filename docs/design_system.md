@@ -50,6 +50,7 @@ Use fit_badge(), level_badge() and status_badge() from src/theme.py; never hand-
 
 - Spacing scale: 8 / 16 / 32 px. Tight inside a group (label, input, caption 6–8 px apart), 32–40 px between sections.
 - Prefer two columns over one centred element with empty sides (chart beside its table; controls beside results).
+- Main area side padding about 2rem on every page (Streamlit's wide layout default is about 5rem), so two-column views keep room for their tables.
 - The sidebar stays open by default on every page.
 
 ## Components
@@ -71,7 +72,7 @@ Use fit_badge(), level_badge() and status_badge() from src/theme.py; never hand-
 - Shortlist breakdown: SEGMENT_COLORS (current colors), white separators.
 - Ring labels (below / around the middle / above) stay small and off the data.
 - Season chart: teal bars, dashed deep-teal average line with the label clear of the line, filled dots for goals, outlined dots for assists, empty circles in the club color for matches she missed (teal, or terracotta for a second club); a legend on the chart explains every marker.
-- Pitch: sage fill, white lines, selected zone teal.
+- Pitch: deep teal tactics board (#0E3B43 with #11434C mowing stripes), muted #5E8A90 markings, dashed zone outlines (#2C5C64), labels #B8D6D8, selected zone teal #12808A with a white label and the group size.
 
 ## Avoid
 

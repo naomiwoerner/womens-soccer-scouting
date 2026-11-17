@@ -305,6 +305,23 @@ def fit_text(score: float) -> str:
     return f"{fit_label(score)} · {format_score(score)}/100"
 
 
+def group_size(conn, group: str, min_minutes: int) -> int:
+    """Return how many players in the group have at least min_minutes: the pitch's "23 players".
+
+    Same count as FitResult.eligible_players (src/fit.py), so the pitch and the pool caption agree.
+    """
+    row = conn.execute(
+        """
+        SELECT COALESCE(SUM(s.minutes >= ?), 0)
+        FROM player_percentiles AS pp
+        JOIN player_season_p90 AS s ON s.player_id = pp.player_id
+        WHERE pp.position_group = ?
+        """,
+        (min_minutes, group),
+    ).fetchone()
+    return int(row[0])
+
+
 def pool_caption(fit_result: FitResult) -> str:
     """Return the line above the shortlist, e.g. "15 strikers with at least 900 minutes · top 10 shown"."""
     eligible = fit_result.eligible_players
@@ -344,6 +361,59 @@ def shortlist_table(fit_result: FitResult) -> pd.DataFrame:
         for _, row in table.iterrows()
     ]
     return pd.DataFrame(rows, columns=["Rank", "Player", "Team", "Minutes", "Fit", "Flag"])
+
+
+# The shortlist as an HTML table (st.dataframe cannot shrink columns to the window): fixed widths for
+# the short columns, Player and Team share the rest and end in "…" only when they run out of room.
+SHORTLIST_COLUMNS = ("Rank", "Player", "Team", "Minutes", "Fit", "Fit score", "Flag")
+SHORTLIST_WIDTHS = {"Rank": "56px", "Minutes": "84px", "Fit": "132px", "Fit score": "156px", "Flag": "96px"}
+SHORTLIST_HELP = {
+    "Player": "Opens her Player Profile in a new tab.",
+    "Fit score": "0–100: weighted share of the group she ranks above.",
+    "Flag": "Under 900 minutes played: percentiles could move with more games.",
+}
+
+
+def shortlist_html(fit_result: FitResult, profile_href: str) -> str:
+    """Return the shortlist as an HTML table (render with st.html; styles in src/theme.py, .tf-shortlist).
+
+    Same columns as before: rank, player (a link to her profile, opening in a new tab), team, minutes,
+    fit label (as a fit badge), fit score (bar and one decimal) and the limited-minutes flag. Each row
+    carries data-player-id and each cell data-col, so checks can read the table back.
+    """
+    from html import escape
+
+    from src.theme import fit_badge
+
+    widths = "".join(f'<col style="width:{SHORTLIST_WIDTHS[c]}">' if c in SHORTLIST_WIDTHS else "<col>"
+                     for c in SHORTLIST_COLUMNS)
+    head = "".join(
+        f'<th data-col="{c}"' + (f' title="{escape(SHORTLIST_HELP[c])}"' if c in SHORTLIST_HELP else "")
+        + (' class="tf-num"' if c in ("Rank", "Minutes") else "") + f">{c}</th>"
+        for c in SHORTLIST_COLUMNS
+    )
+    rows = []
+    for (_, row), display in zip(fit_result.table.iterrows(), shortlist_table(fit_result).itertuples(index=False)):
+        player_id, score = int(row["player_id"]), round(float(row["fit_score"]), 1)
+        name, team = escape(display.Player), escape(display.Team)
+        cells = {
+            "Rank": str(display.Rank),
+            "Player": (f'<a href="{escape(profile_href)}{player_id}" target="_blank" rel="noopener" '
+                       f'title="{name}">{name}</a>'),
+            "Team": f'<span title="{team}">{team}</span>',
+            "Minutes": str(display.Minutes),
+            "Fit": fit_badge(fit_label(score).removesuffix(" fit")),
+            "Fit score": (f'<div class="tf-bar"><span class="tf-bar-track"><span class="tf-bar-fill" '
+                          f'style="width:{max(0.0, min(score, 100.0)):.1f}%"></span></span>'
+                          f'<span class="tf-bar-value">{score:.1f}</span></div>'),
+            "Flag": escape(display.Flag),
+        }
+        rows.append(f'<tr data-player-id="{player_id}">'
+                    + "".join(f'<td data-col="{c}"' + (' class="tf-num"' if c in ("Rank", "Minutes") else "")
+                              + f">{cells[c]}</td>" for c in SHORTLIST_COLUMNS)
+                    + "</tr>")
+    return (f'<div class="tf-table-wrap"><table class="tf-shortlist"><colgroup>{widths}</colgroup>'
+            f'<thead><tr>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table></div>')
 
 
 def breakdown(fit_result: FitResult, ranks: dict[int, dict[str, str]] | None = None) -> pd.DataFrame:
