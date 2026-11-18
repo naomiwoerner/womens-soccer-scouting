@@ -20,10 +20,11 @@
    transfer marked, hover lines, defaults and the kept choice.
 9. Mid-season moves: each club's matches split by the January transfer
    window, recomputed from the matches table for all five movers.
-10. Dossier header: the same card markup for both players in the Compare
-   view (deep teal avatar, then the comparison terracotta), nationality with
-   flag, and CSS that keeps the two cards equal, wraps the facts and stacks
-   them below 900 px.
+10. Dossier header for all 168 players: position chip (one code per
+   group), Club / Nationality (flag) / Minutes / Matches, the minutes bar
+   ("71% of minutes", "17 of 22 matches"), the transfer line only for
+   movers, never the word "availability"; deep teal, or terracotta on the
+   Compare view's second card; the two cards equal, stacked below 900 px.
 
 Run from the project root with: python scripts/run_profile_check.py
 """
@@ -617,11 +618,12 @@ def check_transfer_window(conn: sqlite3.Connection) -> None:
     check("Agrež: Wolfsburg counts all 10 autumn matches (2 played, 8 missed); Köln 12 incl. her January match; no band",
           [(s["appearances"], len(s["matches"])) for s in agrez] == [(2, 10), (11, 12)]
           and pp.transfer_window_matchdays(agrez) == [])
-    check("Agrež: header lines name the side of the window",
-          pp.availability_lines(agrez) == [
-              "VfL Wolfsburg, until the January window: played 5% of the possible minutes · 2 appearances of 10 club matches",
-              "1. FC Köln, after the January move: played 82% of the possible minutes · 11 appearances of 12 club matches"],
-          str(pp.availability_lines(agrez)))
+    check("Agrež: header bar covers both clubs (13 of 22 matches); the line under it names each side of the window",
+          (pp.minutes_played(agrez)["appearances"], pp.minutes_played(agrez)["matches"]) == (13, 22)
+          and pp.transfer_note(agrez) == "January move: VfL Wolfsburg 2 of 10 matches, then 1. FC Köln 11 of 12",
+          str(pp.transfer_note(agrez)))
+    check("every mover gets the transfer line (non-movers: section 10)",
+          all(pp.transfer_note(pp.club_spells(conn, pid)) for pid, _ in movers))
     wamser = pp.club_spells(conn, ids["Carlotta Wamser"])
     figure = pp.timeline_figure(wamser)
     bands = [sh for sh in figure.layout.shapes if sh.type == "rect"]
@@ -651,31 +653,54 @@ def check_transfer_window(conn: sqlite3.Connection) -> None:
 
 
 def check_dossier(conn: sqlite3.Connection, tiers: dict[str, str]) -> None:
-    print("10. Dossier header (one card, or two side by side in the Compare view)")
+    print("10. Dossier header: position chip, facts, minutes bar (one card, or two in the Compare view)")
     from src.theme import _CSS as css, CHART, COLORS
-    check("avatar colours: deep teal for her, the comparison terracotta for the second player",
-          pp.HEADER_AVATAR_COLORS == (COLORS["primary"], CHART["comparison"]) == ("#0E3B43", "#C0704A"))
+    check("header colours: deep teal for her, the comparison terracotta for the second player",
+          pp.HEADER_COLORS == (COLORS["primary"], CHART["comparison"]) == ("#0E3B43", "#C0704A"))
+    check("one position code per group", set(pp.POSITION_CODES) == set(OUTFIELD_GROUPS)
+          and len(set(pp.POSITION_CODES.values())) == len(OUTFIELD_GROUPS)
+          and all(re.fullmatch(r"[A-Z]{2}", code) for code in pp.POSITION_CODES.values()), str(pp.POSITION_CODES))
     names = dict(conn.execute("SELECT player_name, player_id FROM player_season_p90").fetchall())
     cards = {c["player_id"]: c for row in pp.card_rows(conn, pp.player_options(conn)).values() for c in row}
+    labels = ["Club", "Nationality", "Minutes", "Matches"]
+    problems = []
+    for pid, card in cards.items():
+        profile = pp.load_profile(conn, pid, tiers)
+        spells = pp.club_spells(conn, pid)
+        page = pp.dossier_card_html(profile, card["nationality"], spells)
+        played = pp.minutes_played(spells)
+        if re.findall(r'<div class="tf-fact"><span>([^<]+)</span>', page) != labels:
+            problems.append(f"{card['name']}: facts")
+        if f'>{pp.POSITION_CODES[profile["position_group"]]}</div>' not in page:
+            problems.append(f"{card['name']}: chip")
+        if f'>{played["share"]:.0%} of minutes</span>' not in page \
+                or f'>{played["appearances"]} of {played["matches"]} matches</span>' not in page:
+            problems.append(f"{card['name']}: bar labels")
+        if card["nationality"] not in page:
+            problems.append(f"{card['name']}: nationality with flag")
+        text = (page + " ".join(pp.header_captions(profile))).lower()
+        if "availability" in text or "available" in text:
+            problems.append(f"{card['name']}: says availability")
+        if (len(spells) > 1) != ("tf-mins-note" in page):
+            problems.append(f"{card['name']}: transfer line")
+    check("all 168 headers: chip with her group's code, Club / Nationality (flag) / Minutes / Matches, "
+          "'71% of minutes' and '17 of 22 matches', the transfer line only for movers, no 'availability'",
+          not problems and len(cards) == 168, "; ".join(problems[:5]))
     first, second = (pp.load_profile(conn, names[n], tiers) for n in ("Katharina Naschenweng", "Verena Hanshaw"))
-    left = pp.dossier_card_html(first, cards[first["player_id"]]["nationality"])
-    right = pp.dossier_card_html(second, cards[second["player_id"]]["nationality"], pp.HEADER_AVATAR_COLORS[1])
-    check("left card's avatar is deep teal, right card's terracotta",
-          '<div class="tf-avatar" style="background:#0E3B43">' in left and '<div class="tf-avatar" style="background:#C0704A">' in right)
-    labels = ["Club", "Position", "Nationality", "Minutes", "Matches"]
-    check("both cards: the same five facts in the same order",
-          all([m for m in re.findall(r'<div class="tf-fact"><span>([^<]+)</span>', html)] == labels
-              for html in (left, right)))
-    check("nationality with its flag (nationality_text)",
-          all(pp.nationality_text(c) in h for c, h in ((cards[first["player_id"]]["country"], left),
-                                                        (cards[second["player_id"]]["country"], right))))
-    agrez = pp.load_profile(conn, names["Sara Agrež"], tiers)
-    check("a player who moved clubs: both clubs in her Club fact",
-          f'<span>Club</span>{" / ".join(agrez["clubs"])}' in pp.dossier_card_html(agrez, "x"), agrez["clubs"])
-    check("two equal cards side by side, the facts wrap (no smaller text), stacked below 900 px",
+    left = pp.dossier_card_html(first, "x", pp.club_spells(conn, first["player_id"]))
+    right = pp.dossier_card_html(second, "x", pp.club_spells(conn, second["player_id"]), pp.HEADER_COLORS[1])
+    check("Naschenweng: FB chip and bar in deep teal, 71% of minutes, 17 of 22 matches",
+          '<div class="tf-chip" style="background:#0E3B43" title="Full Back/Wing Back"' in left
+          and "background:#0E3B43\"></div>" in left and ">71% of minutes<" in left and ">17 of 22 matches<" in left)
+    check("comparison card: chip and bar fill terracotta", right.count("background:#C0704A") == 2)
+    chip_css = css.split(".tf-chip {")[1].split("}")[0]
+    track_css = css.split(".tf-mins-track {")[1].split("}")[0]
+    check("chip white on deep teal; thin bar (6px) on a light grey track; facts wrap at half width",
+          "color: #FFFFFF" in chip_css and "height: 6px" in track_css and COLORS["sage"] in track_css
+          and "flex-wrap: wrap" in css.split(".tf-facts {")[1].split("}")[0] and "tf-avatar" not in css)
+    check("two equal cards side by side, stacked below 900 px",
           ".st-key-profile_headers > * { flex: 1 1 0 !important; min-width: 0; }" in css
-          and "@media (max-width: 900px) {\n    .st-key-profile_headers { flex-direction: column; }" in css
-          and "flex-wrap: wrap" in css.split(".tf-facts {")[1].split("}")[0])
+          and "@media (max-width: 900px) {\n    .st-key-profile_headers { flex-direction: column; }" in css)
 
 
 def main() -> None:

@@ -35,7 +35,6 @@ from src.player_profile import (
     SEASON_METRICS_HINT,
     SEASON_METRICS_LABEL,
     SIMILAR_CAPTION,
-    availability_lines,
     STEPS_HINT,
     clicked_player,
     default_season_metrics,
@@ -50,7 +49,7 @@ from src.player_profile import (
     start_table,
     comparison_options,
     dossier_card_html,
-    HEADER_AVATAR_COLORS,
+    HEADER_COLORS,
     head_to_head_html,
     header_captions,
     metric_table_html,
@@ -212,29 +211,19 @@ def headers(profile: dict, other: dict | None) -> None:
         header(profile)
         return
     with st.container(horizontal=True, gap="medium", key="profile_headers"):
-        header(profile, half=True)
-        header(other, HEADER_AVATAR_COLORS[1], suffix="_compare", half=True)
+        header(profile)
+        header(other, HEADER_COLORS[1], suffix="_compare")
 
 
-def header(profile: dict, avatar_color: str = HEADER_AVATAR_COLORS[0], suffix: str = "", half: bool = False) -> None:
-    """The dossier: avatar, name, the facts we hold (club, position, nationality, playing time), watchlist.
-
-    half: one of two cards side by side; the star then sits on the name row so the facts get the card's
-    full width (and wrap onto a second line) instead of being squeezed beside the star."""
+def header(profile: dict, color: str = HEADER_COLORS[0], suffix: str = "") -> None:
+    """The dossier: name and watchlist star, then the position chip, the facts we hold (club, nationality,
+    minutes, matches) and the minutes bar; color fills the chip and the bar."""
     card = next(c for row in profile_card_data((profile["player_id"],)).values() for c in row)
-    spells = profile_spells(profile["player_id"])
-    facts = dossier_card_html(profile, card["nationality"], avatar_color)
     with st.container(border=True, key=f"panel_dossier{suffix}"):
         name_column, watch_column = st.columns([4, 1], vertical_alignment="center")
-        with name_column:
-            st.header(profile["name"], anchor=False)
-            if not half:
-                st.html(facts)
+        name_column.header(profile["name"], anchor=False)
         watch_button(profile, watch_column, f"profile_watch{suffix}")
-        if half:
-            st.html(facts)
-        for line in availability_lines(spells):
-            st.caption(f":material/event_available: {line}")
+        st.html(dossier_card_html(profile, card["nationality"], profile_spells(profile["player_id"]), color))
         for caption in header_captions(profile):
             st.caption(f":material/info: {caption}")
 

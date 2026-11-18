@@ -319,28 +319,75 @@ def season_numbers(profile: dict) -> list[tuple[str, str, str | None, tuple[str,
     ]
 
 
-# Dossier avatars: deep teal for the profile's player, the comparison terracotta for the second player
+# Dossier header: deep teal for the profile's player, the comparison terracotta for the second player
 # (src/theme.py COLORS["primary"] and CHART["comparison"]), so the two cards match the radar lines.
-HEADER_AVATAR_COLORS = ("#0E3B43", COMPARISON_COLORS[1])
+# The colour fills the position chip and the minutes bar.
+HEADER_COLORS = ("#0E3B43", COMPARISON_COLORS[1])
+# Short code per position group, shown in the header's position chip (the full name is its tooltip).
+POSITION_CODES = {
+    "Striker": "ST",
+    "Attacking Midfield/Winger": "AM",
+    "Defensive/Central Midfield": "CM",
+    "Full Back/Wing Back": "FB",
+    "Center Back": "CB",
+}
+assert set(POSITION_CODES) == set(OUTFIELD_GROUPS), "one code per position group"
+MINUTES_BAR_TITLE = "Her minutes over her club's possible minutes (stoppage time included)"
 
 
 def header_facts(profile: dict, nationality: str) -> list[tuple[str, str]]:
-    """Return the dossier's labelled facts: club(s), position, nationality with flag, minutes, matches."""
+    """Return the dossier's labelled facts: club(s), nationality with flag, minutes, matches (the
+    position is the chip)."""
     return [
         ("Club", " / ".join(profile["clubs"])),
-        ("Position", profile["position_group"]),
         ("Nationality", nationality),
         ("Minutes", profile["minutes"]),
         ("Matches", profile["matches"]),
     ]
 
 
-def dossier_card_html(profile: dict, nationality: str, avatar_color: str = HEADER_AVATAR_COLORS[0]) -> str:
-    """Return one dossier card's avatar and facts (styles: .tf-dossier in src/theme.py); the name, star and
-    availability lines are Streamlit elements around it. nationality is nationality_text() ("🇩🇪 Germany")."""
-    from src.theme import dossier_html, initials
+def minutes_played(spells: list[dict]) -> dict:
+    """Return her season over all her clubs: share of the possible minutes (0-1), matches played and
+    club matches counted. After a January move each club counts only its side of the window
+    (club_spells), so the totals cover one season of club matches."""
+    possible = sum(spell["possible"] for spell in spells)
+    return {
+        "share": sum(spell["minutes"] for spell in spells) / possible if possible else 0.0,
+        "appearances": sum(spell["appearances"] for spell in spells),
+        "matches": sum(len(spell["matches"]) for spell in spells),
+    }
 
-    return dossier_html(initials(profile["name"]), header_facts(profile, nationality), avatar_color)
+
+def transfer_note(spells: list[dict]) -> str | None:
+    """Return the small line under the minutes bar for a player who moved in January, e.g.
+    "January move: VfL Wolfsburg 2 of 10 matches, then 1. FC Köln 11 of 12"; None for one club."""
+    if len(spells) < 2:
+        return None
+    parts = [f"{spell['club']} {spell['appearances']} of {len(spell['matches'])}" for spell in spells]
+    return f"January move: {parts[0]} matches, then " + ", then ".join(parts[1:])
+
+
+def dossier_card_html(profile: dict, nationality: str, spells: list[dict], color: str = HEADER_COLORS[0]) -> str:
+    """Return one dossier card's body (styles: .tf-dossier in src/theme.py): the position chip, the facts,
+    the minutes bar ("71% of minutes", "17 of 22 matches") and, after a January move, the per-club line.
+    The name and the star are Streamlit elements above it. nationality is nationality_text()."""
+    group = profile["position_group"]
+    cells = "".join(f'<div class="tf-fact"><span>{html.escape(label)}</span>{html.escape(str(value))}</div>'
+                    for label, value in header_facts(profile, nationality) if value)
+    played = minutes_played(spells)
+    width = min(1.0, played["share"]) * 100
+    note = transfer_note(spells)
+    note_html = f'<div class="tf-mins-note">{html.escape(note)}</div>' if note else ""
+    return (
+        f'<div class="tf-dossier"><div class="tf-chip" style="background:{color}" '
+        f'title="{html.escape(group)}" aria-label="{html.escape(group)}">{POSITION_CODES[group]}</div>'
+        f'<div class="tf-dossier-body"><div class="tf-facts">{cells}</div>'
+        f'<div class="tf-mins" title="{MINUTES_BAR_TITLE}"><div class="tf-mins-track">'
+        f'<div class="tf-mins-fill" style="width:{width:.1f}%;background:{color}"></div></div>'
+        f'<span class="tf-mins-text"><span class="tf-mins-pct">{played["share"]:.0%} of minutes</span>'
+        f'<span class="tf-mins-matches">{played["appearances"]} of {played["matches"]} matches</span></span></div>'
+        f'{note_html}</div></div>'
+    )
 
 
 def header_captions(profile: dict) -> list[str]:
@@ -929,7 +976,7 @@ def similar_players(conn: sqlite3.Connection, player_id: int, count: int = SIMIL
     return result
 
 
-# --- Availability ---------------------------------------------------------------------
+# --- Club spells and the January window ---------------------------------------------------------------------
 # The Frauen-Bundesliga's winter transfer window (2023/24): a mid-season move can only happen in it.
 WINDOW_START, WINDOW_END = "2024-01-01", "2024-01-31"
 
@@ -972,7 +1019,7 @@ def _counted_matches(rows: list[tuple], played: set[int], transfer: bool,
 
 
 def club_spells(conn: sqlite3.Connection, player_id: int) -> list[dict]:
-    """Return her season per club, in date order, with the club matches that count for availability.
+    """Return her season per club, in date order, with the club matches that count for her minutes share.
 
     With one club, every club match counts. After a mid-season move (two
     clubs), the season is split by the January transfer window
@@ -1028,22 +1075,6 @@ def club_spells(conn: sqlite3.Connection, player_id: int) -> list[dict]:
             "contributions": {mid: contributions[mid] for mid in by_team[team_id] if mid in contributions},
         })
     return spells
-
-
-def availability_lines(spells: list[dict]) -> list[str]:
-    """Return the availability lines for the profile header (appearances only; starts are not stored)."""
-    if len(spells) == 1:
-        spell = spells[0]
-        return [
-            f"Played {spell['share']:.0%} of her club's possible minutes · "
-            f"{spell['appearances']} appearances of {len(spell['matches'])} club matches"
-        ]
-    sides = ["until the January window", *["after the January move"] * (len(spells) - 1)]
-    return [
-        f"{spell['club']}, {side}: played {spell['share']:.0%} of the possible minutes · "
-        f"{spell['appearances']} appearances of {len(spell['matches'])} club matches"
-        for spell, side in zip(spells, sides)
-    ]
 
 
 # --- Season timeline --------------------------------------------------------------------
@@ -1149,7 +1180,7 @@ def timeline_figure(spells: list[dict]) -> go.Figure:
 
     One colour per club; after a mid-season move a dashed line marks the
     change between her last matchday for the first club and her first for
-    the second. Uses the same club matches as the availability line. Goals
+    the second. Uses the same club matches as the header's minutes bar. Goals
     (filled) and assists (outlined) are stacked dots above the bars, and a
     dashed line marks her average minutes in the matches she played.
     """
