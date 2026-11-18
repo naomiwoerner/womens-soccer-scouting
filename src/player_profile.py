@@ -86,7 +86,7 @@ TABLE_START = ("Player", "Club", "Minutes", "Matches", "Goals", "Assists")
 ORDINAL = re.compile(r"\b\d+(?:st|nd|rd|th)\b", re.IGNORECASE)
 
 
-STEPS_HINT = "Type a player's name, or choose a position group to browse the list."
+STEPS_HINT = "Type a player's name, or choose a position group or clubs to browse the list."
 COMPARE_NOTE = "All clubs: the comparison is not limited by the club filter above."
 
 
@@ -133,16 +133,28 @@ def clubs_label(all_clubs: bool, clubs: list[str] | None) -> str:
     return club_name(chosen[0]) if len(chosen) == 1 else f"{len(chosen)} clubs"
 
 
-def filter_players(options: pd.DataFrame, group: str, clubs: list[str] | None) -> pd.DataFrame:
-    """Return the players in a group who played for any of the clubs (all clubs if None).
+def filter_players(options: pd.DataFrame, group: str | None, clubs: list[str] | None) -> pd.DataFrame:
+    """Return the players in a group (every group if None) who played for any of the clubs (all clubs
+    if None), in the options' order (A-Z by first name).
 
     A mid-season transfer matches if either of her clubs is selected.
     """
-    rows = options[options["position_group"] == group]
+    rows = options if group is None else options[options["position_group"] == group]
     if clubs is not None:
         wanted = set(clubs)
         rows = rows[[bool(wanted & set(teams)) for teams in rows["teams"]]]
     return rows.reset_index(drop=True)
+
+
+def player_choices(options: pd.DataFrame, group: str | None, clubs: list[str] | None) -> pd.DataFrame:
+    """Return the Player dropdown's options for the filters. With a group, its players as now
+    ("First Last (Club)"); with no group, every position from the clubs, the position code added to
+    each label ("Katharina Naschenweng (FC Bayern München · FB)")."""
+    rows = filter_players(options, group, clubs)
+    if group is None:
+        rows = rows.assign(label=[f"{name} ({clubs} · {POSITION_CODES[g]})" for name, clubs, g
+                                  in zip(rows["name"], rows["clubs"], rows["position_group"])])
+    return rows
 
 
 def clicked_player(table_ids: list[int], rows: list[int]) -> int | None:
@@ -174,10 +186,11 @@ def start_caption(count: int, group: str, all_clubs: bool, clubs: list[str] | No
     return f"{count} {GROUP_LABELS[group]} · {where} · click a card to open her profile"
 
 
-def no_players_message(group: str, all_clubs: bool, clubs: list[str] | None) -> str:
-    """Return the message for a club filter that leaves no players in the group."""
+def no_players_message(group: str | None, all_clubs: bool, clubs: list[str] | None) -> str:
+    """Return the message for a club filter that leaves no players in the group (or in any group)."""
+    who = "players" if group is None else GROUP_LABELS[group]
     return (
-        f"No {GROUP_LABELS[group]} with at least 600 minutes played for {clubs_label(all_clubs, clubs)}. "
+        f"No {who} with at least 600 minutes played for {clubs_label(all_clubs, clubs)}. "
         "Choose other clubs or tick \"Show players from all clubs\"."
     )
 
@@ -317,6 +330,77 @@ def season_numbers(profile: dict) -> list[tuple[str, str, str | None, tuple[str,
         ("Assists per 90", f"{t['assists'] * 90 / t['minutes']:.2f}", None, ("rank", profile["per90_ranks"]["assists"])),
         ("Goals vs npxG", f"{difference:+.1f}".replace("-", "\u2212"), GOALS_VS_NPXG_HELP, None),
     ]
+
+
+# Dossier header: deep teal for the profile's player, the comparison terracotta for the second player
+# (src/theme.py COLORS["primary"] and CHART["comparison"]), so the two cards match the radar lines.
+# The colour fills the position chip and the minutes bar.
+HEADER_COLORS = ("#0E3B43", COMPARISON_COLORS[1])
+# Short code per position group, shown in the header's position chip (the full name is its tooltip).
+POSITION_CODES = {
+    "Striker": "ST",
+    "Attacking Midfield/Winger": "AM",
+    "Defensive/Central Midfield": "CM",
+    "Full Back/Wing Back": "FB",
+    "Center Back": "CB",
+}
+assert set(POSITION_CODES) == set(OUTFIELD_GROUPS), "one code per position group"
+MINUTES_BAR_TITLE = "Her minutes over her club's possible minutes (stoppage time included)"
+
+
+def header_facts(profile: dict, nationality: str) -> list[tuple[str, str]]:
+    """Return the dossier's labelled facts: club(s), nationality with flag, minutes, matches (the
+    position is the chip)."""
+    return [
+        ("Club", " / ".join(profile["clubs"])),
+        ("Nationality", nationality),
+        ("Minutes", profile["minutes"]),
+        ("Matches", profile["matches"]),
+    ]
+
+
+def minutes_played(spells: list[dict]) -> dict:
+    """Return her season over all her clubs: share of the possible minutes (0-1), matches played and
+    club matches counted. After a January move each club counts only its side of the window
+    (club_spells), so the totals cover one season of club matches."""
+    possible = sum(spell["possible"] for spell in spells)
+    return {
+        "share": sum(spell["minutes"] for spell in spells) / possible if possible else 0.0,
+        "appearances": sum(spell["appearances"] for spell in spells),
+        "matches": sum(len(spell["matches"]) for spell in spells),
+    }
+
+
+def transfer_note(spells: list[dict]) -> str | None:
+    """Return the small line under the minutes bar for a player who moved in January, e.g.
+    "January move: VfL Wolfsburg 2 of 10 matches, then 1. FC Köln 11 of 12"; None for one club."""
+    if len(spells) < 2:
+        return None
+    parts = [f"{spell['club']} {spell['appearances']} of {len(spell['matches'])}" for spell in spells]
+    return f"January move: {parts[0]} matches, then " + ", then ".join(parts[1:])
+
+
+def dossier_card_html(profile: dict, nationality: str, spells: list[dict], color: str = HEADER_COLORS[0]) -> str:
+    """Return one dossier card's body (styles: .tf-dossier in src/theme.py): the position chip, the facts,
+    the minutes bar ("71% of minutes", "17 of 22 matches") and, after a January move, the per-club line.
+    The name and the star are Streamlit elements above it. nationality is nationality_text()."""
+    group = profile["position_group"]
+    cells = "".join(f'<div class="tf-fact"><span>{html.escape(label)}</span>{html.escape(str(value))}</div>'
+                    for label, value in header_facts(profile, nationality) if value)
+    played = minutes_played(spells)
+    width = min(1.0, played["share"]) * 100
+    note = transfer_note(spells)
+    note_html = f'<div class="tf-mins-note">{html.escape(note)}</div>' if note else ""
+    return (
+        f'<div class="tf-dossier"><div class="tf-chip" style="background:{color}" '
+        f'title="{html.escape(group)}" aria-label="{html.escape(group)}">{POSITION_CODES[group]}</div>'
+        f'<div class="tf-dossier-body"><div class="tf-facts">{cells}</div>'
+        f'<div class="tf-mins" title="{MINUTES_BAR_TITLE}"><div class="tf-mins-track">'
+        f'<div class="tf-mins-fill" style="width:{width:.1f}%;background:{color}"></div></div>'
+        f'<span class="tf-mins-text"><span class="tf-mins-pct">{played["share"]:.0%} of minutes</span>'
+        f'<span class="tf-mins-matches">{played["appearances"]} of {played["matches"]} matches</span></span></div>'
+        f'{note_html}</div></div>'
+    )
 
 
 def header_captions(profile: dict) -> list[str]:
@@ -905,7 +989,7 @@ def similar_players(conn: sqlite3.Connection, player_id: int, count: int = SIMIL
     return result
 
 
-# --- Availability ---------------------------------------------------------------------
+# --- Club spells and the January window ---------------------------------------------------------------------
 # The Frauen-Bundesliga's winter transfer window (2023/24): a mid-season move can only happen in it.
 WINDOW_START, WINDOW_END = "2024-01-01", "2024-01-31"
 
@@ -948,7 +1032,7 @@ def _counted_matches(rows: list[tuple], played: set[int], transfer: bool,
 
 
 def club_spells(conn: sqlite3.Connection, player_id: int) -> list[dict]:
-    """Return her season per club, in date order, with the club matches that count for availability.
+    """Return her season per club, in date order, with the club matches that count for her minutes share.
 
     With one club, every club match counts. After a mid-season move (two
     clubs), the season is split by the January transfer window
@@ -1004,22 +1088,6 @@ def club_spells(conn: sqlite3.Connection, player_id: int) -> list[dict]:
             "contributions": {mid: contributions[mid] for mid in by_team[team_id] if mid in contributions},
         })
     return spells
-
-
-def availability_lines(spells: list[dict]) -> list[str]:
-    """Return the availability lines for the profile header (appearances only; starts are not stored)."""
-    if len(spells) == 1:
-        spell = spells[0]
-        return [
-            f"Played {spell['share']:.0%} of her club's possible minutes · "
-            f"{spell['appearances']} appearances of {len(spell['matches'])} club matches"
-        ]
-    sides = ["until the January window", *["after the January move"] * (len(spells) - 1)]
-    return [
-        f"{spell['club']}, {side}: played {spell['share']:.0%} of the possible minutes · "
-        f"{spell['appearances']} appearances of {len(spell['matches'])} club matches"
-        for spell, side in zip(spells, sides)
-    ]
 
 
 # --- Season timeline --------------------------------------------------------------------
@@ -1125,7 +1193,7 @@ def timeline_figure(spells: list[dict]) -> go.Figure:
 
     One colour per club; after a mid-season move a dashed line marks the
     change between her last matchday for the first club and her first for
-    the second. Uses the same club matches as the availability line. Goals
+    the second. Uses the same club matches as the header's minutes bar. Goals
     (filled) and assists (outlined) are stacked dots above the bars, and a
     dashed line marks her average minutes in the matches she played.
     """
@@ -1199,7 +1267,8 @@ def timeline_figure(spells: list[dict]) -> go.Figure:
 # --- Season metrics: one small chart per chosen metric, match by match ------------------
 MAX_SEASON_METRICS = 4
 SEASON_METRICS_LABEL = "Metrics, match by match"
-SEASON_METRICS_HINT = "Choose up to 4 metrics to see them match by match"
+SEASON_METRICS_HINT = "Select metrics to see them game by game"
+SEASON_METRICS_LIMIT = "Up to 4 metrics at a time: deselect one first"
 SEASON_METRICS_CAPTION = "Single matches vary a lot; the season numbers on the Overview are the reliable ones."
 METRIC_CHART_HEIGHT = 160
 PASS_ACCURACY = "pass_completion_pct"
@@ -1214,6 +1283,15 @@ def default_season_metrics(profile: dict) -> list[str]:
     percentile_of = {row["metric"]: row["percentile"] for row in profile["metrics"]}
     strongest, weakest = strongest_first(percentile_of)[0], weakest_first(percentile_of)[0]
     return [strongest] if strongest == weakest else [strongest, weakest]
+
+
+def capped_season_metrics(chosen: list[str], previous: list[str]) -> tuple[list[str], bool]:
+    """Return the season metric bubbles' selection after a click, and whether it was blocked: a pick
+    beyond MAX_SEASON_METRICS is undone (st.pills has no selection limit), anything else stands.
+    The result keeps the bubbles' order (PIZZA_ORDER, as in the metric table)."""
+    if len(chosen) > MAX_SEASON_METRICS:
+        return [metric for metric in PIZZA_ORDER if metric in previous][:MAX_SEASON_METRICS], True
+    return [metric for metric in PIZZA_ORDER if metric in chosen], False
 
 
 def restored_season_metrics(saved: dict | None, player_id: int, defaults: list[str]) -> list[str]:

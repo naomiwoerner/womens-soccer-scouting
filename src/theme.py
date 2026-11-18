@@ -373,17 +373,41 @@ _CSS = f"""
 }}
 [data-testid="stSidebar"] .tf-label {{ color: #8FB3B6; margin-top: 8px; }}
 
-/* Dossier header on the Player Profile: initials avatar, name, facts */
-.tf-dossier {{ display: flex; align-items: center; gap: 16px; }}
-.tf-avatar {{
-    flex: 0 0 56px; height: 56px; border-radius: 50%; display: flex; align-items: center;
-    justify-content: center; background: {COLORS["primary"]}; color: #FFFFFF;
-    font-family: Manrope, {FONT_FAMILY}; font-weight: 700; font-size: 1.15rem; letter-spacing: 0.02em;
+/* Dossier header on the Player Profile: position chip, facts, minutes bar (src/player_profile.py
+   dossier_card_html). Chip and bar fill: deep teal, or terracotta on the comparison card. */
+.tf-dossier {{ display: flex; align-items: flex-start; gap: 16px; }}
+.tf-chip {{
+    flex: 0 0 auto; min-width: 48px; height: 48px; padding: 0 8px; box-sizing: border-box; border-radius: 10px;
+    display: flex; align-items: center; justify-content: center; background: {COLORS["primary"]}; color: #FFFFFF;
+    font-family: Manrope, {FONT_FAMILY}; font-weight: 700; font-size: 1.05rem; letter-spacing: 0.04em;
 }}
+.tf-dossier-body {{ flex: 1 1 auto; min-width: 0; }}
 .tf-facts {{ display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 2px; }}
 .tf-fact {{ font-size: 0.9rem; color: {COLORS["text"]}; }}
 .tf-fact span {{ display: block; font-size: 0.7rem; letter-spacing: 0.05em; text-transform: uppercase;
                  color: {COLORS["text_secondary"]}; }}
+.tf-mins {{ display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 12px;
+            font-size: 0.85rem; font-variant-numeric: tabular-nums; }}
+.tf-mins-track {{ flex: 1 1 160px; min-width: 100px; max-width: 260px; height: 6px; border-radius: 3px; background: {COLORS["sage"]};
+                  overflow: hidden; }}
+.tf-mins-fill {{ height: 100%; border-radius: 3px; background: {COLORS["primary"]}; }}
+/* The two labels wrap together, under the bar, only when the bar has shrunk to its minimum */
+.tf-mins-text {{ display: inline-flex; gap: 12px; white-space: nowrap; }}
+.tf-mins-pct {{ color: {COLORS["text"]}; font-weight: 600; }}
+.tf-mins-matches {{ color: {COLORS["text_secondary"]}; }}
+.tf-mins-note {{ margin-top: 4px; font-size: 0.78rem; color: {COLORS["text_secondary"]}; }}
+/* Compare view with a second player: two equal dossier cards side by side, stacked below 900 px.
+   At half width the facts wrap onto a second line (.tf-facts wraps); the text keeps its size. */
+.st-key-profile_headers {{ flex-wrap: nowrap; align-items: stretch; }}
+.st-key-profile_headers > * {{ flex: 1 1 0 !important; min-width: 0; }}
+.st-key-profile_headers [class*="st-key-panel_dossier"] {{ height: 100%; }}
+/* The star keeps its full label ("★ Watching") at half width: its column sizes to the button. */
+.st-key-profile_headers [data-testid="stColumn"]:last-child {{ flex: 0 0 auto !important; width: auto !important; min-width: 7.5rem; }}
+.st-key-profile_headers [data-testid="stColumn"]:first-child {{ flex: 1 1 0 !important; min-width: 0; }}
+@media (max-width: 900px) {{
+    .st-key-profile_headers {{ flex-direction: column; }}
+    .st-key-profile_headers > * {{ flex: 1 1 auto !important; width: 100%; }}
+}}
 
 /* Scouting report as a document: calm reading width, ruled section headings */
 .st-key-panel_report {{ padding: 8px 12px; }}
@@ -486,20 +510,6 @@ def rank_pill(text: str, strong: bool = False) -> str:
 def section_label(text: str) -> str:
     """Small uppercase label for a section or panel; render with st.html(...)."""
     return f'<div class="tf-label">{escape(text)}</div>'
-
-
-def initials(name: str) -> str:
-    """Return the first letters of a player's first and last name, e.g. "LS"."""
-    parts = name.split()
-    return (parts[0][:1] + (parts[-1][:1] if len(parts) > 1 else "")).upper()
-
-
-def dossier_html(name_initials: str, facts: list[tuple[str, str]]) -> str:
-    """Return the avatar and the labelled facts row of a player dossier (the name is a Streamlit header)."""
-    cells = "".join(f'<div class="tf-fact"><span>{escape(label)}</span>{escape(value)}</div>'
-                    for label, value in facts if value)
-    return (f'<div class="tf-dossier"><div class="tf-avatar">{escape(name_initials)}</div>'
-            f'<div class="tf-facts">{cells}</div></div>')
 
 
 def score_html(score: float, label: str) -> str:

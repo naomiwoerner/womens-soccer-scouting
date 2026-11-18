@@ -13,13 +13,20 @@
 5. Clubs: the display-name mapping covers all 12 teams; the club filter
    includes mid-season transfers under either club; the "all clubs" logic
    and labels; players sorted A-Z by first name ignoring accents; the start
-   table and its caption.
+   table and its caption. The Player dropdown for club first then player
+   (every position, code in the label), club + group, group first, and
+   clearing the group.
 8. Season metric charts, for every player and metric: bars add up to the
    season totals, the average line is total / matches (pass accuracy
    pooled), same plot box as the minutes chart, missed matches and the
    transfer marked, hover lines, defaults and the kept choice.
 9. Mid-season moves: each club's matches split by the January transfer
    window, recomputed from the matches table for all five movers.
+10. Dossier header for all 168 players: position chip (one code per
+   group), Club / Nationality (flag) / Minutes / Matches, the minutes bar
+   ("71% of minutes", "17 of 22 matches"), the transfer line only for
+   movers, never the word "availability"; deep teal, or terracotta on the
+   Compare view's second card; the two cards equal, stacked below 900 px.
 
 Run from the project root with: python scripts/run_profile_check.py
 """
@@ -267,6 +274,57 @@ def check_clubs(conn: sqlite3.Connection) -> None:
     check("a club with no strikers gives a friendly message", empty_club is None or
           pp.no_players_message("Striker", False, [empty_club]).startswith("No strikers with at least 600 minutes"),
           club_name(empty_club) if empty_club else "every club has a striker")
+
+    check_selector_flows(options, choices)
+
+
+def check_selector_flows(options: pd.DataFrame, choices: list[str]) -> None:
+    """The Player dropdown for each way through the filters (pp.player_choices; the page only adds
+    the session state: a pick with no group fills in hers, valid_choice drops a player who no longer
+    matches)."""
+    bayern = next(team for team in choices if club_name(team) == "FC Bayern München")
+    # Club first, then player: every position from that club, A-Z, the position code in each label.
+    club_first = pp.player_choices(options, None, [bayern])
+    expected = options[[bayern in teams for teams in options["teams"]]]
+    check("club first: all positions from the club (600+ min), A-Z by name, as many as the club has",
+          list(club_first["player_id"]) == list(expected["player_id"])
+          and club_first["position_group"].nunique() > 1
+          and list(club_first["name"]) == sorted(club_first["name"], key=alphabetical_key))
+    naschenweng = club_first[club_first["name"] == "Katharina Naschenweng"].iloc[0]
+    check("club first: label 'Katharina Naschenweng (FC Bayern München · FB)', a code on every label",
+          naschenweng["label"] == "Katharina Naschenweng (FC Bayern München · FB)"
+          and all(label.endswith(f" · {pp.POSITION_CODES[g]})")
+                  for label, g in zip(club_first["label"], club_first["position_group"])), naschenweng["label"])
+    agrez = pp.player_choices(options, None, None)
+    check("no group, all clubs: all 168 players; a mover shows both clubs and her code",
+          len(agrez) == 168 and "Sara Agrež (VfL Wolfsburg / 1. FC Köln · CB)" in set(agrez["label"]))
+    group = naschenweng["position_group"]  # what picking her fills in
+    check("club first: after the pick fills in her group, she still matches (the profile stays open)",
+          pp.valid_choice(int(naschenweng["player_id"]), pp.player_choices(options, group, [bayern]))
+          == int(naschenweng["player_id"]))
+    # Club + group: only that group from the club, labels as before (no code); nobody -> the note.
+    both = pp.player_choices(options, "Full Back/Wing Back", [bayern])
+    check("club + group: that group from that club, labels without a code",
+          list(both["player_id"]) == list(pp.filter_players(options, "Full Back/Wing Back", [bayern])["player_id"])
+          and all(" · " not in label for label in both["label"]) and len(both) > 0)
+    empty = [(g, team) for g in OUTFIELD_GROUPS for team in choices if pp.player_choices(options, g, [team]).empty]
+    check("club + group with nobody at 600+ minutes: empty options, so the note replaces the dropdown",
+          not empty or pp.no_players_message(empty[0][0], False, [empty[0][1]]).startswith(
+              f"No {GROUP_LABELS[empty[0][0]]} with at least 600 minutes played for {club_name(empty[0][1])}"),
+          f"{len(empty)} empty group/club pairs" + (f", e.g. {empty[0][0]} at {club_name(empty[0][1])}" if empty else ""))
+    check("no group and clubs with nobody: the note names players",
+          pp.no_players_message(None, False, [bayern]).startswith("No players with at least 600 minutes played for "
+                                                                  "FC Bayern München"))
+    # Group first (current flow): unchanged options and labels.
+    check("group first: same players and labels as before (filter_players, 'First Last (Club)')",
+          all(pp.player_choices(options, g, None)[["player_id", "label"]].equals(
+              pp.filter_players(options, g, None)[["player_id", "label"]]) for g in OUTFIELD_GROUPS))
+    # Clearing the group keeps her; switching to another group clears her.
+    pid = int(naschenweng["player_id"])
+    check("clearing the group keeps her (all positions from the clubs); another group clears her",
+          pp.valid_choice(pid, pp.player_choices(options, None, [bayern])) == pid
+          and pp.valid_choice(pid, pp.player_choices(options, "Striker", [bayern])) is None
+          and pp.valid_choice(pid, pp.player_choices(options, "Striker", None)) is None)
 
 
 # A top scorer with a penalty, a player with several penalties, one without a goal, and two-club players.
@@ -572,7 +630,15 @@ def check_season_metrics(conn: sqlite3.Connection, tiers: dict[str, str]) -> Non
           and pp.restored_season_metrics(None, 2, ["npxg"]) == ["npxg"]
           and pp.restored_season_metrics({"player": 1, "metrics": list(pp.PIZZA_ORDER)}, 1, []) == list(pp.PIZZA_ORDER[:4])
           and pp.MAX_SEASON_METRICS == 4)
-    check("hint and caption wording", pp.SEASON_METRICS_HINT == "Choose up to 4 metrics to see them match by match"
+    previous = ["npxg", "xa", "key_passes", "pressures"]
+    check("bubbles: a 5th pick is undone (blocked), a 4th or a deselect stands, the order follows the table",
+          pp.capped_season_metrics(previous + ["dribbles"], previous) == (pp.capped_season_metrics(previous, [])[0], True)
+          and pp.capped_season_metrics(["pressures", "npxg"], previous) == (["npxg", "pressures"], False)
+          and pp.capped_season_metrics([], previous) == ([], False)
+          and pp.capped_season_metrics(list(reversed(previous)), previous[:3])
+          == ([m for m in pp.PIZZA_ORDER if m in previous], False))
+    check("hint and caption wording", pp.SEASON_METRICS_HINT == "Select metrics to see them game by game"
+          and "Up to 4 metrics" in pp.SEASON_METRICS_LIMIT
           and pp.SEASON_METRICS_CAPTION.count(".") == 1)
 
 
@@ -613,11 +679,12 @@ def check_transfer_window(conn: sqlite3.Connection) -> None:
     check("Agrež: Wolfsburg counts all 10 autumn matches (2 played, 8 missed); Köln 12 incl. her January match; no band",
           [(s["appearances"], len(s["matches"])) for s in agrez] == [(2, 10), (11, 12)]
           and pp.transfer_window_matchdays(agrez) == [])
-    check("Agrež: header lines name the side of the window",
-          pp.availability_lines(agrez) == [
-              "VfL Wolfsburg, until the January window: played 5% of the possible minutes · 2 appearances of 10 club matches",
-              "1. FC Köln, after the January move: played 82% of the possible minutes · 11 appearances of 12 club matches"],
-          str(pp.availability_lines(agrez)))
+    check("Agrež: header bar covers both clubs (13 of 22 matches); the line under it names each side of the window",
+          (pp.minutes_played(agrez)["appearances"], pp.minutes_played(agrez)["matches"]) == (13, 22)
+          and pp.transfer_note(agrez) == "January move: VfL Wolfsburg 2 of 10 matches, then 1. FC Köln 11 of 12",
+          str(pp.transfer_note(agrez)))
+    check("every mover gets the transfer line (non-movers: section 10)",
+          all(pp.transfer_note(pp.club_spells(conn, pid)) for pid, _ in movers))
     wamser = pp.club_spells(conn, ids["Carlotta Wamser"])
     figure = pp.timeline_figure(wamser)
     bands = [sh for sh in figure.layout.shapes if sh.type == "rect"]
@@ -646,6 +713,57 @@ def check_transfer_window(conn: sqlite3.Connection) -> None:
           and single[0]["window"] == [] and pp.transfer_window_matchdays(single) == [])
 
 
+def check_dossier(conn: sqlite3.Connection, tiers: dict[str, str]) -> None:
+    print("10. Dossier header: position chip, facts, minutes bar (one card, or two in the Compare view)")
+    from src.theme import _CSS as css, CHART, COLORS
+    check("header colours: deep teal for her, the comparison terracotta for the second player",
+          pp.HEADER_COLORS == (COLORS["primary"], CHART["comparison"]) == ("#0E3B43", "#C0704A"))
+    check("one position code per group", set(pp.POSITION_CODES) == set(OUTFIELD_GROUPS)
+          and len(set(pp.POSITION_CODES.values())) == len(OUTFIELD_GROUPS)
+          and all(re.fullmatch(r"[A-Z]{2}", code) for code in pp.POSITION_CODES.values()), str(pp.POSITION_CODES))
+    names = dict(conn.execute("SELECT player_name, player_id FROM player_season_p90").fetchall())
+    cards = {c["player_id"]: c for row in pp.card_rows(conn, pp.player_options(conn)).values() for c in row}
+    labels = ["Club", "Nationality", "Minutes", "Matches"]
+    problems = []
+    for pid, card in cards.items():
+        profile = pp.load_profile(conn, pid, tiers)
+        spells = pp.club_spells(conn, pid)
+        page = pp.dossier_card_html(profile, card["nationality"], spells)
+        played = pp.minutes_played(spells)
+        if re.findall(r'<div class="tf-fact"><span>([^<]+)</span>', page) != labels:
+            problems.append(f"{card['name']}: facts")
+        if f'>{pp.POSITION_CODES[profile["position_group"]]}</div>' not in page:
+            problems.append(f"{card['name']}: chip")
+        if f'>{played["share"]:.0%} of minutes</span>' not in page \
+                or f'>{played["appearances"]} of {played["matches"]} matches</span>' not in page:
+            problems.append(f"{card['name']}: bar labels")
+        if card["nationality"] not in page:
+            problems.append(f"{card['name']}: nationality with flag")
+        text = (page + " ".join(pp.header_captions(profile))).lower()
+        if "availability" in text or "available" in text:
+            problems.append(f"{card['name']}: says availability")
+        if (len(spells) > 1) != ("tf-mins-note" in page):
+            problems.append(f"{card['name']}: transfer line")
+    check("all 168 headers: chip with her group's code, Club / Nationality (flag) / Minutes / Matches, "
+          "'71% of minutes' and '17 of 22 matches', the transfer line only for movers, no 'availability'",
+          not problems and len(cards) == 168, "; ".join(problems[:5]))
+    first, second = (pp.load_profile(conn, names[n], tiers) for n in ("Katharina Naschenweng", "Verena Hanshaw"))
+    left = pp.dossier_card_html(first, "x", pp.club_spells(conn, first["player_id"]))
+    right = pp.dossier_card_html(second, "x", pp.club_spells(conn, second["player_id"]), pp.HEADER_COLORS[1])
+    check("Naschenweng: FB chip and bar in deep teal, 71% of minutes, 17 of 22 matches",
+          '<div class="tf-chip" style="background:#0E3B43" title="Full Back/Wing Back"' in left
+          and "background:#0E3B43\"></div>" in left and ">71% of minutes<" in left and ">17 of 22 matches<" in left)
+    check("comparison card: chip and bar fill terracotta", right.count("background:#C0704A") == 2)
+    chip_css = css.split(".tf-chip {")[1].split("}")[0]
+    track_css = css.split(".tf-mins-track {")[1].split("}")[0]
+    check("chip white on deep teal; thin bar (6px) on a light grey track; facts wrap at half width",
+          "color: #FFFFFF" in chip_css and "height: 6px" in track_css and COLORS["sage"] in track_css
+          and "flex-wrap: wrap" in css.split(".tf-facts {")[1].split("}")[0] and "tf-avatar" not in css)
+    check("two equal cards side by side, stacked below 900 px",
+          ".st-key-profile_headers > * { flex: 1 1 0 !important; min-width: 0; }" in css
+          and "@media (max-width: 900px) {\n    .st-key-profile_headers { flex-direction: column; }" in css)
+
+
 def main() -> None:
     check_order()
     with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as conn:
@@ -657,6 +775,7 @@ def main() -> None:
         check_cards(conn)
         check_season_metrics(conn, tiers)
         check_transfer_window(conn)
+        check_dossier(conn, tiers)
     conn.close()
     print()
     if failures:
