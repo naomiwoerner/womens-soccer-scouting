@@ -1188,32 +1188,52 @@ def check_watchlist_page() -> None:
 
 
 def check_overview_page() -> None:
-    print("14. Overview page (AppTest, temporary watchlist file)")
+    print("14. Overview landing page (AppTest, offline mode, temporary watchlist file)")
     import tempfile
 
     from streamlit.testing.v1 import AppTest
 
     import src.watchlist as watchlist
+    from app.shared import BRIEF_CLICKED
+    from scripts import run_eda
     from src import overview
+    from src.clubs import alphabetical_key, display_teams
+    from src.fit_finder import BASIS_MANUAL, SHORT_METRIC_NAMES
+    from src.pitch import SELECTED_FILL, ZONES
     from src.player_profile import POSITION_CODES
 
     with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as conn:
-        expected_meta = overview.meta_line(overview.scope_counts(conn))
         counts = (conn.execute("SELECT COUNT(*) FROM player_season_p90 WHERE minutes >= 600").fetchone()[0],
                   conn.execute("SELECT COUNT(*) FROM teams").fetchone()[0],
                   conn.execute("SELECT COUNT(*) FROM matches").fetchone()[0])
-        pool = conn.execute("SELECT player_id, player_name, position_group FROM player_season_p90 "
+        pool = conn.execute("SELECT player_id, player_name, position_group, teams, goals, assists, "
+                            "progressive_passes_p90 FROM player_season_p90 WHERE minutes >= 600 "
                             "ORDER BY minutes DESC").fetchall()
+        findings = {fid: overview.finding(conn, fid) for fid in overview.FINDING_IDS}
+        eda_numbers = run_eda.expected_insight_numbers(conn, 600)
     conn.close()
-    group_of = {pid: group for pid, _, group in pool}
+    group_of = {pid: group for pid, _, group, *_ in pool}
+
+    # Season leaders, recomputed here: the top value, ties by name (accent-aware), rank within her group.
+    expected_leaders = []
+    for index, label in ((4, "Goals"), (5, "Assists"), (6, "Progressive passes")):
+        top = max(row[index] for row in pool)
+        best = sorted((row for row in pool if row[index] == top), key=lambda row: alphabetical_key(row[1]))[0]
+        group_values = [row[6] for row in pool if row[2] == best[2]]
+        rank = (f"#{1 + sum(v > best[6] for v in group_values)} / {len(group_values)}" if index == 6 else None)
+        expected_leaders.append((label, f"{top:.2f}" if index == 6 else f"{int(top)}", best[0], best[1],
+                                 display_teams(best[3]), sum(row[index] == top for row in pool) > 1, rank))
+
     environment = {k: v for k, v in os.environ.items() if k not in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "LLM_PROVIDER")}
     with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, environment, clear=True), \
             mock.patch.object(llm, "SECRETS_PATH", PROJECT_ROOT / "no-such-dir" / "secrets.toml"), \
             mock.patch.object(llm, "call_llm", no_model_calls), \
+            mock.patch.object(parser_module, "call_llm", no_model_calls), \
+            mock.patch.object(report_module, "call_llm", no_model_calls), \
             mock.patch.object(watchlist, "WATCHLIST_PATH", Path(folder) / "watchlist.json"):
 
         def open_page():
-            at = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=90).run()
+            at = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=120).run()
             at.switch_page("views/overview.py").run()
             return at
 
@@ -1221,47 +1241,180 @@ def check_overview_page() -> None:
             check(f"{label}: no exception or error", not at.exception and not at.error,
                   "; ".join([e.value for e in at.exception] + [e.value for e in at.error]))
 
-        def table(at) -> str:
+        def component(at, name: str) -> str:
             return " ".join(json.loads(e.proto.json) for e in at.get("bidi_component")
-                            if e.proto.component_name == "fit_finder_shortlist")
+                            if e.proto.component_name == name)
 
+        # --- Band, steps, one primary button ---
         at = open_page()
         clean(at, "empty watchlist")
-        check("title 'Overview' and one meta line from the database",
-              [t.value for t in at.title] == ["Overview"] and [c.value for c in at.main.caption] == [expected_meta]
-              and expected_meta == (f"Frauen-Bundesliga · 2023/24 · {counts[0]} players · {counts[1]} clubs · "
-                                    f"{counts[2]} matches · StatsBomb open data"), expected_meta)
         html = badge_html(at)
-        check("no tool cards, scope tiles or session report link",
-              "panel_tool" not in html and not at.main.metric and not at.main.get("page_link")
-              and "Last scouting report" not in html)
-        check("empty: one short note pointing to the ☆, no table, no 'See all'",
-              notes(at) == ["No saved players yet. Use the ☆ on a player's profile or in the Fit finder shortlist "
-                            "to watch her."] and not table(at) and not at.info)
-        search = at.selectbox(key="overview_search")
-        check("search: one empty box over the whole pool, labelled 'Name (Club)'",
-              search.value is None and len(search.options) == counts[0]
-              and any(o.startswith("Lea Schüller (") for o in search.options))
+        captions = [c.value for c in at.main.caption]
+        check("band: heading as the page title, league label, model status 'Offline mode' (no key)",
+              [t.value for t in at.title] == ["Find the player who fits your system"]
+              and '<span class="tf-band-label">FRAUEN-BUNDESLIGA · 2023/24</span>' in html
+              and '<span class="tf-band-status">Offline mode</span>' in html)
+        check("band: the meta line from the database",
+              f"{counts[0]} players · {counts[1]} clubs · {counts[2]} matches · StatsBomb open data" in captions,
+              str(captions[:2]))
+        badges_found = re.findall(r'<span class="tf-badge"[^>]*title="([^"]+)">✓ ([^<]+)</span>', html)
+        check("band: two fact-checked trust badges, each tooltip naming its check script (which exists)",
+              [text for _, text in badges_found] == ["Goals match every final score", "Reports fact-checked"]
+              and f"all {counts[2]} matches" in unescape(badges_found[0][0])
+              and "scripts/run_goals_check.py" in badges_found[0][0]
+              and "scripts/run_grounding_check.py" in badges_found[1][0]
+              and (PROJECT_ROOT / "scripts" / "run_goals_check.py").exists()
+              and (PROJECT_ROOT / "scripts" / "run_grounding_check.py").exists(), str(badges_found)[:300])
+        check("one primary button on the page: 'Find players' (no tool cards, no scope tiles)",
+              [b.label for b in at.main.button if b.proto.type == "primary"] == ["Find players"]
+              and not at.main.metric and "panel_tool" not in html)
+        steps = [c for c in captions if c.startswith(":material/") and "arrow_forward" not in c]
+        check("how it works: three steps with Material icons, one line each",
+              steps == [":material/edit_note: Describe the player",
+                        ":material/leaderboard: Code ranks every player in that position",
+                        ":material/fact_check: AI writes a fact-checked report"], str(steps))
 
-        recent = [pid for pid, _, _ in pool[:7]]  # seven players, in the order added
+        # --- Briefs: the cards ---
+        cards = component(at, "overview_briefs")
+        brief_keys = re.findall(r'<button type="button" class="tf-brief" data-brief="(\w+)"', cards)
+        check("four brief cards (buttons), each with chip, title, its weighted metrics (dots) and a mini pitch",
+              brief_keys == [b["key"] for b in overview.BRIEFS]
+              and all(f'>{POSITION_CODES[b["group"]]}</span><span class="tf-brief-title">{b["title"]}</span>' in cards
+                      and all(SHORT_METRIC_NAMES[m] in cards for m in b["weights"]) for b in overview.BRIEFS)
+              and cards.count('<span class="tf-dot"') == sum(len(b["weights"]) for b in overview.BRIEFS)
+              and cards.count('<svg class="tf-mini-pitch"') == 4, str(brief_keys))
+        pitches = re.findall(r'<svg class="tf-mini-pitch".*?</svg>', cards)
+        check("each mini pitch highlights exactly its group's zone(s)",
+              all(svg.count(f'fill="{SELECTED_FILL}"') == len(ZONES[b["group"]])
+                  for svg, b in zip(pitches, overview.BRIEFS)))
+        from src.fit import ALLOWED_METRICS
+        check("brief weights use ALLOWED_METRICS keys and slider values 1-5",
+              all(set(b["weights"]) <= set(ALLOWED_METRICS) and all(1 <= v <= 5 for v in b["weights"].values())
+                  for b in overview.BRIEFS))
+
+        # --- Leaders ---
+        shown = []
+        for tile in html.split('<div class="tf-leader" data-leader="')[1:]:  # one chunk per tile
+            value = re.search(r'<div class="tf-leader-value">([^<]+)', tile)[1]
+            link = re.search(r'href="player_profile\?player=(\d+)" target="_self">([^<]+)</a>', tile)
+            pill = re.search(r'<div class="tf-leader-rank"><span class="tf-pill">([^<]+)</span>', tile)
+            shown.append((tile.split('"', 1)[0], value, int(link[1]), unescape(link[2]),
+                          unescape(re.search(r'<div class="tf-leader-club">([^<]+)', tile)[1]),
+                          "tf-leader-tied" in tile.split('<a class="tf-leader-name"')[0], pill[1] if pill else None))
+        check("season leaders equal the database: goals, assists, progressive passes per 90 (rank pill in her group)",
+              shown == expected_leaders, f"{shown} vs {expected_leaders}")
+        # Ties: an in-memory copy where Alexandra Popp also scores the top number of goals.
+        with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as source:
+            copy = sqlite3.connect(":memory:")
+            source.backup(copy)
+        source.close()
+        # player_season_p90 is a view over player_match: add the missing goals to one of her matches.
+        popp, popp_goals = copy.execute("SELECT player_id, goals FROM player_season_p90 "
+                                        "WHERE player_name = 'Alexandra Popp'").fetchone()
+        copy.execute("UPDATE player_match SET goals = goals + ? WHERE player_id = ? AND match_id = "
+                     "(SELECT MIN(match_id) FROM player_match WHERE player_id = ?)",
+                     (int(expected_leaders[0][1]) - int(popp_goals), popp, popp))
+        tied = overview.season_leaders(copy)[0]
+        copy.close()
+        check("a tie shows 'tied' and the first player by name (Alexandra Popp before Ewa Pajor)",
+              tied["tied"] and tied["name"] == "Alexandra Popp" and tied["value"] == expected_leaders[0][1]
+              and '<span class="tf-leader-tied">tied</span>' in overview.leader_tiles_html([tied], "x?player="),
+              str(tied))
+
+        # --- Did you know? ---
+        chosen = at.session_state["overview_finding"]
+        check("did you know: one finding per session, shown with the link to Explore the data",
+              chosen in overview.FINDING_IDS and any(m.value == findings[chosen] for m in at.main.markdown)
+              and any(p.proto.label == "Explore the data →" for p in at.main.get("page_link")))
+        wanted = {"confounding": eda_numbers["confounding"][:2],
+                  "pooling_hides_links": eda_numbers["pooling_hides_links"][:2],
+                  "threshold": [eda_numbers["threshold"][i] for i in (3, 5, 8, 9, 10, 11)],
+                  "team_level": [eda_numbers["team_level"][i] for i in (0, 1, 8)]}
+        for fid, text in findings.items():
+            plain = text.replace("−", "-")
+            check(f"finding '{fid}': its numbers equal scripts/run_eda.py's ({', '.join(wanted[fid])})",
+                  all(re.search(rf"(?<![\d.]){re.escape(n)}(?![\d])", plain) for n in wanted[fid]), text)
+        check("finding texts as agreed ('simply' dropped; 600 and 900 minutes; top two and bottom two clubs)",
+              "simply" not in findings["confounding"] and "strikers shoot more and pass less" in findings["confounding"]
+              and "full backs lead one, attacking midfielders the other" in findings["pooling_hides_links"]
+              and "so the app keeps 600 and marks the less dependable metrics" in findings["threshold"]
+              and "without the top two and bottom two clubs" in findings["team_level"])
+        at.session_state["overview_finding"] = "team_level"
+        at.run()
+        check("a session keeps its finding across reruns",
+              any(m.value == findings["team_level"] for m in at.main.markdown))
+
+        # --- Watchlist, empty ---
+        check("empty watchlist: one short note pointing to the ☆, no list, no 'See all'",
+              "No saved players yet. Use the ☆ on a player's profile or in the Fit finder shortlist to watch her."
+              in notes(at) and not component(at, "fit_finder_shortlist") and not at.info
+              and not any(p.proto.label.startswith("See all") for p in at.main.get("page_link")))
+        search = at.selectbox(key="overview_search")
+        check("search: one empty box over the whole pool, 'Find a player or club'",
+              search.value is None and len(search.options) == counts[0] and search.proto.placeholder == "Find a player or club")
+
+        # --- Hand-off: the request text ---
+        at.main.button[0].click().run()
+        clean(at, "empty request")
+        check("an empty request stays on the Overview with a short hint",
+              [t.value for t in at.title] == ["Find the player who fits your system"]
+              and overview.EMPTY_REQUEST in [c.value for c in at.main.caption])
+        text = "a pressing striker who gets lots of shots"
+        at.text_input(key="overview_request").input(text)
+        at.main.button[0].click().run()
+        clean(at, "request hand-off")
+        outcome = at.session_state["outcome"]
+        pid = at.session_state["parse_id"]
+        check("the request arrives in the Fit finder's text box and is parsed there (offline rules, no model call)",
+              [t.value for t in at.title] == ["Fit finder"] and at.text_area(key="request_text").value == text
+              and outcome.status == "ok" and outcome.source == "offline"
+              and at.session_state["parsed_text"] == text and at.session_state[f"group_{pid}"] == "Striker"
+              and at.session_state["profile_source"] == ff.BASIS_REQUEST
+              and len(component(at, "fit_finder_shortlist")) > 0, f"{outcome.status} {outcome.source}")
+
+        # --- Hand-off: every brief ---
+        for item in overview.BRIEFS:
+            at.switch_page("views/overview.py").run()
+            at.session_state[BRIEF_CLICKED] = item["key"]  # what the card's click callback stores
+            at.run()
+            clean(at, f"brief '{item['title']}'")
+            state = at.session_state
+            pid = state["parse_id"]
+            check(f"brief '{item['title']}' opens the Fit finder with {item['group']} and its weights, by hand",
+                  [t.value for t in at.title] == ["Fit finder"]
+                  and state[f"group_{pid}"] == item["group"] and at.selectbox(key=f"group_{pid}").value == item["group"]
+                  and state[f"metrics_{pid}"] == list(item["weights"])
+                  and all(at.slider(key=f"w_{pid}_{m}").value == v for m, v in item["weights"].items())
+                  and at.slider(key=f"min_{pid}").value == 600
+                  and state["profile_source"] == BASIS_MANUAL and "outcome" not in state and "parsed" not in state
+                  and not at.text_area(key="request_text").value
+                  and len(component(at, "fit_finder_shortlist")) > 0,
+                  str({k: state[k] for k in (f"group_{pid}", f"metrics_{pid}")}))
+        check("a brief after a text search: the request and its outcome are cleared, the report basis is manual",
+              ff.report_basis(at.session_state["parsed"] if "parsed" in at.session_state else None, None)
+              == BASIS_MANUAL)
+
+        # --- Watchlist, filled ---
+        recent = [pid for pid, *_ in pool[:7]]  # seven players, in the order added
         watchlist.save_watchlist(recent)
         at = open_page()
         clean(at, "seven watched players")
-        html = table(at)
-        row_ids = [int(i) for i in re.findall(r'<tr data-player-id="(\d+)"', html)]
-        check("table: the 5 most recently added players, newest first", row_ids == recent[::-1][:5], str(row_ids))
-        check("each row: small position chip with the group as tooltip, name linking to her profile, ★ button",
-              all(f'<span class="tf-chip is-small" title="{group_of[pid]}"' in html
-                  and f'>{POSITION_CODES[group_of[pid]]}</span>' in html
-                  and f'href="player_profile?player={pid}" target="_self"' in html
-                  and f'class="tf-star is-on" data-watch="{pid}"' in html for pid in row_ids)
-              and html.count('class="tf-star is-on"') == 5 and "tf-table-wrap" in html)
-        links = at.main.get("page_link")
-        check("'See all (7)' links to the Watchlist page",
-              len(links) == 1 and links[0].proto.label == "See all (7)"
-              and links[0].proto.page.endswith("watchlist"), str([link.proto.label for link in links]))
+        table = component(at, "fit_finder_shortlist")
+        row_ids = [int(i) for i in re.findall(r'<tr data-player-id="(\d+)"', table)]
+        check("watchlist: the 5 most recently added players, newest first", row_ids == recent[::-1][:5], str(row_ids))
+        check("each row: small position chip with the group as tooltip, name linking to her profile, club, ★ button",
+              all(f'<span class="tf-chip is-small" title="{group_of[pid]}"' in table
+                  and f'>{POSITION_CODES[group_of[pid]]}</span>' in table
+                  and f'href="player_profile?player={pid}" target="_self"' in table
+                  and f'class="tf-star is-on" data-watch="{pid}"' in table for pid in row_ids)
+              and table.count('class="tf-star is-on"') == 5 and 'data-col="Minutes"' not in table)
+        links = [p.proto for p in at.main.get("page_link") if p.proto.label.startswith("See all")]
+        check("'See all (7) →' links to the Watchlist page",
+              len(links) == 1 and links[0].label == "See all (7) →" and links[0].page.endswith("watchlist"),
+              str([link.label for link in links]))
 
-        lea = next(pid for pid, name, _ in pool if name == "Lea Schüller")
+        # --- Search ---
+        lea = next(pid for pid, name, *_ in pool if name == "Lea Schüller")
         at.selectbox(key="overview_search").select(lea).run()
         clean(at, "search")
         check("picking a player opens her profile with her position group",
@@ -1271,7 +1424,8 @@ def check_overview_page() -> None:
         at.switch_page("views/overview.py").run()
         clean(at, "back to the Overview")
         check("back on the Overview: it stays there and the search is empty",
-              [t.value for t in at.title] == ["Overview"] and at.selectbox(key="overview_search").value is None)
+              [t.value for t in at.title] == ["Find the player who fits your system"]
+              and at.selectbox(key="overview_search").value is None)
 
 
 def main() -> None:

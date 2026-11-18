@@ -386,6 +386,67 @@ _CSS = f"""
     display: inline-flex; min-width: 34px; height: 26px; padding: 0 6px; border-radius: 6px; font-size: 0.75rem;
     vertical-align: middle;
 }}
+
+/* Overview band (app/views/overview.py, key overview_band): deep teal, full width, 12 px corners, no
+   gradient. League label and model status on top, the page title in white, the meta line, the request
+   form (white input, the page's one primary button) and the trust badges. */
+.st-key-overview_band {{
+    background: {COLORS["primary"]}; border-radius: 12px; padding: 20px 28px 22px; gap: 8px;
+}}
+[data-testid="stMain"] .st-key-overview_band h1 {{
+    color: #FFFFFF !important; font-family: Manrope, {FONT_FAMILY}; padding: 0; margin: 0; line-height: 1.25;
+}}
+/* Streamlit pulls the heading's wrapper up by 15 px to offset the h1 padding removed above */
+.st-key-overview_band [data-testid="stHeading"] > div {{ margin-bottom: 0 !important; }}
+.st-key-overview_band [data-testid="stCaptionContainer"],
+.st-key-overview_band [data-testid="stCaptionContainer"] p {{ color: #9FCFD3; }}
+.st-key-overview_band [data-testid="stForm"] {{ padding: 0; border: none; }}
+.tf-band-top {{ display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }}
+.tf-band-label {{ font-size: 0.72rem; font-weight: 600; letter-spacing: 0.08em; color: #9FCFD3; }}
+.tf-band-status {{
+    font-size: 0.78rem; line-height: 1.2; padding: 3px 10px; border-radius: 999px; white-space: nowrap;
+    color: #9FCFD3; border: 1px solid #2C5C64;
+}}
+.tf-band-status.is-online {{ color: #FFFFFF; border-color: {COLORS["accent"]}; }}
+.st-key-overview_band .tf-badge[title] {{ cursor: help; }}
+
+/* Overview scouting briefs (src/overview.py brief_cards_html): a 2 x 2 grid of white cards; the whole
+   card is a button and reacts like the player cards (teal border, soft shadow, 3 px lift). */
+.tf-briefs {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; padding: 4px 0 6px; }}
+@media (max-width: 640px) {{ .tf-briefs {{ grid-template-columns: 1fr; }} }}
+.tf-brief {{
+    display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; width: 100%;
+    padding: 14px 14px 14px 16px; text-align: left; font: inherit; color: {COLORS["text"]}; cursor: pointer;
+    background: {COLORS["surface"]}; border: 1px solid {COLORS["border"]}; border-radius: 12px;
+    transition: transform 120ms ease, box-shadow 120ms ease, border-color 120ms ease;
+}}
+.tf-brief:hover {{ transform: translateY(-3px); border-color: {COLORS["accent"]}; box-shadow: 0 5px 14px rgba(14, 59, 67, 0.12); }}
+.tf-brief:focus-visible {{ outline: 2px solid {COLORS["accent"]}; outline-offset: 2px; }}
+.tf-brief-text {{ display: flex; flex-direction: column; gap: 10px; min-width: 0; }}
+.tf-brief-head {{ display: flex; align-items: center; gap: 10px; }}
+.tf-brief-title {{ font-family: Manrope, {FONT_FAMILY}; font-weight: 700; font-size: 15px; color: {COLORS["primary"]};
+                   line-height: 1.3; }}
+.tf-brief-metrics {{ list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px;
+                     font-size: 0.85rem; }}
+.tf-brief-metrics li {{ margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+.tf-mini-pitch {{ flex: 0 0 auto; border-radius: 4px; }}
+
+/* Overview season leaders (src/overview.py leader_tiles_html): three white tiles, the value large */
+.tf-leaders {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; padding: 4px 0 6px; }}
+.tf-leader {{
+    display: flex; flex-direction: column; gap: 2px; padding: 14px 16px; background: {COLORS["surface"]};
+    border: 1px solid {COLORS["border"]}; border-radius: 12px; min-width: 0;
+}}
+.tf-leader-label {{ font-size: 0.8rem; color: {COLORS["text_secondary"]}; }}
+.tf-leader-value {{ font-family: Manrope, {FONT_FAMILY}; font-weight: 700; font-size: 28px; line-height: 1.2;
+                    color: {COLORS["primary"]}; font-variant-numeric: tabular-nums; margin: 2px 0 4px; }}
+.tf-leader-tied {{ font-family: {FONT_FAMILY}; font-weight: 400; font-size: 0.8rem; color: {COLORS["text_secondary"]};
+                   margin-left: 8px; }}
+.tf-leader-name {{ color: {COLORS["accent_hover"]} !important; text-decoration: none; font-weight: 500;
+                   overflow-wrap: anywhere; }}
+.tf-leader-name:hover {{ text-decoration: underline; }}
+.tf-leader-club {{ font-size: 0.8rem; color: {COLORS["text_secondary"]}; }}
+.tf-leader-rank {{ margin-top: 6px; }}
 .tf-dossier-body {{ flex: 1 1 auto; min-width: 0; }}
 .tf-facts {{ display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 2px; }}
 .tf-fact {{ font-size: 0.9rem; color: {COLORS["text"]}; }}
@@ -464,10 +525,11 @@ def apply_theme() -> None:
 # Badges
 # ---------------------------------------------------------------------------
 
-def _badge_html(text: str, style: dict, prefix: str = "") -> str:
+def _badge_html(text: str, style: dict, prefix: str = "", title: str | None = None) -> str:
+    tooltip = f' title="{escape(title)}"' if title else ""
     return (
         f'<span class="tf-badge" style="background:{style["bg"]};color:{style["fg"]};'
-        f'border-color:{style["border"]}">{prefix}{escape(text)}</span>'
+        f'border-color:{style["border"]}"{tooltip}>{prefix}{escape(text)}</span>'
     )
 
 
@@ -488,10 +550,11 @@ def level_badge(level: str, text: str, icon: str | None = None) -> str:
     return _badge_html(text, LEVEL_STYLES.get(level, STATUS_STYLES["neutral"]), prefix)
 
 
-def status_badge(text: str, kind: str = "neutral") -> str:
-    """Badge for statuses: 'neutral', 'verified' (adds a check mark) or 'error'."""
+def status_badge(text: str, kind: str = "neutral", title: str | None = None) -> str:
+    """Badge for statuses: 'neutral', 'verified' (adds a check mark) or 'error'; title is an optional tooltip
+    (the Overview's trust badges say what was checked)."""
     prefix = "✓ " if kind == "verified" else ""
-    return _badge_html(text, STATUS_STYLES.get(kind, STATUS_STYLES["neutral"]), prefix)
+    return _badge_html(text, STATUS_STYLES.get(kind, STATUS_STYLES["neutral"]), prefix, title)
 
 
 def note_html(text: str, panel: bool = False) -> str:
