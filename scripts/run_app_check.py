@@ -1433,6 +1433,55 @@ def check_overview_page() -> None:
               and at.selectbox(key="overview_search").value is None)
 
 
+def check_heading_anchors() -> None:
+    print("15. No heading anchor links on any page (AppTest, offline mode)")
+    from streamlit.testing.v1 import AppTest
+
+    from app.shared import BRIEF_CLICKED
+
+    environment = {k: v for k, v in os.environ.items() if k not in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "LLM_PROVIDER")}
+    with mock.patch.dict(os.environ, environment, clear=True), \
+            mock.patch.object(llm, "SECRETS_PATH", PROJECT_ROOT / "no-such-dir" / "secrets.toml"), \
+            mock.patch.object(llm, "call_llm", no_model_calls), \
+            mock.patch.object(parser_module, "call_llm", no_model_calls), \
+            mock.patch.object(report_module, "call_llm", no_model_calls):
+        at = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=120).run()
+
+        def headings() -> list:
+            return [*at.title, *at.header, *at.subheader]
+
+        def no_anchors(label: str, expected: list[str]) -> None:
+            found = headings()
+            texts = [h.value for h in found]
+            check(f"{label}: no exception or error", not at.exception and not at.error,
+                  "; ".join([e.value for e in at.exception] + [e.value for e in at.error]))
+            check(f"{label}: every heading has its anchor link hidden ({len(found)} headings)",
+                  found and all(h.proto.hide_anchor for h in found) and all(e in texts for e in expected),
+                  str([h.value for h in found if not h.proto.hide_anchor] or texts)[:300])
+
+        at.switch_page("views/overview.py").run()
+        no_anchors("Overview", ["Find the player who fits your system", "Start from a scouting brief",
+                                "Season leaders", "Did you know?", "Player search", "Watchlist"])
+        at.session_state[BRIEF_CLICKED] = "pressing_striker"  # a brief: the Fit finder with a shortlist
+        at.run()
+        at.switch_page("views/fit_finder.py").run()  # AppTest reruns its own page, so stay on the Fit finder
+        [b for b in at.button if b.label == "Write scouting report"][0].click().run()
+        no_anchors("Fit finder with a shortlist and a report",
+                   ["Fit finder", "Shortlist: top 10 strikers", "Scouting report"])
+        check("Fit finder: the report's name header and its section subheaders are among them",
+              len(at.header) >= 1 and len(at.subheader) > 2)
+        at.switch_page("views/player_profile.py").run()
+        with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as conn:
+            lea = conn.execute("SELECT player_id FROM player_season_p90 WHERE player_name = 'Lea Schüller'").fetchone()[0]
+        conn.close()
+        at.selectbox(key="profile_player").set_value(lea).run()
+        no_anchors("Player profile with a player", ["Player profiles", "Lea Schüller"])
+        for page, title in (("views/watchlist.py", "Watchlist"), ("views/explore.py", "Explore the data"),
+                            ("views/about.py", "About the data")):
+            at.switch_page(page).run()
+            no_anchors(title, [title])
+
+
 def main() -> None:
     with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as conn:
         check_controls()
@@ -1449,6 +1498,7 @@ def main() -> None:
     check_watch_links()
     check_watchlist_page()
     check_overview_page()
+    check_heading_anchors()
     check_page()
     print()
     if failures:

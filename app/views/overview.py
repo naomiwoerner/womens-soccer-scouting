@@ -84,17 +84,17 @@ def how_it_works() -> None:
 
 
 def briefs() -> None:
-    st.subheader("Start from a scouting brief")
+    st.subheader("Start from a scouting brief", anchor=False)
     brief_cards_component(brief_cards_html())
 
 
 def leaders() -> None:
-    st.subheader("Season leaders")
+    st.subheader("Season leaders", anchor=False)
     st.html(leader_tiles_html(overview_leaders(), PROFILE_HREF))
 
 
 def did_you_know() -> None:
-    st.subheader("Did you know?")
+    st.subheader("Did you know?", anchor=False)
     finding_id = state.setdefault(FINDING_KEY, random.choice(FINDING_IDS))  # one finding per session
     with st.container(border=True, key="panel_finding"):
         st.markdown(overview_finding(finding_id))
@@ -103,7 +103,7 @@ def did_you_know() -> None:
 
 def search() -> None:
     """One search box over every player in the pool (name and club); picking one opens her profile."""
-    st.subheader("Player search")
+    st.subheader("Player search", anchor=False)
     options = search_options(profile_player_options(None))
     player_id = st.selectbox("Find a player or club", list(options), format_func=options.get, index=None,
                              key=SEARCH_KEY, placeholder="Find a player or club", label_visibility="collapsed")
@@ -116,7 +116,7 @@ def search() -> None:
 
 def watchlist() -> None:
     """The most recently watched players as a compact list, with a link to the full Watchlist page."""
-    st.subheader("Watchlist")
+    st.subheader("Watchlist", anchor=False)
     entries = watchlist_entries(load_watchlist())
     if not entries:
         note(EMPTY_MESSAGE)

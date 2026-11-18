@@ -70,7 +70,7 @@ def data_table_dialog() -> None:
 
 
 def render() -> None:
-    st.title("Explore the data")
+    st.title("Explore the data", anchor=False)
     with st.container(border=True, key="panel_full_table"):
         st.markdown("**Full data table**")
         st.caption(f"Every outfield player with at least {DEFAULT_MIN_MINUTES} minutes in the Frauen-Bundesliga "

@@ -14,7 +14,8 @@ Five rules:
 5. **No visible Streamlit defaults:**
    - no default blue st.info boxes (use an inline note: small info icon, secondary text color, no fill, or a sage panel with a 3 px teal left border);
    - no sage-filled inputs (inputs are white with a 1 px border);
-   - no dataframe toolbar in analytical views (allowed only on Explore the data).
+   - no dataframe toolbar in analytical views (allowed only on Explore the data);
+   - no heading anchor links (the chain-link icon on hover): every st.title, st.header and st.subheader passes anchor=False.
 
 ## Colors
 
