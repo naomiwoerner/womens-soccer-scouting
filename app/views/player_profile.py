@@ -49,6 +49,8 @@ from src.player_profile import (
     start_caption,
     start_table,
     comparison_options,
+    dossier_card_html,
+    HEADER_AVATAR_COLORS,
     head_to_head_html,
     header_captions,
     metric_table_html,
@@ -61,7 +63,7 @@ from src.player_profile import (
     timeline_figure,
     valid_choice,
 )
-from src.theme import dossier_html, initials, note, rank_pill, style_figure
+from src.theme import note, rank_pill, style_figure
 
 logger = logging.getLogger(__name__)
 state = st.session_state
@@ -203,32 +205,44 @@ def start_list(group: str, clubs: list[str] | None, players) -> None:
                      selection_mode="single-row", key=f"profile_table_{state[TABLE_NONCE]}")
 
 
-def header(profile: dict) -> None:
-    """The dossier: avatar, name, the facts we hold (club, position, nationality, playing time), watchlist."""
+def headers(profile: dict, other: dict | None) -> None:
+    """One full-width dossier, or (Compare view with a second player) two equal cards side by side,
+    stacked on narrow screens (CSS .st-key-profile_headers in src/theme.py)."""
+    if other is None:
+        header(profile)
+        return
+    with st.container(horizontal=True, gap="medium", key="profile_headers"):
+        header(profile, half=True)
+        header(other, HEADER_AVATAR_COLORS[1], suffix="_compare", half=True)
+
+
+def header(profile: dict, avatar_color: str = HEADER_AVATAR_COLORS[0], suffix: str = "", half: bool = False) -> None:
+    """The dossier: avatar, name, the facts we hold (club, position, nationality, playing time), watchlist.
+
+    half: one of two cards side by side; the star then sits on the name row so the facts get the card's
+    full width (and wrap onto a second line) instead of being squeezed beside the star."""
     card = next(c for row in profile_card_data((profile["player_id"],)).values() for c in row)
     spells = profile_spells(profile["player_id"])
-    with st.container(border=True, key="panel_dossier"):
+    facts = dossier_card_html(profile, card["nationality"], avatar_color)
+    with st.container(border=True, key=f"panel_dossier{suffix}"):
         name_column, watch_column = st.columns([4, 1], vertical_alignment="center")
         with name_column:
             st.header(profile["name"], anchor=False)
-            st.html(dossier_html(initials(profile["name"]), [
-                ("Club", " / ".join(profile["clubs"])),
-                ("Position", profile["position_group"]),
-                ("Nationality", card["country"]),
-                ("Minutes", profile["minutes"]),
-                ("Matches", profile["matches"]),
-            ]))
-        watch_button(profile, watch_column)
+            if not half:
+                st.html(facts)
+        watch_button(profile, watch_column, f"profile_watch{suffix}")
+        if half:
+            st.html(facts)
         for line in availability_lines(spells):
             st.caption(f":material/event_available: {line}")
         for caption in header_captions(profile):
             st.caption(f":material/info: {caption}")
 
 
-def watch_button(profile: dict, column) -> None:
+def watch_button(profile: dict, column, key: str = "profile_watch") -> None:
     """The watchlist star toggle ("☆ Watch" / "★ Watching", secondary), showing her current state."""
     watched = profile["player_id"] in load_watchlist()
-    column.button("★ Watching" if watched else "☆ Watch", key="profile_watch", on_click=toggle_with_toast,
+    column.button("★ Watching" if watched else "☆ Watch", key=key, on_click=toggle_with_toast,
                   args=(profile["player_id"], profile["name"]), width="stretch", type="secondary",
                   help="Remove from your watchlist" if watched else "Add to your watchlist")
 
@@ -318,21 +332,27 @@ def similar(profile: dict) -> None:
                       args=(other["player_id"],), width="stretch")
 
 
-def comparison(profile: dict) -> None:
-    everyone = profile_player_options(None)
-    options = comparison_options(everyone, profile["position_group"], profile["player_id"])
-    labels = dict(zip(options["player_id"], options["label"]))
+def _comparison_choice(profile: dict):
+    """Return the Compare view's options and the chosen player id (or None), read from the selector's
+    session_state key (restored from COMPARE_SAVED when the view was left), so the header can use it
+    before the selector is drawn."""
+    options = comparison_options(profile_player_options(None), profile["position_group"], profile["player_id"])
     if COMPARE_KEY not in state:
         state[COMPARE_KEY] = state.get(COMPARE_SAVED)
     state[COMPARE_KEY] = valid_choice(state.get(COMPARE_KEY), options)  # reset if no longer valid
-    other_id = st.selectbox(
+    return options, state[COMPARE_KEY]
+
+
+def comparison(profile: dict, other: dict | None) -> None:
+    options, other_id = _comparison_choice(profile)
+    labels = dict(zip(options["player_id"], options["label"]))
+    st.selectbox(
         f"Compare with another player from the {GROUP_LABELS[profile['position_group']]} (all clubs)",
         list(labels), key=COMPARE_KEY, index=None, placeholder="Choose a player to compare",
         format_func=lambda pid: labels[pid], help=COMPARE_NOTE, on_change=_compare_changed,
     )
     if other_id is None:
         return
-    other = profile_data(int(other_id))
     if other is None:
         note("That player is no longer in the data.")
         return
@@ -368,16 +388,21 @@ def render() -> None:
         st.error("That player was not found in the data.")
         return
 
-    header(profile)
     if state.get(VIEW_KEY) not in VIEWS:
         state[VIEW_KEY] = VIEWS[0]
+    # The Compare view's second player, read before the header so it can split into two cards.
+    other = None
+    if state[VIEW_KEY] == "Compare":
+        _, other_id = _comparison_choice(profile)
+        other = profile_data(int(other_id)) if other_id is not None else None
+    headers(profile, other)
     view = st.segmented_control("View", VIEWS, key=VIEW_KEY, label_visibility="collapsed", required=True)
     if view == "Season":
         season(profile)
     elif view == "Similar players":
         similar(profile)
     elif view == "Compare":
-        comparison(profile)
+        comparison(profile, other)
     else:
         overview(profile)
 

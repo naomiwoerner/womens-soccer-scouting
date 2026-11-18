@@ -384,6 +384,18 @@ _CSS = f"""
 .tf-fact {{ font-size: 0.9rem; color: {COLORS["text"]}; }}
 .tf-fact span {{ display: block; font-size: 0.7rem; letter-spacing: 0.05em; text-transform: uppercase;
                  color: {COLORS["text_secondary"]}; }}
+/* Compare view with a second player: two equal dossier cards side by side, stacked below 900 px.
+   At half width the facts wrap onto a second line (.tf-facts wraps); the text keeps its size. */
+.st-key-profile_headers {{ flex-wrap: nowrap; align-items: stretch; }}
+.st-key-profile_headers > * {{ flex: 1 1 0 !important; min-width: 0; }}
+.st-key-profile_headers [class*="st-key-panel_dossier"] {{ height: 100%; }}
+/* The star keeps its full label ("★ Watching") at half width: its column sizes to the button. */
+.st-key-profile_headers [data-testid="stColumn"]:last-child {{ flex: 0 0 auto !important; width: auto !important; min-width: 7.5rem; }}
+.st-key-profile_headers [data-testid="stColumn"]:first-child {{ flex: 1 1 0 !important; min-width: 0; }}
+@media (max-width: 900px) {{
+    .st-key-profile_headers {{ flex-direction: column; }}
+    .st-key-profile_headers > * {{ flex: 1 1 auto !important; width: 100%; }}
+}}
 
 /* Scouting report as a document: calm reading width, ruled section headings */
 .st-key-panel_report {{ padding: 8px 12px; }}
@@ -494,11 +506,16 @@ def initials(name: str) -> str:
     return (parts[0][:1] + (parts[-1][:1] if len(parts) > 1 else "")).upper()
 
 
-def dossier_html(name_initials: str, facts: list[tuple[str, str]]) -> str:
-    """Return the avatar and the labelled facts row of a player dossier (the name is a Streamlit header)."""
+def dossier_html(name_initials: str, facts: list[tuple[str, str]], avatar_color: str | None = None) -> str:
+    """Return the avatar and the labelled facts row of a player dossier (the name is a Streamlit header).
+
+    avatar_color overrides the deep teal avatar (the Compare view's second card uses the comparison
+    terracotta, CHART["comparison"], so the two cards match the radar lines).
+    """
     cells = "".join(f'<div class="tf-fact"><span>{escape(label)}</span>{escape(value)}</div>'
                     for label, value in facts if value)
-    return (f'<div class="tf-dossier"><div class="tf-avatar">{escape(name_initials)}</div>'
+    style = f' style="background:{escape(avatar_color)}"' if avatar_color else ""
+    return (f'<div class="tf-dossier"><div class="tf-avatar"{style}>{escape(name_initials)}</div>'
             f'<div class="tf-facts">{cells}</div></div>')
 
 

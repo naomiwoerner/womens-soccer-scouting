@@ -20,6 +20,10 @@
    transfer marked, hover lines, defaults and the kept choice.
 9. Mid-season moves: each club's matches split by the January transfer
    window, recomputed from the matches table for all five movers.
+10. Dossier header: the same card markup for both players in the Compare
+   view (deep teal avatar, then the comparison terracotta), nationality with
+   flag, and CSS that keeps the two cards equal, wraps the facts and stacks
+   them below 900 px.
 
 Run from the project root with: python scripts/run_profile_check.py
 """
@@ -646,6 +650,34 @@ def check_transfer_window(conn: sqlite3.Connection) -> None:
           and single[0]["window"] == [] and pp.transfer_window_matchdays(single) == [])
 
 
+def check_dossier(conn: sqlite3.Connection, tiers: dict[str, str]) -> None:
+    print("10. Dossier header (one card, or two side by side in the Compare view)")
+    from src.theme import _CSS as css, CHART, COLORS
+    check("avatar colours: deep teal for her, the comparison terracotta for the second player",
+          pp.HEADER_AVATAR_COLORS == (COLORS["primary"], CHART["comparison"]) == ("#0E3B43", "#C0704A"))
+    names = dict(conn.execute("SELECT player_name, player_id FROM player_season_p90").fetchall())
+    cards = {c["player_id"]: c for row in pp.card_rows(conn, pp.player_options(conn)).values() for c in row}
+    first, second = (pp.load_profile(conn, names[n], tiers) for n in ("Katharina Naschenweng", "Verena Hanshaw"))
+    left = pp.dossier_card_html(first, cards[first["player_id"]]["nationality"])
+    right = pp.dossier_card_html(second, cards[second["player_id"]]["nationality"], pp.HEADER_AVATAR_COLORS[1])
+    check("left card's avatar is deep teal, right card's terracotta",
+          '<div class="tf-avatar" style="background:#0E3B43">' in left and '<div class="tf-avatar" style="background:#C0704A">' in right)
+    labels = ["Club", "Position", "Nationality", "Minutes", "Matches"]
+    check("both cards: the same five facts in the same order",
+          all([m for m in re.findall(r'<div class="tf-fact"><span>([^<]+)</span>', html)] == labels
+              for html in (left, right)))
+    check("nationality with its flag (nationality_text)",
+          all(pp.nationality_text(c) in h for c, h in ((cards[first["player_id"]]["country"], left),
+                                                        (cards[second["player_id"]]["country"], right))))
+    agrez = pp.load_profile(conn, names["Sara Agrež"], tiers)
+    check("a player who moved clubs: both clubs in her Club fact",
+          f'<span>Club</span>{" / ".join(agrez["clubs"])}' in pp.dossier_card_html(agrez, "x"), agrez["clubs"])
+    check("two equal cards side by side, the facts wrap (no smaller text), stacked below 900 px",
+          ".st-key-profile_headers > * { flex: 1 1 0 !important; min-width: 0; }" in css
+          and "@media (max-width: 900px) {\n    .st-key-profile_headers { flex-direction: column; }" in css
+          and "flex-wrap: wrap" in css.split(".tf-facts {")[1].split("}")[0])
+
+
 def main() -> None:
     check_order()
     with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as conn:
@@ -657,6 +689,7 @@ def main() -> None:
         check_cards(conn)
         check_season_metrics(conn, tiers)
         check_transfer_window(conn)
+        check_dossier(conn, tiers)
     conn.close()
     print()
     if failures:

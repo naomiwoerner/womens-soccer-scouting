@@ -319,6 +319,30 @@ def season_numbers(profile: dict) -> list[tuple[str, str, str | None, tuple[str,
     ]
 
 
+# Dossier avatars: deep teal for the profile's player, the comparison terracotta for the second player
+# (src/theme.py COLORS["primary"] and CHART["comparison"]), so the two cards match the radar lines.
+HEADER_AVATAR_COLORS = ("#0E3B43", COMPARISON_COLORS[1])
+
+
+def header_facts(profile: dict, nationality: str) -> list[tuple[str, str]]:
+    """Return the dossier's labelled facts: club(s), position, nationality with flag, minutes, matches."""
+    return [
+        ("Club", " / ".join(profile["clubs"])),
+        ("Position", profile["position_group"]),
+        ("Nationality", nationality),
+        ("Minutes", profile["minutes"]),
+        ("Matches", profile["matches"]),
+    ]
+
+
+def dossier_card_html(profile: dict, nationality: str, avatar_color: str = HEADER_AVATAR_COLORS[0]) -> str:
+    """Return one dossier card's avatar and facts (styles: .tf-dossier in src/theme.py); the name, star and
+    availability lines are Streamlit elements around it. nationality is nationality_text() ("🇩🇪 Germany")."""
+    from src.theme import dossier_html, initials
+
+    return dossier_html(initials(profile["name"]), header_facts(profile, nationality), avatar_color)
+
+
 def header_captions(profile: dict) -> list[str]:
     """Return the plain-language notes under the header: two clubs, small comparison group."""
     captions = []
