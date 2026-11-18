@@ -256,10 +256,10 @@ def recent_watched(entries: list[dict], count: int = WATCHLIST_ROWS) -> list[dic
 
 
 # Columns of the compact watchlist. "Watch" reuses the shortlist's star cell style (.tf-shortlist).
-WATCHLIST_LAYOUT = ("Pos", "Player", "Club", "Watch")
+WATCHLIST_LAYOUT = ("Pos", "Player", "Watch")
 # The chip and the star get fixed widths (the chip is 34 px plus cell padding), so they never clip in the
-# narrow right column; name and club share the rest.
-WATCHLIST_WIDTHS = {"Pos": "56px", "Player": "56%", "Club": "44%", "Watch": "36px"}
+# narrow right column; the Player cell (name, club on a second line) takes the rest and wraps.
+WATCHLIST_WIDTHS = {"Pos": "56px", "Player": "auto", "Watch": "36px"}
 assert set(WATCHLIST_WIDTHS) == set(WATCHLIST_LAYOUT)
 
 
@@ -267,9 +267,10 @@ def watchlist_table_html(entries: list[dict], profile_href: str) -> str:
     """Return the compact watchlist (styles: .tf-shortlist and .tf-chip.is-small in src/theme.py).
 
     One row per entry (card data from app/shared.watchlist_entries): the position chip (group code,
-    full name as its tooltip), her name as a link to her profile (same tab), her club and a filled ★
-    button (data-watch) that app/shared.shortlist_component turns into a toggle. Each row carries
-    data-player-id and each cell data-col, so checks can read the table back.
+    full name as its tooltip), her name as a link to her profile (same tab) with her club on a smaller
+    second line (.tf-stack: the cell wraps, so neither is cut off), and a filled ★ button (data-watch)
+    that app/shared.shortlist_component turns into a toggle. Each row carries data-player-id and each
+    cell data-col, so checks can read the table back.
     """
     from src.fit_finder import star_button_html
     from src.player_profile import POSITION_CODES
@@ -284,11 +285,12 @@ def watchlist_table_html(entries: list[dict], profile_href: str) -> str:
         cells = {
             "Pos": (f'<span class="tf-chip is-small" title="{escape(group)}" aria-label="{escape(group)}">'
                     f"{POSITION_CODES[group]}</span>"),
-            "Player": f'<a href="{escape(profile_href)}{player_id}" target="_self" title="{name}">{name}</a>',
-            "Club": f'<span title="{club}">{club}</span>',
+            "Player": (f'<a href="{escape(profile_href)}{player_id}" target="_self">{name}</a>'
+                       f'<span class="tf-stack-sub">{club}</span>'),
             "Watch": star_button_html(player_id, entry["name"], True),
         }
         rows.append(f'<tr data-player-id="{player_id}">'
-                    + "".join(f'<td data-col="{c}">{cells[c]}</td>' for c in WATCHLIST_LAYOUT) + "</tr>")
+                    + "".join(f'<td data-col="{c}"' + (' class="tf-stack"' if c == "Player" else "")
+                              + f">{cells[c]}</td>" for c in WATCHLIST_LAYOUT) + "</tr>")
     return (f'<div class="tf-table-wrap"><table class="tf-shortlist"><colgroup>{widths}</colgroup>'
             f"<thead><tr>{head}</tr></thead><tbody>{''.join(rows)}</tbody></table></div>")

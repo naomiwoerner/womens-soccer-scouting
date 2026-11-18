@@ -230,6 +230,10 @@ _CSS = f"""
 .tf-shortlist td[data-col="Fit"] {{ padding-left: 8px; padding-right: 8px; }}  /* "Moderate fit" fits at 1280 px */
 .tf-shortlist :is(th, td)[data-col="Rank"] {{ padding-left: 4px; padding-right: 8px; }}  /* "Rank" fits at 1280 px */
 .tf-shortlist td[data-col="Watch"] {{ text-align: center; padding-left: 4px; padding-right: 0; overflow: visible; }}
+/* Compact lists (Overview watchlist): the name with the club on a smaller second line; the cell wraps
+   instead of cutting either off */
+.tf-shortlist td.tf-stack {{ white-space: normal; overflow-wrap: anywhere; line-height: 1.3; padding-top: 7px; padding-bottom: 7px; }}
+.tf-stack-sub {{ display: block; font-size: 0.8rem; color: {COLORS["text_secondary"]}; }}
 /* Watchlist star (a real button): ★ teal when she is watched, ☆ grey otherwise */
 .tf-star {{
     background: none; border: 0; padding: 2px 4px; margin: 0; cursor: pointer; line-height: 1;

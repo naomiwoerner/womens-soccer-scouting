@@ -1402,12 +1402,17 @@ def check_overview_page() -> None:
         table = component(at, "fit_finder_shortlist")
         row_ids = [int(i) for i in re.findall(r'<tr data-player-id="(\d+)"', table)]
         check("watchlist: the 5 most recently added players, newest first", row_ids == recent[::-1][:5], str(row_ids))
-        check("each row: small position chip with the group as tooltip, name linking to her profile, club, ★ button",
+        clubs_of = {pid: display_teams(teams) for pid, _, _, teams, *_ in pool}
+        names_of = {pid: name for pid, name, *_ in pool}
+        check("each row: small position chip with the group as tooltip, name linking to her profile with her club "
+              "on a second line in the same wrapping cell (no Club column), ★ button",
               all(f'<span class="tf-chip is-small" title="{group_of[pid]}"' in table
                   and f'>{POSITION_CODES[group_of[pid]]}</span>' in table
-                  and f'href="player_profile?player={pid}" target="_self"' in table
+                  and f'<td data-col="Player" class="tf-stack"><a href="player_profile?player={pid}" target="_self">'
+                      f'{names_of[pid]}</a><span class="tf-stack-sub">{clubs_of[pid]}</span></td>' in unescape(table)
                   and f'class="tf-star is-on" data-watch="{pid}"' in table for pid in row_ids)
-              and table.count('class="tf-star is-on"') == 5 and 'data-col="Minutes"' not in table)
+              and table.count('class="tf-star is-on"') == 5
+              and re.findall(r'<th data-col="(\w+)"', table) == ["Pos", "Player", "Watch"])
         links = [p.proto for p in at.main.get("page_link") if p.proto.label.startswith("See all")]
         check("'See all (7) →' links to the Watchlist page",
               len(links) == 1 and links[0].label == "See all (7) →" and links[0].page.endswith("watchlist"),
