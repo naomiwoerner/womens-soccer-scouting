@@ -381,6 +381,11 @@ _CSS = f"""
     display: flex; align-items: center; justify-content: center; background: {COLORS["primary"]}; color: #FFFFFF;
     font-family: Manrope, {FONT_FAMILY}; font-weight: 700; font-size: 1.05rem; letter-spacing: 0.04em;
 }}
+/* Small chip for table rows (Overview watchlist, src/overview.py): same colours and font, 26 px high */
+.tf-chip.is-small {{
+    display: inline-flex; min-width: 34px; height: 26px; padding: 0 6px; border-radius: 6px; font-size: 0.75rem;
+    vertical-align: middle;
+}}
 .tf-dossier-body {{ flex: 1 1 auto; min-width: 0; }}
 .tf-facts {{ display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 2px; }}
 .tf-fact {{ font-size: 0.9rem; color: {COLORS["text"]}; }}

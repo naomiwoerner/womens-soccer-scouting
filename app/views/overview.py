@@ -1,86 +1,54 @@
-"""Overview: the starting point for a scout. What the data covers, where to go, and her saved players.
+"""Overview: the starting point for a scout. Find a player, and see the players she is watching.
 
-Layout only; every number comes from the database or the watchlist file.
+Layout only; the numbers, search options and watchlist table come from src/overview.py.
 """
 
 import logging
 
 import streamlit as st
 
-from app.shared import get_connection, watchlist_entries
-from src.fit import DEFAULT_MIN_MINUTES, OUTFIELD_GROUPS
-from src.player_profile import GROUP_HEADINGS
-from src.theme import section_label
+from app.shared import get_connection, profile_player_options, shortlist_component, watchlist_entries
+from src.overview import meta_line, recent_watched, scope_counts, search_options, watchlist_table_html
+from src.player_profile import PROFILE_HREF
+from src.theme import note
 from src.watchlist import load_watchlist
 
 logger = logging.getLogger(__name__)
-
-TOOLS = (
-    ("views/fit_finder.py", "Fit finder", ":material/manage_search:",
-     "Describe the player you need in plain words, or set the position and metric weights yourself. "
-     "Get a ranked shortlist and a fact-checked scouting report."),
-    ("views/player_profile.py", "Player profiles", ":material/person:",
-     "Browse every player with enough minutes, sort the table, and open a profile: 14 metrics ranked within "
-     "her position group, her season match by match, similar players and a side-by-side comparison."),
-    ("views/about.py", "About the data", ":material/info:",
-     "Where the numbers come from, what each metric means and how dependable it is over one season."),
-)
+SEARCH_KEY = "overview_search"
+EMPTY_MESSAGE = "No saved players yet. Use the ☆ on a player's profile or in the Fit finder shortlist to watch her."
 
 
-def scope() -> dict[str, int]:
-    conn = get_connection()
-    players_by_group = dict(conn.execute(
-        "SELECT position_group, COUNT(*) FROM player_season_p90 GROUP BY position_group").fetchall())
-    return {
-        "clubs": conn.execute("SELECT COUNT(*) FROM teams").fetchone()[0],
-        "matches": conn.execute("SELECT COUNT(*) FROM matches").fetchone()[0],
-        "players": sum(players_by_group.values()),
-        "by_group": players_by_group,
-    }
+def search() -> None:
+    """One search box over every player in the pool (name and club); picking one opens her profile."""
+    options = search_options(profile_player_options(None))
+    player_id = st.selectbox("Find a player", list(options), format_func=options.get, index=None,
+                             key=SEARCH_KEY, placeholder="Search a player or club",
+                             label_visibility="collapsed")
+    if player_id is not None:
+        # Clear the box first, so coming back to the Overview does not open her profile again.
+        del st.session_state[SEARCH_KEY]
+        # The same ?player=<id> link as the Watchlist cards: the profile page sets her position group.
+        st.switch_page("views/player_profile.py", query_params={"player": str(player_id)})
+
+
+def watchlist() -> None:
+    """The most recently watched players as a compact table, with a link to the full Watchlist page."""
+    st.subheader("Watchlist")
+    entries = watchlist_entries(load_watchlist())
+    if not entries:
+        note(EMPTY_MESSAGE)
+        return
+    shown = recent_watched(entries)
+    shortlist_component(watchlist_table_html(shown, PROFILE_HREF),
+                        {entry["player_id"]: entry["name"] for entry in shown}, key="overview_watchlist")
+    st.page_link("views/watchlist.py", label=f"See all ({len(entries)})", icon=":material/arrow_forward:")
 
 
 def render() -> None:
     st.title("Overview")
-    st.caption("Frauen-Bundesliga 2023/24 · StatsBomb open event data")
-    numbers = scope()
-
-    with st.container(border=True, key="panel_scope"):
-        columns = st.columns(4)
-        columns[0].metric("Players in the pool", numbers["players"],
-                          help=f"Outfield players with at least {DEFAULT_MIN_MINUTES} minutes.")
-        columns[1].metric("Clubs", numbers["clubs"])
-        columns[2].metric("Matches", numbers["matches"])
-        columns[3].metric("Position groups", len(OUTFIELD_GROUPS))
-        st.caption(" · ".join(f"{GROUP_HEADINGS[g]}: {numbers['by_group'].get(g, 0)}"
-                              for g in GROUP_HEADINGS))
-
-    left, right = st.columns([3, 2], gap="large")
-    with left:
-        st.html(section_label("Tools"))
-        for page, title, icon, text in TOOLS:
-            with st.container(border=True, key=f"panel_tool_{page.split('/')[-1][:-3]}"):
-                st.page_link(page, label=title, icon=icon)
-                st.caption(text)
-    with right:
-        st.html(section_label("Watchlist"))
-        with st.container(border=True, key="panel_watchlist"):
-            entries = watchlist_entries(load_watchlist())
-            if not entries:
-                st.caption("No saved players yet. Click the star on a player card, or ☆ Watch on her profile.")
-            for entry in entries:
-                st.page_link("views/player_profile.py", label=entry["name"], icon=":material/star:",
-                             query_params={"player": entry["player_id"]})
-                st.caption(f"{entry['clubs']} · {entry['group']} · {entry['minutes']} minutes · "
-                           f"strongest: {entry['strongest']}")
-        saved = st.session_state.get("report")
-        if saved:
-            st.html(section_label("This session"))
-            with st.container(border=True, key="panel_last_report"):
-                report = saved["report"]
-                name = report.fact_sheet["player"]["name"]
-                st.page_link("views/fit_finder.py", label="Last scouting report", icon=":material/description:")
-                if name:
-                    st.caption(f"{name}. Reports are kept until the browser tab is closed.")
+    st.caption(meta_line(scope_counts(get_connection())))
+    search()
+    watchlist()
 
 
 try:

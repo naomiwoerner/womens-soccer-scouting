@@ -1139,6 +1139,93 @@ def check_watchlist_page() -> None:
               and "Watchlist (1)" in nav_titles(at))
 
 
+def check_overview_page() -> None:
+    print("14. Overview page (AppTest, temporary watchlist file)")
+    import tempfile
+
+    from streamlit.testing.v1 import AppTest
+
+    import src.watchlist as watchlist
+    from src import overview
+    from src.player_profile import POSITION_CODES
+
+    with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as conn:
+        expected_meta = overview.meta_line(overview.scope_counts(conn))
+        counts = (conn.execute("SELECT COUNT(*) FROM player_season_p90 WHERE minutes >= 600").fetchone()[0],
+                  conn.execute("SELECT COUNT(*) FROM teams").fetchone()[0],
+                  conn.execute("SELECT COUNT(*) FROM matches").fetchone()[0])
+        pool = conn.execute("SELECT player_id, player_name, position_group FROM player_season_p90 "
+                            "ORDER BY minutes DESC").fetchall()
+    conn.close()
+    group_of = {pid: group for pid, _, group in pool}
+    environment = {k: v for k, v in os.environ.items() if k not in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "LLM_PROVIDER")}
+    with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, environment, clear=True), \
+            mock.patch.object(llm, "SECRETS_PATH", PROJECT_ROOT / "no-such-dir" / "secrets.toml"), \
+            mock.patch.object(llm, "call_llm", no_model_calls), \
+            mock.patch.object(watchlist, "WATCHLIST_PATH", Path(folder) / "watchlist.json"):
+
+        def open_page():
+            at = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=90).run()
+            at.switch_page("views/overview.py").run()
+            return at
+
+        def clean(at, label):
+            check(f"{label}: no exception or error", not at.exception and not at.error,
+                  "; ".join([e.value for e in at.exception] + [e.value for e in at.error]))
+
+        def table(at) -> str:
+            return " ".join(json.loads(e.proto.json) for e in at.get("bidi_component")
+                            if e.proto.component_name == "fit_finder_shortlist")
+
+        at = open_page()
+        clean(at, "empty watchlist")
+        check("title 'Overview' and one meta line from the database",
+              [t.value for t in at.title] == ["Overview"] and [c.value for c in at.main.caption] == [expected_meta]
+              and expected_meta == (f"Frauen-Bundesliga · 2023/24 · {counts[0]} players · {counts[1]} clubs · "
+                                    f"{counts[2]} matches · StatsBomb open data"), expected_meta)
+        html = badge_html(at)
+        check("no tool cards, scope tiles or session report link",
+              "panel_tool" not in html and not at.main.metric and not at.main.get("page_link")
+              and "Last scouting report" not in html)
+        check("empty: one short note pointing to the ☆, no table, no 'See all'",
+              notes(at) == ["No saved players yet. Use the ☆ on a player's profile or in the Fit finder shortlist "
+                            "to watch her."] and not table(at) and not at.info)
+        search = at.selectbox(key="overview_search")
+        check("search: one empty box over the whole pool, labelled 'Name (Club)'",
+              search.value is None and len(search.options) == counts[0]
+              and any(o.startswith("Lea Schüller (") for o in search.options))
+
+        recent = [pid for pid, _, _ in pool[:7]]  # seven players, in the order added
+        watchlist.save_watchlist(recent)
+        at = open_page()
+        clean(at, "seven watched players")
+        html = table(at)
+        row_ids = [int(i) for i in re.findall(r'<tr data-player-id="(\d+)"', html)]
+        check("table: the 5 most recently added players, newest first", row_ids == recent[::-1][:5], str(row_ids))
+        check("each row: small position chip with the group as tooltip, name linking to her profile, ★ button",
+              all(f'<span class="tf-chip is-small" title="{group_of[pid]}"' in html
+                  and f'>{POSITION_CODES[group_of[pid]]}</span>' in html
+                  and f'href="player_profile?player={pid}" target="_self"' in html
+                  and f'class="tf-star is-on" data-watch="{pid}"' in html for pid in row_ids)
+              and html.count('class="tf-star is-on"') == 5 and "tf-table-wrap" in html)
+        links = at.main.get("page_link")
+        check("'See all (7)' links to the Watchlist page",
+              len(links) == 1 and links[0].proto.label == "See all (7)"
+              and links[0].proto.page.endswith("watchlist"), str([link.proto.label for link in links]))
+
+        lea = next(pid for pid, name, _ in pool if name == "Lea Schüller")
+        at.selectbox(key="overview_search").select(lea).run()
+        clean(at, "search")
+        check("picking a player opens her profile with her position group",
+              [t.value for t in at.title] == ["Player profiles"]
+              and at.selectbox(key="profile_player").value == lea
+              and at.selectbox(key="profile_group").value == group_of[lea])
+        at.switch_page("views/overview.py").run()
+        clean(at, "back to the Overview")
+        check("back on the Overview: it stays there and the search is empty",
+              [t.value for t in at.title] == ["Overview"] and at.selectbox(key="overview_search").value is None)
+
+
 def main() -> None:
     with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as conn:
         check_controls()
@@ -1154,6 +1241,7 @@ def main() -> None:
     check_explore_page()
     check_watch_links()
     check_watchlist_page()
+    check_overview_page()
     check_page()
     print()
     if failures:
