@@ -35,7 +35,6 @@ from src.player_profile import (
     SEASON_METRICS_HINT,
     SEASON_METRICS_LABEL,
     SIMILAR_CAPTION,
-    TRANSFER_WINDOW_NOTE,
     availability_lines,
     STEPS_HINT,
     clicked_player,
@@ -222,8 +221,6 @@ def header(profile: dict) -> None:
         watch_button(profile, watch_column)
         for line in availability_lines(spells):
             st.caption(f":material/event_available: {line}")
-        if len(spells) > 1:
-            st.caption(TRANSFER_WINDOW_NOTE)
         for caption in header_captions(profile):
             st.caption(f":material/info: {caption}")
 

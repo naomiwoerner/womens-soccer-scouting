@@ -578,8 +578,7 @@ def check_season_metrics(conn: sqlite3.Connection, tiers: dict[str, str]) -> Non
 
 def check_transfer_window(conn: sqlite3.Connection) -> None:
     print("9. Mid-season moves: the season split by the January transfer window (1-31 January 2024)")
-    check("window dates", (pp.WINDOW_START, pp.WINDOW_END) == ("2024-01-01", "2024-01-31")
-          and "January transfer window" in pp.TRANSFER_WINDOW_NOTE)
+    check("window dates", (pp.WINDOW_START, pp.WINDOW_END) == ("2024-01-01", "2024-01-31"))
     movers = conn.execute("SELECT p.player_id, p.player_name FROM player_match AS pm JOIN players AS p USING (player_id) "
                           "GROUP BY pm.player_id HAVING COUNT(DISTINCT pm.team_id) > 1 ORDER BY p.player_name").fetchall()
     check("five players moved clubs (Lara Marti has no profile: under 600 minutes)", [n for _, n in movers] ==

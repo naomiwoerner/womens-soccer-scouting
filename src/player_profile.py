@@ -908,11 +908,6 @@ def similar_players(conn: sqlite3.Connection, player_id: int, count: int = SIMIL
 # --- Availability ---------------------------------------------------------------------
 # The Frauen-Bundesliga's winter transfer window (2023/24): a mid-season move can only happen in it.
 WINDOW_START, WINDOW_END = "2024-01-01", "2024-01-31"
-TRANSFER_WINDOW_NOTE = (
-    "She moved in the January transfer window (1–31 January 2024), the only time a mid-season move is allowed: "
-    "her first club counts its matches before January, her second its matches from February. A January match "
-    "counts for the club she played it for; otherwise it is left out (the grey band on the season charts)."
-)
 
 
 def _club_matches(conn: sqlite3.Connection, team_id: int) -> list[tuple]:
