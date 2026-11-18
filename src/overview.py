@@ -23,17 +23,6 @@ HEADING = "Find the player who fits your system"
 REQUEST_PLACEHOLDER = "Describe the player you need…"
 EMPTY_REQUEST = "Type a short description of the player you need."
 OFFLINE_LABEL = "Offline mode"
-# The two trust badges: (text, tooltip). Each claims only what a check script in this repo verifies;
-# {matches} is filled in from the database.
-TRUST_BADGES = (
-    ("Goals match every final score",
-     "Checked by scripts/run_goals_check.py: goals and assists are recounted from the raw StatsBomb events, "
-     "and goals plus own goals equal the final score in all {matches} matches."),
-    ("Reports fact-checked",
-     "Before a report is shown, its numbers, ranks, metrics and caveats are checked against the player's data "
-     "(src/grounding.py). A draft that fails is rewritten once, then replaced by the offline template. "
-     "scripts/run_grounding_check.py tests that every rule catches its error."),
-)
 # "How it works": (Material icon, one line)
 STEPS = (
     ("edit_note", "Describe the player"),
@@ -63,11 +52,6 @@ def model_badge_text(has_key: bool, label: str) -> str:
     """Return the band's model status: "AI online · <model>" (model_status() label "provider · model"),
     or "Offline mode"."""
     return f"AI online · {label.split(' · ', 1)[-1]}" if has_key else OFFLINE_LABEL
-
-
-def trust_badges(counts: dict[str, int]) -> list[tuple[str, str]]:
-    """Return the trust badges as (text, tooltip), with the match count from the database."""
-    return [(text, tooltip.format(matches=counts["matches"])) for text, tooltip in TRUST_BADGES]
 
 
 def band_top_html(model_text: str, online: bool) -> str:
@@ -134,55 +118,50 @@ def brief_cards_html() -> str:
 
 # --- Season leaders ---------------------------------------------------------------------------
 # One existing column each (no combined score), among the players with at least 600 minutes:
-# (label, unit, player_season_p90 column, allowed metric for the rank pill or None).
+# (label, unit, player_season_p90 column, allowed metric for the group-colour dot or None, value format).
+# No rank pill: a leader is #1 of the whole pool by definition.
 LEADERS = (
-    ("Goals", "season total", "goals", None),
-    ("Assists", "season total", "assists", None),
-    ("Progressive passes", "per 90", "progressive_passes_p90", "progressive_passes"),
+    ("Goals", "season total", "goals", None, "{:.0f}"),
+    ("Assists", "season total", "assists", None, "{:.0f}"),
+    ("Pass accuracy", "season", "pass_completion_pct", "pass_completion_pct", "{:.1f}%"),
 )
 
 
 def season_leaders(conn: sqlite3.Connection, min_minutes: int = DEFAULT_MIN_MINUTES) -> list[dict]:
-    """Return one leader per LEADERS entry: label, unit, value (text), player_id, name, clubs, tied (another
-    player shares the top value; the first of them by name is shown), metric and rank pill (or None)."""
+    """Return one leader per LEADERS entry: label, unit, metric (for the dot, or None), value (text),
+    player_id, name, clubs and tied (another player shares the top value; the first of them by name is
+    shown)."""
     from src.clubs import alphabetical_key, display_teams
-    from src.player_profile import pill_rank
-    from src.report import rank_texts
 
     leaders = []
-    for label, unit, column, metric in LEADERS:
-        rows = conn.execute(f"SELECT player_id, player_name, teams, position_group, {column} "
+    for label, unit, column, metric, value_format in LEADERS:
+        rows = conn.execute(f"SELECT player_id, player_name, teams, {column} "
                             "FROM player_season_p90 WHERE minutes >= ?", (min_minutes,)).fetchall()
-        top = max(row[4] for row in rows)
-        best = sorted((row for row in rows if row[4] == top), key=lambda row: alphabetical_key(row[1]))
-        pid, name, teams, group, value = best[0]
+        top = max(row[3] for row in rows)
+        best = sorted((row for row in rows if row[3] == top), key=lambda row: alphabetical_key(row[1]))
+        pid, name, teams, value = best[0]
         leaders.append({
-            "label": label, "unit": unit, "metric": metric,
-            "value": f"{value:.2f}" if metric else f"{int(value)}",
+            "label": label, "unit": unit, "metric": metric, "value": value_format.format(value),
             "player_id": int(pid), "name": name, "clubs": display_teams(teams), "tied": len(best) > 1,
-            "rank": pill_rank(rank_texts(conn, group)[int(pid)][metric]) if metric else None,
         })
     return leaders
 
 
 def leader_tiles_html(leaders: list[dict], profile_href: str) -> str:
-    """Return the season leader tiles (styles: .tf-leader in src/theme.py): label and unit, the value,
-    "tied" when another player shares it, her name as a link to her profile, her club and, for a ranked
-    metric, her rank pill within her group."""
-    from src.theme import rank_pill
-
+    """Return the season leader tiles (styles: .tf-leader in src/theme.py): label and unit (a ranked metric
+    with its group-colour dot), the value, "tied" when another player shares it, her name as a link to her
+    profile and her club. No rank pill: the value is the top of the whole pool."""
     tiles = []
     for leader in leaders:
         dot = metric_dot(leader["metric"]) if leader["metric"] else ""
         tied = '<span class="tf-leader-tied">tied</span>' if leader["tied"] else ""
-        pill = f'<div class="tf-leader-rank">{rank_pill(leader["rank"])}</div>' if leader["rank"] else ""
         tiles.append(
             f'<div class="tf-leader" data-leader="{escape(leader["label"])}">'
             f'<div class="tf-leader-label">{dot}{escape(leader["label"])} · {escape(leader["unit"])}</div>'
             f'<div class="tf-leader-value">{leader["value"]}{tied}</div>'
             f'<a class="tf-leader-name" href="{escape(profile_href)}{leader["player_id"]}" target="_self">'
             f'{escape(leader["name"])}</a>'
-            f'<div class="tf-leader-club">{escape(leader["clubs"])}</div>{pill}</div>'
+            f'<div class="tf-leader-club">{escape(leader["clubs"])}</div></div>'
         )
     return f'<div class="tf-leaders">{"".join(tiles)}</div>'
 

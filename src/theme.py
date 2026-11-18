@@ -393,7 +393,7 @@ _CSS = f"""
 
 /* Overview band (app/views/overview.py, key overview_band): deep teal, full width, 12 px corners, no
    gradient. League label and model status on top, the page title in white, the meta line, the request
-   form (white input, the page's one primary button) and the trust badges. */
+   form (white input, the page's one primary button). */
 .st-key-overview_band {{
     background: {COLORS["primary"]}; border-radius: 12px; padding: 20px 28px 22px; gap: 8px;
 }}
@@ -412,7 +412,6 @@ _CSS = f"""
     color: #9FCFD3; border: 1px solid #2C5C64;
 }}
 .tf-band-status.is-online {{ color: #FFFFFF; border-color: {COLORS["accent"]}; }}
-.st-key-overview_band .tf-badge[title] {{ cursor: help; }}
 
 /* Overview scouting briefs (src/overview.py brief_cards_html): a 2 x 2 grid of white cards; the whole
    card is a button and reacts like the player cards (teal border, soft shadow, 3 px lift). */
@@ -450,7 +449,6 @@ _CSS = f"""
                    overflow-wrap: anywhere; }}
 .tf-leader-name:hover {{ text-decoration: underline; }}
 .tf-leader-club {{ font-size: 0.8rem; color: {COLORS["text_secondary"]}; }}
-.tf-leader-rank {{ margin-top: 6px; }}
 .tf-dossier-body {{ flex: 1 1 auto; min-width: 0; }}
 .tf-facts {{ display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 2px; }}
 .tf-fact {{ font-size: 0.9rem; color: {COLORS["text"]}; }}
@@ -529,11 +527,10 @@ def apply_theme() -> None:
 # Badges
 # ---------------------------------------------------------------------------
 
-def _badge_html(text: str, style: dict, prefix: str = "", title: str | None = None) -> str:
-    tooltip = f' title="{escape(title)}"' if title else ""
+def _badge_html(text: str, style: dict, prefix: str = "") -> str:
     return (
         f'<span class="tf-badge" style="background:{style["bg"]};color:{style["fg"]};'
-        f'border-color:{style["border"]}"{tooltip}>{prefix}{escape(text)}</span>'
+        f'border-color:{style["border"]}">{prefix}{escape(text)}</span>'
     )
 
 
@@ -554,11 +551,10 @@ def level_badge(level: str, text: str, icon: str | None = None) -> str:
     return _badge_html(text, LEVEL_STYLES.get(level, STATUS_STYLES["neutral"]), prefix)
 
 
-def status_badge(text: str, kind: str = "neutral", title: str | None = None) -> str:
-    """Badge for statuses: 'neutral', 'verified' (adds a check mark) or 'error'; title is an optional tooltip
-    (the Overview's trust badges say what was checked)."""
+def status_badge(text: str, kind: str = "neutral") -> str:
+    """Badge for statuses: 'neutral', 'verified' (adds a check mark) or 'error'."""
     prefix = "✓ " if kind == "verified" else ""
-    return _badge_html(text, STATUS_STYLES.get(kind, STATUS_STYLES["neutral"]), prefix, title)
+    return _badge_html(text, STATUS_STYLES.get(kind, STATUS_STYLES["neutral"]), prefix)
 
 
 def note_html(text: str, panel: bool = False) -> str:

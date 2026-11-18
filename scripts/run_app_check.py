@@ -1207,22 +1207,20 @@ def check_overview_page() -> None:
                   conn.execute("SELECT COUNT(*) FROM teams").fetchone()[0],
                   conn.execute("SELECT COUNT(*) FROM matches").fetchone()[0])
         pool = conn.execute("SELECT player_id, player_name, position_group, teams, goals, assists, "
-                            "progressive_passes_p90 FROM player_season_p90 WHERE minutes >= 600 "
+                            "pass_completion_pct FROM player_season_p90 WHERE minutes >= 600 "
                             "ORDER BY minutes DESC").fetchall()
         findings = {fid: overview.finding(conn, fid) for fid in overview.FINDING_IDS}
         eda_numbers = run_eda.expected_insight_numbers(conn, 600)
     conn.close()
     group_of = {pid: group for pid, _, group, *_ in pool}
 
-    # Season leaders, recomputed here: the top value, ties by name (accent-aware), rank within her group.
+    # Season leaders, recomputed here: the top value among 600+ minutes, ties by name (accent-aware).
     expected_leaders = []
-    for index, label in ((4, "Goals"), (5, "Assists"), (6, "Progressive passes")):
+    for index, label in ((4, "Goals"), (5, "Assists"), (6, "Pass accuracy")):
         top = max(row[index] for row in pool)
         best = sorted((row for row in pool if row[index] == top), key=lambda row: alphabetical_key(row[1]))[0]
-        group_values = [row[6] for row in pool if row[2] == best[2]]
-        rank = (f"#{1 + sum(v > best[6] for v in group_values)} / {len(group_values)}" if index == 6 else None)
-        expected_leaders.append((label, f"{top:.2f}" if index == 6 else f"{int(top)}", best[0], best[1],
-                                 display_teams(best[3]), sum(row[index] == top for row in pool) > 1, rank))
+        expected_leaders.append((label, f"{top:.1f}%" if index == 6 else f"{int(top)}", best[0], best[1],
+                                 display_teams(best[3]), sum(row[index] == top for row in pool) > 1))
 
     environment = {k: v for k, v in os.environ.items() if k not in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "LLM_PROVIDER")}
     with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, environment, clear=True), \
@@ -1257,14 +1255,9 @@ def check_overview_page() -> None:
         check("band: the meta line from the database",
               f"{counts[0]} players · {counts[1]} clubs · {counts[2]} matches · StatsBomb open data" in captions,
               str(captions[:2]))
-        badges_found = re.findall(r'<span class="tf-badge"[^>]*title="([^"]+)">✓ ([^<]+)</span>', html)
-        check("band: two fact-checked trust badges, each tooltip naming its check script (which exists)",
-              [text for _, text in badges_found] == ["Goals match every final score", "Reports fact-checked"]
-              and f"all {counts[2]} matches" in unescape(badges_found[0][0])
-              and "scripts/run_goals_check.py" in badges_found[0][0]
-              and "scripts/run_grounding_check.py" in badges_found[1][0]
-              and (PROJECT_ROOT / "scripts" / "run_goals_check.py").exists()
-              and (PROJECT_ROOT / "scripts" / "run_grounding_check.py").exists(), str(badges_found)[:300])
+        check("band: no trust badges (no badge of any kind on the page)",
+              'class="tf-badge"' not in html and "Goals match every final score" not in html
+              and "Reports fact-checked" not in html)
         check("one primary button on the page: 'Find players' (no tool cards, no scope tiles)",
               [b.label for b in at.main.button if b.proto.type == "primary"] == ["Find players"]
               and not at.main.metric and "panel_tool" not in html)
@@ -1293,33 +1286,60 @@ def check_overview_page() -> None:
                   for b in overview.BRIEFS))
 
         # --- Leaders ---
+        leaders_html = html[html.index('<div class="tf-leaders">'):].split("</div></div></div>")[0]
         shown = []
-        for tile in html.split('<div class="tf-leader" data-leader="')[1:]:  # one chunk per tile
+        for tile in leaders_html.split('<div class="tf-leader" data-leader="')[1:]:  # one chunk per tile
             value = re.search(r'<div class="tf-leader-value">([^<]+)', tile)[1]
             link = re.search(r'href="player_profile\?player=(\d+)" target="_self">([^<]+)</a>', tile)
-            pill = re.search(r'<div class="tf-leader-rank"><span class="tf-pill">([^<]+)</span>', tile)
             shown.append((tile.split('"', 1)[0], value, int(link[1]), unescape(link[2]),
                           unescape(re.search(r'<div class="tf-leader-club">([^<]+)', tile)[1]),
-                          "tf-leader-tied" in tile.split('<a class="tf-leader-name"')[0], pill[1] if pill else None))
-        check("season leaders equal the database: goals, assists, progressive passes per 90 (rank pill in her group)",
-              shown == expected_leaders, f"{shown} vs {expected_leaders}")
-        # Ties: an in-memory copy where Alexandra Popp also scores the top number of goals.
+                          "tf-leader-tied" in tile.split('<a class="tf-leader-name"')[0]))
+        check("season leaders equal the database: goals, assists (season totals), pass accuracy (season %, one decimal)",
+              shown == expected_leaders and re.fullmatch(r"\d+\.\d%", expected_leaders[2][1]),
+              f"{shown} vs {expected_leaders}")
+        labels = re.findall(r'<div class="tf-leader-label">(.*?)</div>', leaders_html)
+        check("leader labels: 'Goals · season total', 'Assists · season total', 'Pass accuracy · season' with its "
+              "group-colour dot; no rank pill on any tile",
+              [re.sub(r"<[^>]+>", "", label) for label in labels]
+              == ["Goals · season total", "Assists · season total", "Pass accuracy · season"]
+              and '<span class="tf-dot"' in labels[2] and "tf-dot" not in labels[0] + labels[1]
+              and "tf-pill" not in leaders_html and "tf-leader-rank" not in leaders_html, str(labels))
+
+        # Ties, in an in-memory copy (player_season_p90 is a view over player_match).
         with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as source:
             copy = sqlite3.connect(":memory:")
             source.backup(copy)
         source.close()
-        # player_season_p90 is a view over player_match: add the missing goals to one of her matches.
-        popp, popp_goals = copy.execute("SELECT player_id, goals FROM player_season_p90 "
-                                        "WHERE player_name = 'Alexandra Popp'").fetchone()
+
+        def player(name: str) -> int:
+            return copy.execute("SELECT player_id FROM players WHERE player_name = ?", (name,)).fetchone()[0]
+
+        # Goals: Alexandra Popp gets the missing goals in one of her matches.
+        popp = player("Alexandra Popp")
+        popp_goals = copy.execute("SELECT goals FROM player_season_p90 WHERE player_id = ?", (popp,)).fetchone()[0]
         copy.execute("UPDATE player_match SET goals = goals + ? WHERE player_id = ? AND match_id = "
                      "(SELECT MIN(match_id) FROM player_match WHERE player_id = ?)",
                      (int(expected_leaders[0][1]) - int(popp_goals), popp, popp))
-        tied = overview.season_leaders(copy)[0]
+        # Pass accuracy: Glódís Perla Viggósdóttir gets the leader's exact completed and attempted totals
+        # (all in one match), so SUM(completed) * 100.0 / SUM(attempted) is bit-identical.
+        completed, attempted = copy.execute(
+            "SELECT SUM(passes_completed), SUM(passes_attempted) FROM player_match WHERE player_id = ?",
+            (expected_leaders[2][2],)).fetchone()
+        glodis = player("Glódís Perla Viggósdóttir")
+        copy.execute("UPDATE player_match SET passes_completed = 0, passes_attempted = 0 WHERE player_id = ?", (glodis,))
+        copy.execute("UPDATE player_match SET passes_completed = ?, passes_attempted = ? WHERE player_id = ? AND "
+                     "match_id = (SELECT MIN(match_id) FROM player_match WHERE player_id = ?)",
+                     (completed, attempted, glodis, glodis))
+        tied_goals, _, tied_passing = overview.season_leaders(copy)
         copy.close()
-        check("a tie shows 'tied' and the first player by name (Alexandra Popp before Ewa Pajor)",
-              tied["tied"] and tied["name"] == "Alexandra Popp" and tied["value"] == expected_leaders[0][1]
-              and '<span class="tf-leader-tied">tied</span>' in overview.leader_tiles_html([tied], "x?player="),
-              str(tied))
+        check(f"ties show 'tied' and the first by name: Alexandra Popp before {expected_leaders[0][3]} (goals), "
+              f"Glódís Perla Viggósdóttir before {expected_leaders[2][3]} (pass accuracy)",
+              tied_goals["tied"] and tied_goals["name"] == "Alexandra Popp"
+              and tied_goals["value"] == expected_leaders[0][1]
+              and tied_passing["tied"] and tied_passing["name"] == "Glódís Perla Viggósdóttir"
+              and tied_passing["value"] == expected_leaders[2][1]
+              and overview.leader_tiles_html([tied_passing], "x?player=").count(
+                  '<span class="tf-leader-tied">tied</span>') == 1, f"{tied_goals} {tied_passing}")
 
         # --- Did you know? ---
         chosen = at.session_state["overview_finding"]

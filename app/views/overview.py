@@ -38,11 +38,10 @@ from src.overview import (
     recent_watched,
     scope_counts,
     search_options,
-    trust_badges,
     watchlist_table_html,
 )
 from src.player_profile import PROFILE_HREF
-from src.theme import badges, note, status_badge
+from src.theme import note
 from src.watchlist import load_watchlist
 
 logger = logging.getLogger(__name__)
@@ -53,7 +52,7 @@ state = st.session_state
 
 
 def band() -> None:
-    """The deep teal band: label and model status, the heading, the meta line, the request and the trust badges."""
+    """The deep teal band: label and model status, the heading, the meta line and the request."""
     counts = scope_counts(get_connection())
     has_key, label = model_status()
     with st.container(key="overview_band"):
@@ -72,7 +71,6 @@ def band() -> None:
                 hand_off_request(text)
                 st.switch_page(FIT_FINDER)
             st.caption(EMPTY_REQUEST)
-        st.html(badges(*(status_badge(text, "verified", title=tooltip) for text, tooltip in trust_badges(counts))))
 
 
 def how_it_works() -> None:
