@@ -26,7 +26,8 @@ from src.watchlist import load_watchlist
 from src.fit import GROUP_LABELS, OUTFIELD_GROUPS
 from src.player_profile import (
     COMPARE_NOTE,
-    MAX_SEASON_METRICS,
+    SEASON_METRICS_LIMIT,
+    capped_season_metrics,
     PIZZA_ORDER,
     RADAR_CAPTION,
     PIZZA_CAPTION,
@@ -257,8 +258,15 @@ def _open_player(player_id: int) -> None:
 
 
 def _metrics_changed(player_id: int) -> None:
-    """Keep the metric choice when the Season view is left (its box is then not drawn)."""
-    state[METRICS_SAVED] = {"player": player_id, "metrics": list(state[METRICS_KEY])}
+    """Bubble callback: undo a pick beyond the limit (with a toast), and keep the choice for when the
+    Season view is left (its bubbles are then not drawn)."""
+    saved = state.get(METRICS_SAVED) or {}
+    previous = saved.get("metrics", []) if saved.get("player") == player_id else []
+    metrics, blocked = capped_season_metrics(list(state[METRICS_KEY] or []), previous)
+    if blocked:
+        state[METRICS_KEY] = metrics
+        st.toast(SEASON_METRICS_LIMIT, icon=":material/block:")
+    state[METRICS_SAVED] = {"player": player_id, "metrics": metrics}
 
 
 def season(profile: dict) -> None:
@@ -270,16 +278,16 @@ def season(profile: dict) -> None:
     saved = state.get(METRICS_SAVED)
     if METRICS_KEY not in state or saved is None or saved.get("player") != player_id:
         state[METRICS_KEY] = restored_season_metrics(saved, player_id, default_season_metrics(profile))
-        _metrics_changed(player_id)
+        state[METRICS_SAVED] = {"player": player_id, "metrics": list(state[METRICS_KEY])}
     rows = {row["metric"]: row for row in profile["metrics"]}
-    chosen = st.multiselect(SEASON_METRICS_LABEL, list(PIZZA_ORDER), key=METRICS_KEY,
-                            max_selections=MAX_SEASON_METRICS, format_func=lambda m: rows[m]["short"],
-                            placeholder="Choose metrics", on_change=_metrics_changed, args=(player_id,))
+    # All 14 as bubbles (the club filter's st.pills look), in the metric table's order; they wrap.
+    chosen = st.pills(SEASON_METRICS_LABEL, list(PIZZA_ORDER), selection_mode="multi", key=METRICS_KEY,
+                      format_func=lambda m: rows[m]["short"], on_change=_metrics_changed, args=(player_id,))
     if not chosen:
         note(SEASON_METRICS_HINT)
         return
     data = profile_match_data(player_id)
-    for metric in chosen:
+    for metric in (m for m in PIZZA_ORDER if m in chosen):  # the bubbles' order, not the click order
         st.plotly_chart(style_figure(metric_match_figure(spells, data, rows[metric])), width="stretch",
                         config={"displayModeBar": False}, key=f"season_metric_{metric}")
     st.caption(SEASON_METRICS_CAPTION)

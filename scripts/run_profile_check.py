@@ -630,7 +630,15 @@ def check_season_metrics(conn: sqlite3.Connection, tiers: dict[str, str]) -> Non
           and pp.restored_season_metrics(None, 2, ["npxg"]) == ["npxg"]
           and pp.restored_season_metrics({"player": 1, "metrics": list(pp.PIZZA_ORDER)}, 1, []) == list(pp.PIZZA_ORDER[:4])
           and pp.MAX_SEASON_METRICS == 4)
-    check("hint and caption wording", pp.SEASON_METRICS_HINT == "Choose up to 4 metrics to see them match by match"
+    previous = ["npxg", "xa", "key_passes", "pressures"]
+    check("bubbles: a 5th pick is undone (blocked), a 4th or a deselect stands, the order follows the table",
+          pp.capped_season_metrics(previous + ["dribbles"], previous) == (pp.capped_season_metrics(previous, [])[0], True)
+          and pp.capped_season_metrics(["pressures", "npxg"], previous) == (["npxg", "pressures"], False)
+          and pp.capped_season_metrics([], previous) == ([], False)
+          and pp.capped_season_metrics(list(reversed(previous)), previous[:3])
+          == ([m for m in pp.PIZZA_ORDER if m in previous], False))
+    check("hint and caption wording", pp.SEASON_METRICS_HINT == "Select metrics to see them game by game"
+          and "Up to 4 metrics" in pp.SEASON_METRICS_LIMIT
           and pp.SEASON_METRICS_CAPTION.count(".") == 1)
 
 

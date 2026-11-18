@@ -1267,7 +1267,8 @@ def timeline_figure(spells: list[dict]) -> go.Figure:
 # --- Season metrics: one small chart per chosen metric, match by match ------------------
 MAX_SEASON_METRICS = 4
 SEASON_METRICS_LABEL = "Metrics, match by match"
-SEASON_METRICS_HINT = "Choose up to 4 metrics to see them match by match"
+SEASON_METRICS_HINT = "Select metrics to see them game by game"
+SEASON_METRICS_LIMIT = "Up to 4 metrics at a time: deselect one first"
 SEASON_METRICS_CAPTION = "Single matches vary a lot; the season numbers on the Overview are the reliable ones."
 METRIC_CHART_HEIGHT = 160
 PASS_ACCURACY = "pass_completion_pct"
@@ -1282,6 +1283,15 @@ def default_season_metrics(profile: dict) -> list[str]:
     percentile_of = {row["metric"]: row["percentile"] for row in profile["metrics"]}
     strongest, weakest = strongest_first(percentile_of)[0], weakest_first(percentile_of)[0]
     return [strongest] if strongest == weakest else [strongest, weakest]
+
+
+def capped_season_metrics(chosen: list[str], previous: list[str]) -> tuple[list[str], bool]:
+    """Return the season metric bubbles' selection after a click, and whether it was blocked: a pick
+    beyond MAX_SEASON_METRICS is undone (st.pills has no selection limit), anything else stands.
+    The result keeps the bubbles' order (PIZZA_ORDER, as in the metric table)."""
+    if len(chosen) > MAX_SEASON_METRICS:
+        return [metric for metric in PIZZA_ORDER if metric in previous][:MAX_SEASON_METRICS], True
+    return [metric for metric in PIZZA_ORDER if metric in chosen], False
 
 
 def restored_season_metrics(saved: dict | None, player_id: int, defaults: list[str]) -> list[str]:
