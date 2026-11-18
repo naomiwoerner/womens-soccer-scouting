@@ -13,7 +13,9 @@
 5. Clubs: the display-name mapping covers all 12 teams; the club filter
    includes mid-season transfers under either club; the "all clubs" logic
    and labels; players sorted A-Z by first name ignoring accents; the start
-   table and its caption.
+   table and its caption. The Player dropdown for club first then player
+   (every position, code in the label), club + group, group first, and
+   clearing the group.
 8. Season metric charts, for every player and metric: bars add up to the
    season totals, the average line is total / matches (pass accuracy
    pooled), same plot box as the minutes chart, missed matches and the
@@ -272,6 +274,57 @@ def check_clubs(conn: sqlite3.Connection) -> None:
     check("a club with no strikers gives a friendly message", empty_club is None or
           pp.no_players_message("Striker", False, [empty_club]).startswith("No strikers with at least 600 minutes"),
           club_name(empty_club) if empty_club else "every club has a striker")
+
+    check_selector_flows(options, choices)
+
+
+def check_selector_flows(options: pd.DataFrame, choices: list[str]) -> None:
+    """The Player dropdown for each way through the filters (pp.player_choices; the page only adds
+    the session state: a pick with no group fills in hers, valid_choice drops a player who no longer
+    matches)."""
+    bayern = next(team for team in choices if club_name(team) == "FC Bayern München")
+    # Club first, then player: every position from that club, A-Z, the position code in each label.
+    club_first = pp.player_choices(options, None, [bayern])
+    expected = options[[bayern in teams for teams in options["teams"]]]
+    check("club first: all positions from the club (600+ min), A-Z by name, as many as the club has",
+          list(club_first["player_id"]) == list(expected["player_id"])
+          and club_first["position_group"].nunique() > 1
+          and list(club_first["name"]) == sorted(club_first["name"], key=alphabetical_key))
+    naschenweng = club_first[club_first["name"] == "Katharina Naschenweng"].iloc[0]
+    check("club first: label 'Katharina Naschenweng (FC Bayern München · FB)', a code on every label",
+          naschenweng["label"] == "Katharina Naschenweng (FC Bayern München · FB)"
+          and all(label.endswith(f" · {pp.POSITION_CODES[g]})")
+                  for label, g in zip(club_first["label"], club_first["position_group"])), naschenweng["label"])
+    agrez = pp.player_choices(options, None, None)
+    check("no group, all clubs: all 168 players; a mover shows both clubs and her code",
+          len(agrez) == 168 and "Sara Agrež (VfL Wolfsburg / 1. FC Köln · CB)" in set(agrez["label"]))
+    group = naschenweng["position_group"]  # what picking her fills in
+    check("club first: after the pick fills in her group, she still matches (the profile stays open)",
+          pp.valid_choice(int(naschenweng["player_id"]), pp.player_choices(options, group, [bayern]))
+          == int(naschenweng["player_id"]))
+    # Club + group: only that group from the club, labels as before (no code); nobody -> the note.
+    both = pp.player_choices(options, "Full Back/Wing Back", [bayern])
+    check("club + group: that group from that club, labels without a code",
+          list(both["player_id"]) == list(pp.filter_players(options, "Full Back/Wing Back", [bayern])["player_id"])
+          and all(" · " not in label for label in both["label"]) and len(both) > 0)
+    empty = [(g, team) for g in OUTFIELD_GROUPS for team in choices if pp.player_choices(options, g, [team]).empty]
+    check("club + group with nobody at 600+ minutes: empty options, so the note replaces the dropdown",
+          not empty or pp.no_players_message(empty[0][0], False, [empty[0][1]]).startswith(
+              f"No {GROUP_LABELS[empty[0][0]]} with at least 600 minutes played for {club_name(empty[0][1])}"),
+          f"{len(empty)} empty group/club pairs" + (f", e.g. {empty[0][0]} at {club_name(empty[0][1])}" if empty else ""))
+    check("no group and clubs with nobody: the note names players",
+          pp.no_players_message(None, False, [bayern]).startswith("No players with at least 600 minutes played for "
+                                                                  "FC Bayern München"))
+    # Group first (current flow): unchanged options and labels.
+    check("group first: same players and labels as before (filter_players, 'First Last (Club)')",
+          all(pp.player_choices(options, g, None)[["player_id", "label"]].equals(
+              pp.filter_players(options, g, None)[["player_id", "label"]]) for g in OUTFIELD_GROUPS))
+    # Clearing the group keeps her; switching to another group clears her.
+    pid = int(naschenweng["player_id"])
+    check("clearing the group keeps her (all positions from the clubs); another group clears her",
+          pp.valid_choice(pid, pp.player_choices(options, None, [bayern])) == pid
+          and pp.valid_choice(pid, pp.player_choices(options, "Striker", [bayern])) is None
+          and pp.valid_choice(pid, pp.player_choices(options, "Striker", None)) is None)
 
 
 # A top scorer with a penalty, a player with several penalties, one without a goal, and two-club players.

@@ -42,7 +42,7 @@ from src.player_profile import (
     restored_season_metrics,
     player_from_query,
     clubs_label,
-    filter_players,
+    player_choices,
     no_players_message,
     selected_clubs,
     start_caption,
@@ -89,12 +89,11 @@ def _clubs_changed() -> None:
     state[ALL_CLUBS_KEY] = not state[CLUBS_KEY]
 
 
-def club_filter(active: bool = True) -> list[str] | None:
-    """Show the club popover (greyed out until a group is chosen); return the clubs, or None for all."""
+def club_filter() -> list[str] | None:
+    """Show the club popover (all clubs, with or without a group); return the clubs, or None for all."""
     choices = profile_club_choices()
     label = clubs_label(state[ALL_CLUBS_KEY], state[CLUBS_KEY])
-    with st.popover(label, icon=":material/shield:", width="stretch", disabled=not active, key="club_filter",
-                    help=None if active else "Choose a position group first."):
+    with st.popover(label, icon=":material/shield:", width="stretch", key="club_filter"):
         st.checkbox("Show players from all clubs", key=ALL_CLUBS_KEY, on_change=_all_clubs_changed)
         st.pills("Clubs", choices, key=CLUBS_KEY, selection_mode="multi", format_func=club_name,
                  on_change=_clubs_changed, label_visibility="collapsed")
@@ -102,7 +101,8 @@ def club_filter(active: bool = True) -> list[str] | None:
 
 
 def _player_picked() -> None:
-    """Picker callback: with no group chosen, set the group to hers and clubs to all (before drawing)."""
+    """Picker callback: with no group chosen, set the group to hers (before drawing); the clubs stay,
+    since she was picked from them."""
     player_id = state.get(PLAYER_KEY)
     if player_id is None or state.get(GROUP_KEY) is not None:
         return
@@ -110,30 +110,32 @@ def _player_picked() -> None:
     match = everyone[everyone["player_id"] == player_id]
     if not match.empty:
         state[GROUP_KEY] = match["position_group"].iloc[0]
-        state[ALL_CLUBS_KEY], state[CLUBS_KEY] = True, []
 
 
 def choose_player():
     """Show the filter row; return (group, clubs, matching players, chosen player id or None).
 
-    The player box is always there: all 168 players with no group chosen,
-    otherwise only those matching the group and clubs.
+    The player box lists the players matching the group (every group if none) and clubs; when the
+    filters leave nobody, the empty-state note stands in its place.
     """
     group_column, clubs_column, player_column = st.columns(3, vertical_alignment="bottom")
     with group_column:
         group = st.selectbox("Position group", OUTFIELD_GROUPS, key=GROUP_KEY, index=None,
                              placeholder="Choose a position group")
     with clubs_column:
-        clubs = club_filter(active=group is not None)
-    everyone = profile_player_options(None)
-    players = everyone if group is None else filter_players(everyone, group, clubs)
+        clubs = club_filter()
+    players = player_choices(profile_player_options(None), group, clubs)
+    if players.empty:
+        with player_column:
+            note(no_players_message(group, state[ALL_CLUBS_KEY], state[CLUBS_KEY]))
+        return group, clubs, players, None
     state[PLAYER_KEY] = valid_choice(state.get(PLAYER_KEY), players)  # reset if she no longer matches
     labels = dict(zip(players["player_id"], players["label"]))
     with player_column:
         player_id = st.selectbox("Player", list(labels), key=PLAYER_KEY, index=None,
                                  placeholder="Type a name to search", format_func=lambda pid: labels[pid],
-                                 disabled=players.empty, on_change=_player_picked)
-    return group, (None if group is None else clubs), players, player_id
+                                 on_change=_player_picked)
+    return group, clubs, players, player_id
 
 
 def _row_clicked() -> None:
@@ -169,8 +171,8 @@ def cards(players, group: str | None = None) -> None:
     back = {}
     if group is not None:
         back["group"] = group
-        if not state[ALL_CLUBS_KEY] and state[CLUBS_KEY]:
-            back["clubs"] = state[CLUBS_KEY]
+    if not state[ALL_CLUBS_KEY] and state[CLUBS_KEY]:
+        back["clubs"] = state[CLUBS_KEY]
     back_query = "&" + urlencode(back, doseq=True) if back else ""
     st.html(profile_cards_html(tuple(int(pid) for pid in players["player_id"]), tuple(load_watchlist()), back_query))
 
@@ -180,21 +182,21 @@ def list_from_link() -> None:
 
     The star itself (?watch=<id>) is handled in app.py by apply_watch_link, before the navigation.
     """
-    if "group" not in st.query_params:
+    if "group" not in st.query_params and "clubs" not in st.query_params:
         return
     group, clubs = st.query_params.get("group"), st.query_params.get_all("clubs")
     for key in ("group", "clubs"):
         if key in st.query_params:
             del st.query_params[key]
-    if group in OUTFIELD_GROUPS:
-        valid = [club for club in clubs if club in profile_club_choices()]
-        state[GROUP_KEY], state[CLUBS_KEY], state[ALL_CLUBS_KEY] = group, valid, not valid
+    valid = [club for club in clubs if club in profile_club_choices()]
+    state[GROUP_KEY] = group if group in OUTFIELD_GROUPS else None
+    state[CLUBS_KEY], state[ALL_CLUBS_KEY] = valid, not valid
 
 
 def start_list(group: str, clubs: list[str] | None, players) -> None:
-    """Show the matching players as cards, with the table (row click opens a profile) in an expander."""
+    """Show the matching players as cards, with the table (row click opens a profile) in an expander.
+    With nobody matching, the note in the filter row says so."""
     if players.empty:
-        note(no_players_message(group, state[ALL_CLUBS_KEY], state[CLUBS_KEY]))
         return
     st.caption(start_caption(len(players), group, state[ALL_CLUBS_KEY], state[CLUBS_KEY]))
     cards(players, group)
@@ -367,8 +369,9 @@ def render() -> None:
         return
     if player_id is None:
         if group is None:
-            st.caption(STEPS_HINT)
-            cards(players)
+            if not players.empty:
+                st.caption(STEPS_HINT)
+                cards(players)
         else:
             start_list(group, clubs, players)
         return

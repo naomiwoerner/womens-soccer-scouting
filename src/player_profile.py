@@ -86,7 +86,7 @@ TABLE_START = ("Player", "Club", "Minutes", "Matches", "Goals", "Assists")
 ORDINAL = re.compile(r"\b\d+(?:st|nd|rd|th)\b", re.IGNORECASE)
 
 
-STEPS_HINT = "Type a player's name, or choose a position group to browse the list."
+STEPS_HINT = "Type a player's name, or choose a position group or clubs to browse the list."
 COMPARE_NOTE = "All clubs: the comparison is not limited by the club filter above."
 
 
@@ -133,16 +133,28 @@ def clubs_label(all_clubs: bool, clubs: list[str] | None) -> str:
     return club_name(chosen[0]) if len(chosen) == 1 else f"{len(chosen)} clubs"
 
 
-def filter_players(options: pd.DataFrame, group: str, clubs: list[str] | None) -> pd.DataFrame:
-    """Return the players in a group who played for any of the clubs (all clubs if None).
+def filter_players(options: pd.DataFrame, group: str | None, clubs: list[str] | None) -> pd.DataFrame:
+    """Return the players in a group (every group if None) who played for any of the clubs (all clubs
+    if None), in the options' order (A-Z by first name).
 
     A mid-season transfer matches if either of her clubs is selected.
     """
-    rows = options[options["position_group"] == group]
+    rows = options if group is None else options[options["position_group"] == group]
     if clubs is not None:
         wanted = set(clubs)
         rows = rows[[bool(wanted & set(teams)) for teams in rows["teams"]]]
     return rows.reset_index(drop=True)
+
+
+def player_choices(options: pd.DataFrame, group: str | None, clubs: list[str] | None) -> pd.DataFrame:
+    """Return the Player dropdown's options for the filters. With a group, its players as now
+    ("First Last (Club)"); with no group, every position from the clubs, the position code added to
+    each label ("Katharina Naschenweng (FC Bayern München · FB)")."""
+    rows = filter_players(options, group, clubs)
+    if group is None:
+        rows = rows.assign(label=[f"{name} ({clubs} · {POSITION_CODES[g]})" for name, clubs, g
+                                  in zip(rows["name"], rows["clubs"], rows["position_group"])])
+    return rows
 
 
 def clicked_player(table_ids: list[int], rows: list[int]) -> int | None:
@@ -174,10 +186,11 @@ def start_caption(count: int, group: str, all_clubs: bool, clubs: list[str] | No
     return f"{count} {GROUP_LABELS[group]} · {where} · click a card to open her profile"
 
 
-def no_players_message(group: str, all_clubs: bool, clubs: list[str] | None) -> str:
-    """Return the message for a club filter that leaves no players in the group."""
+def no_players_message(group: str | None, all_clubs: bool, clubs: list[str] | None) -> str:
+    """Return the message for a club filter that leaves no players in the group (or in any group)."""
+    who = "players" if group is None else GROUP_LABELS[group]
     return (
-        f"No {GROUP_LABELS[group]} with at least 600 minutes played for {clubs_label(all_clubs, clubs)}. "
+        f"No {who} with at least 600 minutes played for {clubs_label(all_clubs, clubs)}. "
         "Choose other clubs or tick \"Show players from all clubs\"."
     )
 
