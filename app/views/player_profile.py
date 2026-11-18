@@ -31,7 +31,6 @@ from src.player_profile import (
     RADAR_CAPTION,
     PIZZA_CAPTION,
     PIZZA_HELP,
-    SEASON_CAPTION,
     SEASON_METRICS_CAPTION,
     SEASON_METRICS_HINT,
     SEASON_METRICS_LABEL,
@@ -57,6 +56,7 @@ from src.player_profile import (
     pill_rank,
     pizza_figure,
     radar_figure,
+    season_caption,
     season_numbers,
     similar_card_html,
     timeline_figure,
@@ -263,10 +263,7 @@ def season(profile: dict) -> None:
     player_id = profile["player_id"]
     spells = profile_spells(player_id)
     st.plotly_chart(style_figure(timeline_figure(spells)), width="stretch", config={"displayModeBar": False})
-    caption = SEASON_CAPTION
-    if len(spells) > 1:
-        caption += f" The dashed line marks her move from {spells[0]['club']} to {spells[1]['club']}."
-    st.caption(caption)
+    st.caption(season_caption(spells))
 
     saved = state.get(METRICS_SAVED)
     if METRICS_KEY not in state or saved is None or saved.get("player") != player_id:

@@ -906,9 +906,12 @@ def similar_players(conn: sqlite3.Connection, player_id: int, count: int = SIMIL
 
 
 # --- Availability ---------------------------------------------------------------------
+# The Frauen-Bundesliga's winter transfer window (2023/24): a mid-season move can only happen in it.
+WINDOW_START, WINDOW_END = "2024-01-01", "2024-01-31"
 TRANSFER_WINDOW_NOTE = (
-    "After a mid-season move, each club counts only its matches from her first to her last appearance "
-    "for it, since the data has no transfer dates."
+    "She moved in the January transfer window (1–31 January 2024), the only time a mid-season move is allowed: "
+    "her first club counts its matches before January, her second its matches from February. A January match "
+    "counts for the club she played it for; otherwise it is left out (the grey band on the season charts)."
 )
 
 
@@ -930,14 +933,39 @@ def _club_matches(conn: sqlite3.Connection, team_id: int) -> list[tuple]:
             for match_id, date, week, length, home, opponent in rows]
 
 
+def _counted_matches(rows: list[tuple], played: set[int], transfer: bool,
+                     first_club: bool) -> tuple[list[tuple], list[tuple]]:
+    """Return (the club matches that count for her, the club's January matches left unassigned).
+
+    rows are _club_matches rows. One club: all of them. A move: before
+    January for the first club, after January for the second, plus the
+    January matches she played for this club.
+    """
+    if not transfer:
+        return rows, []
+    in_window = [row for row in rows if WINDOW_START <= row[1] <= WINDOW_END]
+    side = [row for row in rows if (row[1] < WINDOW_START if first_club else row[1] > WINDOW_END)]
+    counted = sorted(side + [row for row in in_window if row[0] in played], key=lambda row: row[1])
+    if not played <= {row[0] for row in counted}:  # she played outside her side of the window
+        dates = [row[1] for row in rows if row[0] in played]
+        return [row for row in rows if min(dates) <= row[1] <= max(dates)], []
+    return counted, [row for row in in_window if row[0] not in played]
+
+
 def club_spells(conn: sqlite3.Connection, player_id: int) -> list[dict]:
     """Return her season per club, in date order, with the club matches that count for availability.
 
     With one club, every club match counts. After a mid-season move (two
-    clubs), a club's matches count from her first to her last appearance
-    for that club. Each spell: team_id, club, matches (list of
-    (match_id, date, matchday, opponent, home, minutes or None)),
-    appearances, minutes, possible, share and contributions ({match_id:
+    clubs), the season is split by the January transfer window
+    (WINDOW_START to WINDOW_END): her first club counts its matches before
+    January, her second its matches after January, and a January match
+    counts for the club she played it for. Her other January matches are
+    in "window" (shown as the transfer-window band, not as missed). If her
+    appearances ever contradicted the window (a loan or a summer move), a
+    club's matches fall back to her first to last appearance for it, so no
+    match she played is lost. Each spell: team_id, club, matches (list of
+    (match_id, date, matchday, opponent, home, minutes or None)), window
+    (same shape), appearances, minutes, possible, share and contributions ({match_id:
     (goals, assists)} for the matches where she scored or assisted). Possible minutes are the
     actual length of those matches, stoppage time included, as her minutes
     are; a flat 90 per match would put full-time players above 100%.
@@ -961,9 +989,9 @@ def club_spells(conn: sqlite3.Connection, player_id: int) -> list[dict]:
             contributions[match_id] = (int(goals), int(assists))
     transfer = len(by_team) > 1
     spells = []
-    for team_id in sorted(by_team, key=lambda team: min(dates[team])):
-        first, last = min(dates[team_id]), max(dates[team_id])
-        counted = [row for row in _club_matches(conn, team_id) if not transfer or first <= row[1] <= last]
+    for index, team_id in enumerate(sorted(by_team, key=lambda team: min(dates[team]))):
+        counted, window = _counted_matches(_club_matches(conn, team_id), set(by_team[team_id]),
+                                           transfer, first_club=index == 0)
         matches = [(match_id, date, week, opponent, home, by_team[team_id].get(match_id))
                    for match_id, date, week, home, opponent, _ in counted]
         minutes = sum(by_team[team_id].values())
@@ -972,6 +1000,8 @@ def club_spells(conn: sqlite3.Connection, player_id: int) -> list[dict]:
             "team_id": team_id,
             "club": club_name(names[team_id]),
             "matches": matches,
+            "window": [(match_id, date, week, opponent, home, None)
+                       for match_id, date, week, home, opponent, _ in window],
             "appearances": len(by_team[team_id]),
             "minutes": minutes,
             "possible": possible,
@@ -989,10 +1019,11 @@ def availability_lines(spells: list[dict]) -> list[str]:
             f"Played {spell['share']:.0%} of her club's possible minutes · "
             f"{spell['appearances']} appearances of {len(spell['matches'])} club matches"
         ]
+    sides = ["until the January window", *["after the January move"] * (len(spells) - 1)]
     return [
-        f"{spell['club']}: played {spell['share']:.0%} of the possible minutes · "
-        f"{spell['appearances']} appearances of {len(spell['matches'])} club matches while she was there"
-        for spell in spells
+        f"{spell['club']}, {side}: played {spell['share']:.0%} of the possible minutes · "
+        f"{spell['appearances']} appearances of {len(spell['matches'])} club matches"
+        for spell, side in zip(spells, sides)
     ]
 
 
@@ -1044,6 +1075,47 @@ def transfer_x(spells: list[dict]) -> float | None:
     if len(spells) < 2:
         return None
     return (max(m[2] for m in spells[0]["matches"]) + min(m[2] for m in spells[1]["matches"])) / 2
+
+
+WINDOW_LABEL = "transfer window"
+WINDOW_FILL = "#E5ECEA"  # sage (design system), a light grey band behind the bars
+
+
+def transfer_window_matchdays(spells: list[dict]) -> list[int]:
+    """Return the matchdays of her unassigned January matches that hold no counted match of hers."""
+    counted = {m[2] for spell in spells for m in spell["matches"]}
+    return sorted({m[2] for spell in spells for m in spell.get("window", [])} - counted)
+
+
+def _move_marks(figure: go.Figure, spells: list[dict], label: str | None = None) -> None:
+    """Mark the move: grey "transfer window" bands for unassigned January matchdays, else a dashed line.
+
+    With label, the line (or the first band) also gets "Move to <club>" above the chart.
+    """
+    bands = transfer_window_matchdays(spells)
+    for week in bands:
+        figure.add_vrect(x0=week - 0.45, x1=week + 0.45, fillcolor=WINDOW_FILL, opacity=1, layer="below",
+                         line_width=0)
+        # Filled with the band colour, so a dashed average line passes behind the label, not through it.
+        figure.add_annotation(text=WINDOW_LABEL, x=week, xref="x", y=0.5, yref="paper", textangle=-90,
+                              showarrow=False, bgcolor=WINDOW_FILL, font={"size": 10, "color": SECONDARY_TEXT})
+    move = transfer_x(spells)
+    if move is None:
+        return
+    if not bands:
+        figure.add_vline(x=move, line={"dash": "dash", "color": RING_COLOR, "width": 1.5})
+    if label:
+        figure.add_annotation(text=label, x=bands[0] if bands else move, xref="x", y=1, yref="paper",
+                              yanchor="bottom", showarrow=False)
+
+
+def season_caption(spells: list[dict]) -> str:
+    """Return the caption under the minutes chart, naming how the move is marked (line or band)."""
+    if len(spells) < 2:
+        return SEASON_CAPTION
+    mark = "The grey band is the January transfer window" if transfer_window_matchdays(spells) else "The dashed line marks"
+    move = f"her move from {spells[0]['club']} to {spells[1]['club']}"
+    return f"{SEASON_CAPTION} {mark}{': ' if 'band' in mark else ' '}{move}."
 
 
 def _average_line(figure: go.Figure, y: float, label: str) -> None:
@@ -1109,10 +1181,8 @@ def timeline_figure(spells: list[dict]) -> go.Figure:
         figure.add_trace(go.Scatter(x=[None], y=[None], mode="lines", name=AVERAGE_LEGEND, hoverinfo="skip",
                                     line={"dash": "dash", "color": TIMELINE_DARK, "width": 1.5}))
         _average_line(figure, average, f"avg {average:.0f} min")
-    move = transfer_x(spells)
-    if move is not None:
-        figure.add_vline(x=move, line={"dash": "dash", "color": RING_COLOR, "width": 1.5},
-                         annotation_text=f"Move to {spells[1]['club']}", annotation_position="top")
+    if len(spells) > 1:
+        _move_marks(figure, spells, f"Move to {spells[1]['club']}")
     top = max([106] + [d["y"] + MARKER_STEP for d in markers])
     figure.update_layout(
         barmode="overlay",
@@ -1265,9 +1335,7 @@ def metric_match_figure(spells: list[dict], data: dict, row: dict) -> go.Figure:
     average = season_average(metric, [data["values"][m[0]] for m in played])
     if average is not None:
         _average_line(figure, average, _average_text(metric, average))
-    move = transfer_x(spells)
-    if move is not None:
-        figure.add_vline(x=move, line={"dash": "dash", "color": RING_COLOR, "width": 1.5})
+    _move_marks(figure, spells)
     top = 100.0 if metric == PASS_ACCURACY else max([h or 0 for h in heights] + [average or 0]) or 1.0
     figure.update_layout(
         height=METRIC_CHART_HEIGHT,
