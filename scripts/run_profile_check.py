@@ -14,6 +14,12 @@
    includes mid-season transfers under either club; the "all clubs" logic
    and labels; players sorted A-Z by first name ignoring accents; the start
    table and its caption.
+8. Season metric charts, for every player and metric: bars add up to the
+   season totals, the average line is total / matches (pass accuracy
+   pooled), same plot box as the minutes chart, missed matches and the
+   transfer marked, hover lines, defaults and the kept choice.
+9. Mid-season moves: each club's matches split by the January transfer
+   window, recomputed from the matches table for all five movers.
 
 Run from the project root with: python scripts/run_profile_check.py
 """
@@ -461,6 +467,185 @@ def check_cards(conn: sqlite3.Connection) -> None:
     check("no back query: plain ?watch=<id> links", f'href="?watch={ids[0]}"' in pp.cards_html(rows, watched))
 
 
+def check_season_metrics(conn: sqlite3.Connection, tiers: dict[str, str]) -> None:
+    print("8. Season metric charts, match by match, against player_season_p90")
+    from src.hover import EDGE_LINE
+
+    timeline = pp.timeline_figure(pp.club_spells(conn, conn.execute(
+        "SELECT player_id FROM player_season_p90 WHERE player_name = 'Lea Schüller'").fetchone()[0]))
+    labels = [a for a in timeline.layout.annotations if a.text.startswith("avg ")]
+    check("minutes chart: the average label sits in the right margin, level with its line (clear of the bars)",
+          len(labels) == 1 and labels[0].xref == "paper" and labels[0].x == 1 and labels[0].xanchor == "left"
+          and labels[0].yref == "y" and timeline.layout.margin.r == pp.SEASON_MARGIN_RIGHT)
+    season = pd.read_sql_query("SELECT * FROM player_season_p90", conn).set_index("player_id")
+    problems: list[str] = []
+    for pid in season.index:
+        pid = int(pid)
+        profile = pp.load_profile(conn, pid, tiers)
+        spells = pp.club_spells(conn, pid)
+        data = pp.season_match_data(conn, pid)
+        played = [m for spell in spells for m in spell["matches"] if m[5] is not None]
+        if len(played) != season.at[pid, "matches"] or set(m[0] for m in played) != set(data["values"]):
+            problems.append(f"{pid}: matches on the charts != her matches")
+        totals = {c: sum(v[c] for v in data["values"].values()) for c in pp.MATCH_COLUMNS}
+        for row in profile["metrics"]:
+            metric = row["metric"]
+            figure = pp.metric_match_figure(spells, data, row)
+            bars = next(t for t in figure.data if t.type == "bar")
+            if metric == pp.PASS_ACCURACY:
+                want = season.at[pid, "pass_completion_pct"]
+                got = totals["passes_completed"] * 100 / totals["passes_attempted"]
+            else:
+                want, got = season.at[pid, metric], sum(bars.y)
+            if abs(got - want) > 1e-6:
+                problems.append(f"{pid} {metric}: bars {got} != season {want}")
+            lines = [sh for sh in figure.layout.shapes if sh.y0 == sh.y1 and sh.line.dash == "dash"]
+            average = pp.season_average(metric, list(data["values"].values()))
+            expect_avg = want if metric == pp.PASS_ACCURACY else want / season.at[pid, "matches"]
+            if len(lines) != 1 or abs(lines[0].y0 - expect_avg) > 1e-6 or abs(average - expect_avg) > 1e-6:
+                problems.append(f"{pid} {metric}: average line")
+            color = (pp.LESS_DEPENDABLE_COLORS if row["reliability"] == "low" else pp.CATEGORY_COLORS)[row["category"]]
+            if bars.marker.color != color or bars.hoverlabel.bordercolor != pp.CATEGORY_COLORS[row["category"]]:
+                problems.append(f"{pid} {metric}: bar or hover colour")
+            if (list(figure.layout.xaxis.range) != list(timeline.layout.xaxis.range)
+                    or (figure.layout.margin.l, figure.layout.margin.r) != (timeline.layout.margin.l, timeline.layout.margin.r)
+                    or figure.layout.yaxis.automargin is not False):
+                problems.append(f"{pid} {metric}: plot box differs from the minutes chart")
+            hovered = [x for t in figure.data if t.type in ("bar", "scatter") for x in t.x]
+            if sorted(hovered) != sorted(m[2] for spell in spells for m in spell["matches"]):
+                problems.append(f"{pid} {metric}: not every club match has a bar, hover point or missed circle")
+            missed = [t for t in figure.data if t.name == "Did not play"]
+            want_missed = [sorted(m[2] for m in sp["matches"] if m[5] is None) for sp in spells]
+            if [sorted(t.x) for t in missed] != [w for w in want_missed if w] \
+                    or any(t.marker.symbol != "circle-open" for t in missed):
+                problems.append(f"{pid} {metric}: missed-match circles")
+            bands = [sh for sh in figure.layout.shapes if sh.type == "rect"]
+            line = any(sh.x0 == sh.x1 == pp.transfer_x(spells) for sh in figure.layout.shapes)
+            if len(spells) > 1 and not (line or bands):
+                problems.append(f"{pid} {metric}: transfer not marked")
+            if [(sh.x0 + sh.x1) / 2 for sh in bands] != pp.transfer_window_matchdays(spells):
+                problems.append(f"{pid} {metric}: transfer-window bands")
+            texts = [c for t in figure.data for c in (t.customdata or [])]
+            if not all(c.startswith(EDGE_LINE) and c.endswith(EDGE_LINE) for c in texts):
+                problems.append(f"{pid} {metric}: hover not padded")
+            if metric != pp.PASS_ACCURACY and any("%" in c for c in texts):
+                problems.append(f"{pid} {metric}: % in a count hover")
+        defaults = pp.default_season_metrics(profile)
+        percentile_of = {r["metric"]: r["percentile"] for r in profile["metrics"]}
+        if defaults[0] != pp.strongest_first(percentile_of)[0] or defaults[-1] != pp.weakest_first(percentile_of)[0]:
+            problems.append(f"{pid}: default metrics are not her strongest and weakest area")
+        counts["season_players"] = counts.get("season_players", 0) + 1
+    check(f"all {len(season)} players, 14 metrics each: bars add up to the season totals, average = total / matches "
+          "(pass accuracy pooled), group colours, same plot box as the minutes chart, every club match shown, "
+          "missed circles, transfer line, padded hovers, defaults = strongest and weakest area",
+          not problems, "; ".join(problems[:5]))
+
+    ids = dict(conn.execute("SELECT player_name, player_id FROM player_season_p90").fetchall())
+    pid = ids["Sara Agrež"]
+    spells, data = pp.club_spells(conn, pid), pp.season_match_data(conn, pid)
+    row = next(r for r in pp.load_profile(conn, pid, tiers)["metrics"] if r["metric"] == "ball_recoveries")
+    bars = pp.metric_match_figure(spells, data, row).data[0]
+    hover = bars.customdata[list(bars.x).index(14)]
+    check("hover: matchday and date, opponent and result, her minutes, the value (Agrež, matchday 14)",
+          all(part in hover for part in ("<b>Matchday 14</b> · 18 Feb 2024", "at MSV Duisburg · D 0–0", "98 minutes",
+                                         "<b>Ball recoveries</b>: 12")), hover)
+    check("result from her club's side: W/D/L with her goals first",
+          pp.match_result((1, "", 1, "X", True), {1: (2, 1)}) == "W 2–1"
+          and pp.match_result((1, "", 1, "X", False), {1: (2, 1)}) == "L 1–2"
+          and pp.match_result((1, "", 1, "X", False), {}) == "")
+    no_pass = conn.execute("SELECT player_id, match_id FROM player_match WHERE passes_attempted = 0 "
+                           "AND player_id IN (SELECT player_id FROM player_season_p90) LIMIT 1").fetchone()
+    if no_pass:
+        pid, match_id = no_pass
+        spells, data = pp.club_spells(conn, pid), pp.season_match_data(conn, pid)
+        row = next(r for r in pp.load_profile(conn, pid, tiers)["metrics"] if r["metric"] == pp.PASS_ACCURACY)
+        figure = pp.metric_match_figure(spells, data, row)
+        week = next(m[2] for sp in spells for m in sp["matches"] if m[0] == match_id)
+        flat = next(t for t in figure.data if t.name == "No bar")
+        check("pass accuracy with no pass attempted: no bar, hover says 'no passes attempted'",
+              week not in figure.data[0].x and week in flat.x
+              and "no passes attempted" in flat.customdata[list(flat.x).index(week)])
+    saved = {"player": 1, "metrics": ["xa", "pressures", "bogus"]}
+    check("the saved choice comes back for the same player only (switching views); max 4",
+          pp.restored_season_metrics(saved, 1, ["npxg"]) == ["xa", "pressures"]
+          and pp.restored_season_metrics(saved, 2, ["npxg"]) == ["npxg"]
+          and pp.restored_season_metrics(None, 2, ["npxg"]) == ["npxg"]
+          and pp.restored_season_metrics({"player": 1, "metrics": list(pp.PIZZA_ORDER)}, 1, []) == list(pp.PIZZA_ORDER[:4])
+          and pp.MAX_SEASON_METRICS == 4)
+    check("hint and caption wording", pp.SEASON_METRICS_HINT == "Choose up to 4 metrics to see them match by match"
+          and pp.SEASON_METRICS_CAPTION.count(".") == 1)
+
+
+def check_transfer_window(conn: sqlite3.Connection) -> None:
+    print("9. Mid-season moves: the season split by the January transfer window (1-31 January 2024)")
+    check("window dates", (pp.WINDOW_START, pp.WINDOW_END) == ("2024-01-01", "2024-01-31"))
+    movers = conn.execute("SELECT p.player_id, p.player_name FROM player_match AS pm JOIN players AS p USING (player_id) "
+                          "GROUP BY pm.player_id HAVING COUNT(DISTINCT pm.team_id) > 1 ORDER BY p.player_name").fetchall()
+    check("five players moved clubs (Lara Marti has no profile: under 600 minutes)", [n for _, n in movers] ==
+          ["Amira Arfaoui", "Carlotta Wamser", "Lara Marti", "Lisa Josten", "Sara Agrež"], str(movers))
+    for pid, name in movers:
+        spells = pp.club_spells(conn, pid)
+        first, second = spells
+        problems = []
+        for spell, outside in ((first, lambda d: d > pp.WINDOW_END), (second, lambda d: d < pp.WINDOW_START)):
+            # Recomputed here from matches: every club match on her side of the window, plus January ones she played.
+            rows = conn.execute("SELECT match_id, match_date FROM matches WHERE ? IN (home_team_id, away_team_id)",
+                                (spell["team_id"],)).fetchall()
+            mine = {mid for (mid,) in conn.execute("SELECT match_id FROM player_match WHERE player_id = ? AND team_id = ?",
+                                                    (pid, spell["team_id"]))}
+            january = {mid for mid, d in rows if pp.WINDOW_START <= d <= pp.WINDOW_END}
+            want = {mid for mid, d in rows if not outside(d) and mid not in january} | (january & mine)
+            if {m[0] for m in spell["matches"]} != want:
+                problems.append(f"{spell['club']}: counted matches")
+            if {m[0] for m in spell["window"]} != january - mine:
+                problems.append(f"{spell['club']}: unassigned January matches")
+            if not mine <= want:
+                problems.append(f"{spell['club']}: a played match is not counted")
+            if any(outside(d) for mid, d in rows if mid in mine):
+                problems.append(f"{spell['club']}: appearance on the wrong side of the window")
+            if {m[0] for m in spell["matches"] if m[5] is None} & {m[0] for m in spell["window"]}:
+                problems.append(f"{spell['club']}: a window match shown as missed")
+        check(f"{name}: {first['club']} before January ({first['appearances']} of {len(first['matches'])}), "
+              f"{second['club']} after ({second['appearances']} of {len(second['matches'])}), "
+              f"band on matchdays {pp.transfer_window_matchdays(spells)}", not problems, "; ".join(problems))
+    ids = {n: pid for pid, n in movers}
+    agrez = pp.club_spells(conn, ids["Sara Agrež"])
+    check("Agrež: Wolfsburg counts all 10 autumn matches (2 played, 8 missed); Köln 12 incl. her January match; no band",
+          [(s["appearances"], len(s["matches"])) for s in agrez] == [(2, 10), (11, 12)]
+          and pp.transfer_window_matchdays(agrez) == [])
+    check("Agrež: header lines name the side of the window",
+          pp.availability_lines(agrez) == [
+              "VfL Wolfsburg, until the January window: played 5% of the possible minutes · 2 appearances of 10 club matches",
+              "1. FC Köln, after the January move: played 82% of the possible minutes · 11 appearances of 12 club matches"],
+          str(pp.availability_lines(agrez)))
+    wamser = pp.club_spells(conn, ids["Carlotta Wamser"])
+    figure = pp.timeline_figure(wamser)
+    bands = [sh for sh in figure.layout.shapes if sh.type == "rect"]
+    missed = [x for t in figure.data if t.name == "Did not play" for x in t.x]
+    check("Wamser: no January match, so matchday 11 is a grey 'transfer window' band (not missed, no dashed line), "
+          "'Move to 1. FC Köln' above it",
+          pp.transfer_window_matchdays(wamser) == [11] and len(bands) == 1 and (bands[0].x0 + bands[0].x1) / 2 == 11
+          and bands[0].fillcolor == pp.WINDOW_FILL and 11 not in missed
+          and not any(sh.type == "line" and sh.x0 == sh.x1 for sh in figure.layout.shapes)
+          and any(a.text == pp.WINDOW_LABEL and a.x == 11 for a in figure.layout.annotations)
+          and any(a.text == "Move to 1. FC Köln" and a.x == 11 for a in figure.layout.annotations))
+    check("captions: the band for Wamser, the dashed line for a mover without one, unchanged for one club",
+          pp.season_caption(wamser) == pp.SEASON_CAPTION + " The grey band is the January transfer window: "
+          "her move from Eintracht Frankfurt to 1. FC Köln."
+          and pp.season_caption(agrez) == pp.SEASON_CAPTION + " The dashed line marks her move from VfL Wolfsburg "
+          "to 1. FC Köln." and pp.season_caption(agrez[:1]) == pp.SEASON_CAPTION)
+    check("the band label hides the average line behind it",
+          next(a for a in figure.layout.annotations if a.text == pp.WINDOW_LABEL).bgcolor == pp.WINDOW_FILL)
+    josten = pp.timeline_figure(pp.club_spells(conn, ids["Lisa Josten"]))
+    check("Josten: played her January match for Duisburg, so a dashed move line at 10.5 and no band",
+          not any(sh.type == "rect" for sh in josten.layout.shapes)
+          and any(sh.x0 == sh.x1 == 10.5 for sh in josten.layout.shapes))
+    single = pp.club_spells(conn, conn.execute(
+        "SELECT player_id FROM player_season_p90 WHERE player_name = 'Lea Schüller'").fetchone()[0])
+    check("one club: every club match counts, no window", len(single) == 1 and len(single[0]["matches"]) == 22
+          and single[0]["window"] == [] and pp.transfer_window_matchdays(single) == [])
+
+
 def main() -> None:
     check_order()
     with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as conn:
@@ -470,6 +655,8 @@ def main() -> None:
         check_clubs(conn)
         check_season_numbers(conn, tiers)
         check_cards(conn)
+        check_season_metrics(conn, tiers)
+        check_transfer_window(conn)
     conn.close()
     print()
     if failures:

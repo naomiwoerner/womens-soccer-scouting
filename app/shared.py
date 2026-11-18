@@ -135,6 +135,14 @@ def profile_spells(player_id: int) -> list[dict]:
     return club_spells(get_connection(), player_id)
 
 
+@st.cache_data(show_spinner=False)
+def profile_match_data(player_id: int) -> dict:
+    """Return her per-match metric counts and the match scores (Player Profile, Season view)."""
+    from src.player_profile import season_match_data
+
+    return season_match_data(get_connection(), player_id)
+
+
 def apply_watch_link() -> None:
     """Handle a card star (?watch=<id>) before the navigation and pages are drawn, then clear it.
 

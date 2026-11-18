@@ -906,10 +906,8 @@ def similar_players(conn: sqlite3.Connection, player_id: int, count: int = SIMIL
 
 
 # --- Availability ---------------------------------------------------------------------
-TRANSFER_WINDOW_NOTE = (
-    "After a mid-season move, each club counts only its matches from her first to her last appearance "
-    "for it, since the data has no transfer dates."
-)
+# The Frauen-Bundesliga's winter transfer window (2023/24): a mid-season move can only happen in it.
+WINDOW_START, WINDOW_END = "2024-01-01", "2024-01-31"
 
 
 def _club_matches(conn: sqlite3.Connection, team_id: int) -> list[tuple]:
@@ -930,14 +928,39 @@ def _club_matches(conn: sqlite3.Connection, team_id: int) -> list[tuple]:
             for match_id, date, week, length, home, opponent in rows]
 
 
+def _counted_matches(rows: list[tuple], played: set[int], transfer: bool,
+                     first_club: bool) -> tuple[list[tuple], list[tuple]]:
+    """Return (the club matches that count for her, the club's January matches left unassigned).
+
+    rows are _club_matches rows. One club: all of them. A move: before
+    January for the first club, after January for the second, plus the
+    January matches she played for this club.
+    """
+    if not transfer:
+        return rows, []
+    in_window = [row for row in rows if WINDOW_START <= row[1] <= WINDOW_END]
+    side = [row for row in rows if (row[1] < WINDOW_START if first_club else row[1] > WINDOW_END)]
+    counted = sorted(side + [row for row in in_window if row[0] in played], key=lambda row: row[1])
+    if not played <= {row[0] for row in counted}:  # she played outside her side of the window
+        dates = [row[1] for row in rows if row[0] in played]
+        return [row for row in rows if min(dates) <= row[1] <= max(dates)], []
+    return counted, [row for row in in_window if row[0] not in played]
+
+
 def club_spells(conn: sqlite3.Connection, player_id: int) -> list[dict]:
     """Return her season per club, in date order, with the club matches that count for availability.
 
     With one club, every club match counts. After a mid-season move (two
-    clubs), a club's matches count from her first to her last appearance
-    for that club. Each spell: team_id, club, matches (list of
-    (match_id, date, matchday, opponent, home, minutes or None)),
-    appearances, minutes, possible, share and contributions ({match_id:
+    clubs), the season is split by the January transfer window
+    (WINDOW_START to WINDOW_END): her first club counts its matches before
+    January, her second its matches after January, and a January match
+    counts for the club she played it for. Her other January matches are
+    in "window" (shown as the transfer-window band, not as missed). If her
+    appearances ever contradicted the window (a loan or a summer move), a
+    club's matches fall back to her first to last appearance for it, so no
+    match she played is lost. Each spell: team_id, club, matches (list of
+    (match_id, date, matchday, opponent, home, minutes or None)), window
+    (same shape), appearances, minutes, possible, share and contributions ({match_id:
     (goals, assists)} for the matches where she scored or assisted). Possible minutes are the
     actual length of those matches, stoppage time included, as her minutes
     are; a flat 90 per match would put full-time players above 100%.
@@ -961,9 +984,9 @@ def club_spells(conn: sqlite3.Connection, player_id: int) -> list[dict]:
             contributions[match_id] = (int(goals), int(assists))
     transfer = len(by_team) > 1
     spells = []
-    for team_id in sorted(by_team, key=lambda team: min(dates[team])):
-        first, last = min(dates[team_id]), max(dates[team_id])
-        counted = [row for row in _club_matches(conn, team_id) if not transfer or first <= row[1] <= last]
+    for index, team_id in enumerate(sorted(by_team, key=lambda team: min(dates[team]))):
+        counted, window = _counted_matches(_club_matches(conn, team_id), set(by_team[team_id]),
+                                           transfer, first_club=index == 0)
         matches = [(match_id, date, week, opponent, home, by_team[team_id].get(match_id))
                    for match_id, date, week, home, opponent, _ in counted]
         minutes = sum(by_team[team_id].values())
@@ -972,6 +995,8 @@ def club_spells(conn: sqlite3.Connection, player_id: int) -> list[dict]:
             "team_id": team_id,
             "club": club_name(names[team_id]),
             "matches": matches,
+            "window": [(match_id, date, week, opponent, home, None)
+                       for match_id, date, week, home, opponent, _ in window],
             "appearances": len(by_team[team_id]),
             "minutes": minutes,
             "possible": possible,
@@ -989,10 +1014,11 @@ def availability_lines(spells: list[dict]) -> list[str]:
             f"Played {spell['share']:.0%} of her club's possible minutes · "
             f"{spell['appearances']} appearances of {len(spell['matches'])} club matches"
         ]
+    sides = ["until the January window", *["after the January move"] * (len(spells) - 1)]
     return [
-        f"{spell['club']}: played {spell['share']:.0%} of the possible minutes · "
-        f"{spell['appearances']} appearances of {len(spell['matches'])} club matches while she was there"
-        for spell in spells
+        f"{spell['club']}, {side}: played {spell['share']:.0%} of the possible minutes · "
+        f"{spell['appearances']} appearances of {len(spell['matches'])} club matches"
+        for spell, side in zip(spells, sides)
     ]
 
 
@@ -1003,6 +1029,11 @@ MARKER_STEP = 7      # minutes between stacked goal/assist dots (y-axis units)
 MARKER_SIZE = 8
 SEASON_CAPTION = "Bars are her minutes in each club match; the legend explains the markers."
 AVERAGE_LEGEND = "Average minutes (matches played)"
+# Every season chart (minutes and the metric charts under it) uses this plot box, so their bars line up:
+# the same matchday range and the same side margins. The right margin holds the average label, level
+# with its line and outside the bars.
+SEASON_X_RANGE = (0.4, 22.6)
+SEASON_MARGIN_LEFT, SEASON_MARGIN_RIGHT = 56, 76
 
 
 def _match_date(date: str) -> str:
@@ -1032,6 +1063,61 @@ def contribution_markers(spells: list[dict]) -> list[dict]:
                 markers.append({"matchday": match[2], "y": minutes + MARKER_STEP * (index + 1),
                                 "kind": kind, "match": match})
     return markers
+
+
+def transfer_x(spells: list[dict]) -> float | None:
+    """Return where the move line goes (halfway between the two clubs' matchdays), or None with one club."""
+    if len(spells) < 2:
+        return None
+    return (max(m[2] for m in spells[0]["matches"]) + min(m[2] for m in spells[1]["matches"])) / 2
+
+
+WINDOW_LABEL = "transfer window"
+WINDOW_FILL = "#E5ECEA"  # sage (design system), a light grey band behind the bars
+
+
+def transfer_window_matchdays(spells: list[dict]) -> list[int]:
+    """Return the matchdays of her unassigned January matches that hold no counted match of hers."""
+    counted = {m[2] for spell in spells for m in spell["matches"]}
+    return sorted({m[2] for spell in spells for m in spell.get("window", [])} - counted)
+
+
+def _move_marks(figure: go.Figure, spells: list[dict], label: str | None = None) -> None:
+    """Mark the move: grey "transfer window" bands for unassigned January matchdays, else a dashed line.
+
+    With label, the line (or the first band) also gets "Move to <club>" above the chart.
+    """
+    bands = transfer_window_matchdays(spells)
+    for week in bands:
+        figure.add_vrect(x0=week - 0.45, x1=week + 0.45, fillcolor=WINDOW_FILL, opacity=1, layer="below",
+                         line_width=0)
+        # Filled with the band colour, so a dashed average line passes behind the label, not through it.
+        figure.add_annotation(text=WINDOW_LABEL, x=week, xref="x", y=0.5, yref="paper", textangle=-90,
+                              showarrow=False, bgcolor=WINDOW_FILL, font={"size": 10, "color": SECONDARY_TEXT})
+    move = transfer_x(spells)
+    if move is None:
+        return
+    if not bands:
+        figure.add_vline(x=move, line={"dash": "dash", "color": RING_COLOR, "width": 1.5})
+    if label:
+        figure.add_annotation(text=label, x=bands[0] if bands else move, xref="x", y=1, yref="paper",
+                              yanchor="bottom", showarrow=False)
+
+
+def season_caption(spells: list[dict]) -> str:
+    """Return the caption under the minutes chart, naming how the move is marked (line or band)."""
+    if len(spells) < 2:
+        return SEASON_CAPTION
+    mark = "The grey band is the January transfer window" if transfer_window_matchdays(spells) else "The dashed line marks"
+    move = f"her move from {spells[0]['club']} to {spells[1]['club']}"
+    return f"{SEASON_CAPTION} {mark}{': ' if 'band' in mark else ' '}{move}."
+
+
+def _average_line(figure: go.Figure, y: float, label: str) -> None:
+    """Draw a dashed deep-teal average line with its label in the right margin, level with the line."""
+    figure.add_hline(y=y, line={"dash": "dash", "color": TIMELINE_DARK, "width": 1.5})
+    figure.add_annotation(text=label, xref="paper", x=1, xanchor="left", xshift=6, yref="y", y=y,
+                          yanchor="middle", showarrow=False, font={"size": 11, "color": TIMELINE_DARK})
 
 
 def timeline_figure(spells: list[dict]) -> go.Figure:
@@ -1089,26 +1175,177 @@ def timeline_figure(spells: list[dict]) -> go.Figure:
         # The line itself is a shape; this empty trace only puts it in the legend.
         figure.add_trace(go.Scatter(x=[None], y=[None], mode="lines", name=AVERAGE_LEGEND, hoverinfo="skip",
                                     line={"dash": "dash", "color": TIMELINE_DARK, "width": 1.5}))
-        figure.add_hline(y=average, line={"dash": "dash", "color": TIMELINE_DARK, "width": 1.5},
-                         annotation_text=f"avg {average:.0f} min", annotation_position="top right",
-                         annotation_font={"size": 11, "color": TIMELINE_DARK})
+        _average_line(figure, average, f"avg {average:.0f} min")
     if len(spells) > 1:
-        before = max(m[2] for m in spells[0]["matches"])
-        after = min(m[2] for m in spells[1]["matches"])
-        figure.add_vline(x=(before + after) / 2, line={"dash": "dash", "color": RING_COLOR, "width": 1.5},
-                         annotation_text=f"Move to {spells[1]['club']}", annotation_position="top")
+        _move_marks(figure, spells, f"Move to {spells[1]['club']}")
     top = max([106] + [d["y"] + MARKER_STEP for d in markers])
     figure.update_layout(
         barmode="overlay",
         height=380,
-        margin={"l": 50, "r": 20, "t": 40, "b": 90},
-        xaxis={"title": "Matchday", "dtick": 1, "range": [0.4, 22.6], "showgrid": False},
+        margin={"l": SEASON_MARGIN_LEFT, "r": SEASON_MARGIN_RIGHT, "t": 40, "b": 90},
+        xaxis={"title": "Matchday", "dtick": 1, "range": list(SEASON_X_RANGE), "showgrid": False},
         yaxis={"title": "Minutes played", "range": [-6, top], "gridcolor": "rgba(128,128,128,0.2)", "zeroline": True,
-               "zerolinecolor": "rgba(128,128,128,0.4)"},
+               "zerolinecolor": "rgba(128,128,128,0.4)", "automargin": False},
         # Below the Matchday axis, so it never meets the "Move to ..." label above the chart.
         legend={"orientation": "h", "y": -0.24, "yanchor": "top", "x": 0, "title": None, "itemclick": False,
                 "itemdoubleclick": False},
         showlegend=True,
+        plot_bgcolor="rgba(0,0,0,0)",
+        paper_bgcolor="rgba(0,0,0,0)",
+    )
+    return figure
+
+
+# --- Season metrics: one small chart per chosen metric, match by match ------------------
+MAX_SEASON_METRICS = 4
+SEASON_METRICS_LABEL = "Metrics, match by match"
+SEASON_METRICS_HINT = "Choose up to 4 metrics to see them match by match"
+SEASON_METRICS_CAPTION = "Single matches vary a lot; the season numbers on the Overview are the reliable ones."
+METRIC_CHART_HEIGHT = 160
+PASS_ACCURACY = "pass_completion_pct"
+# Raw per-match columns of player_match behind each metric (the metric names are the column names);
+# pass accuracy is rebuilt from completed and attempted passes, as player_season_p90 does.
+MATCH_COLUMNS = tuple(metric for metric in PIZZA_ORDER if metric != PASS_ACCURACY) + ("passes_attempted",)
+TWO_DECIMAL_METRICS = ("npxg", "xa")
+
+
+def default_season_metrics(profile: dict) -> list[str]:
+    """Return her strongest and weakest area (the cards' rule: src.fit.strongest_first / weakest_first)."""
+    percentile_of = {row["metric"]: row["percentile"] for row in profile["metrics"]}
+    strongest, weakest = strongest_first(percentile_of)[0], weakest_first(percentile_of)[0]
+    return [strongest] if strongest == weakest else [strongest, weakest]
+
+
+def restored_season_metrics(saved: dict | None, player_id: int, defaults: list[str]) -> list[str]:
+    """Return the saved choice if it belongs to this player (switching views keeps it), else the defaults."""
+    if saved is not None and saved.get("player") == player_id:
+        return [metric for metric in saved.get("metrics", []) if metric in PIZZA_ORDER][:MAX_SEASON_METRICS]
+    return list(defaults)
+
+
+def season_match_data(conn: sqlite3.Connection, player_id: int) -> dict:
+    """Return her per-match counts and every match's score.
+
+    {"values": {match_id: {column: value}} for the matches she played (MATCH_COLUMNS),
+     "scores": {match_id: (home goals, away goals)} for all matches}.
+    """
+    columns = ", ".join(f"pm.{column}" for column in MATCH_COLUMNS)
+    rows = conn.execute(f"SELECT pm.match_id, {columns} FROM player_match AS pm WHERE pm.player_id = ?",
+                        (player_id,)).fetchall()
+    values = {match_id: dict(zip(MATCH_COLUMNS, rest)) for match_id, *rest in rows}
+    scores = {match_id: (home, away) for match_id, home, away
+              in conn.execute("SELECT match_id, home_score, away_score FROM matches").fetchall()}
+    return {"values": values, "scores": scores}
+
+
+def match_value(metric: str, values: dict) -> float | None:
+    """Return her count in one match, or her pass accuracy in it (None when she attempted no pass)."""
+    if metric == PASS_ACCURACY:
+        attempted = values["passes_attempted"]
+        return values["passes_completed"] * 100 / attempted if attempted else None
+    return float(values[metric])
+
+
+def season_average(metric: str, played: list[dict]) -> float | None:
+    """Return her average per match played; pass accuracy pooled over all her passes (the Overview figure)."""
+    if not played:
+        return None
+    if metric == PASS_ACCURACY:
+        attempted = sum(v["passes_attempted"] for v in played)
+        return sum(v["passes_completed"] for v in played) * 100 / attempted if attempted else None
+    return sum(v[metric] for v in played) / len(played)
+
+
+def _value_text(metric: str, values: dict) -> str:
+    value = match_value(metric, values)
+    if metric == PASS_ACCURACY:
+        if value is None:
+            return "no passes attempted"
+        return f"{value:.0f}% ({values['passes_completed']} of {values['passes_attempted']} passes)"
+    return f"{value:.2f}" if metric in TWO_DECIMAL_METRICS else f"{value:.0f}"
+
+
+def _average_text(metric: str, average: float) -> str:
+    if metric == PASS_ACCURACY:
+        return f"avg {format_value(metric, average)[0]}"
+    return f"avg {average:.2f}" if metric in TWO_DECIMAL_METRICS else f"avg {average:.1f}"
+
+
+def match_result(match: tuple, scores: dict) -> str:
+    """Return her club's result in a match, e.g. "W 2–1" (her club's goals first), or "" if unknown."""
+    score = scores.get(match[0])
+    if score is None:
+        return ""
+    ours, theirs = score if match[4] else score[::-1]
+    return f"{'W' if ours > theirs else 'L' if ours < theirs else 'D'} {ours}–{theirs}"
+
+
+def metric_match_figure(spells: list[dict], data: dict, row: dict) -> go.Figure:
+    """Return one metric's small season chart: her count in each club match by matchday.
+
+    Same plot box as the minutes chart (SEASON_X_RANGE and margins). Bars in
+    the metric's group colour (lighter when less dependable), missed matches
+    as empty circles in the club colour, a dashed line at her average per match
+    played, and the move line after a mid-season transfer.
+    """
+    metric = row["metric"]
+    border = CATEGORY_COLORS[row["category"]]
+    fill = (LESS_DEPENDABLE_COLORS if row["reliability"] == "low" else CATEGORY_COLORS)[row["category"]]
+    figure = go.Figure()
+
+    def hover(match, details: list[str]) -> str:
+        _, date, week, opponent, home, _ = match
+        result = match_result(match, data["scores"])
+        return pad_lines([f"<b>Matchday {week}</b> · {_match_date(date)}",
+                          f"{'vs' if home else 'at'} {opponent}" + (f" · {result}" if result else ""), *details])
+
+    def detail(match) -> list[str]:
+        return [f"{match[5]:.0f} minutes",
+                f"{dot(border)} <b>{row['short']}</b>: {_value_text(metric, data['values'][match[0]])}"]
+
+    played = [m for spell in spells for m in spell["matches"] if m[5] is not None]
+    heights = [match_value(metric, data["values"][m[0]]) for m in played]
+    shown = [(m, h) for m, h in zip(played, heights) if h]
+    flat = [m for m, h in zip(played, heights) if not h]  # zero, or no passes: no bar to hover on
+    figure.add_trace(go.Bar(
+        x=[m[2] for m, _ in shown], y=[h for _, h in shown], name=row["short"], marker={"color": fill},
+        width=0.7, customdata=[hover(m, detail(m)) for m, _ in shown],
+        hovertemplate="%{customdata}<extra></extra>", hoverlabel={"bordercolor": border},
+    ))
+    if flat:
+        figure.add_trace(go.Scatter(
+            x=[m[2] for m in flat], y=[0] * len(flat), mode="markers", name="No bar",
+            marker={"size": 14, "color": "rgba(0,0,0,0)"}, customdata=[hover(m, detail(m)) for m in flat],
+            hovertemplate="%{customdata}<extra></extra>", hoverlabel={"bordercolor": border},
+        ))
+    for spell, color in zip(spells, COMPARISON_COLORS):
+        missed = [m for m in spell["matches"] if m[5] is None]
+        if missed:
+            figure.add_trace(go.Scatter(
+                x=[m[2] for m in missed], y=[0] * len(missed), mode="markers", name="Did not play",
+                marker={"symbol": "circle-open", "size": 9, "color": color, "line": {"width": 2}},
+                customdata=[hover(m, ["did not play"]) for m in missed],
+                hovertemplate="%{customdata}<extra></extra>", hoverlabel={"bordercolor": border},
+            ))
+    average = season_average(metric, [data["values"][m[0]] for m in played])
+    if average is not None:
+        _average_line(figure, average, _average_text(metric, average))
+    _move_marks(figure, spells)
+    top = 100.0 if metric == PASS_ACCURACY else max([h or 0 for h in heights] + [average or 0]) or 1.0
+    figure.update_layout(
+        height=METRIC_CHART_HEIGHT,
+        margin={"l": SEASON_MARGIN_LEFT, "r": SEASON_MARGIN_RIGHT, "t": 30, "b": 26},
+        title={"text": f"{dot(border)} <b>{row['short']}</b>", "x": 0, "xref": "paper", "xanchor": "left",
+               "y": 1, "yref": "paper", "yanchor": "bottom", "pad": {"b": 8}, "font": {"size": 13}},
+        xaxis={"dtick": 1, "range": list(SEASON_X_RANGE), "showgrid": False, "tickfont": {"size": 10}},
+        # Counts get whole-number ticks (no "0.5 dribbles"); npxG, xA and pass accuracy keep Plotly's.
+        yaxis={"range": [-0.16 * top, 1.12 * top], "nticks": 4, "automargin": False,
+               **({"dtick": 1} if metric not in (*TWO_DECIMAL_METRICS, PASS_ACCURACY) and top <= 4 else {}),
+               **({"tickformat": "d"} if metric not in (*TWO_DECIMAL_METRICS, PASS_ACCURACY) else {}),
+               "ticksuffix": "%" if metric == PASS_ACCURACY else "", "gridcolor": "rgba(128,128,128,0.2)",
+               "zeroline": True, "zerolinecolor": "rgba(128,128,128,0.4)"},
+        showlegend=False,
+        bargap=0,
         plot_bgcolor="rgba(0,0,0,0)",
         paper_bgcolor="rgba(0,0,0,0)",
     )

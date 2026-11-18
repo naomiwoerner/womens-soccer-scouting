@@ -15,6 +15,7 @@ from app.shared import (
     profile_cards_html,
     profile_club_choices,
     profile_data,
+    profile_match_data,
     profile_player_options,
     profile_similar,
     profile_spells,
@@ -25,15 +26,21 @@ from src.watchlist import load_watchlist
 from src.fit import GROUP_LABELS, OUTFIELD_GROUPS
 from src.player_profile import (
     COMPARE_NOTE,
+    MAX_SEASON_METRICS,
+    PIZZA_ORDER,
     RADAR_CAPTION,
     PIZZA_CAPTION,
     PIZZA_HELP,
-    SEASON_CAPTION,
+    SEASON_METRICS_CAPTION,
+    SEASON_METRICS_HINT,
+    SEASON_METRICS_LABEL,
     SIMILAR_CAPTION,
-    TRANSFER_WINDOW_NOTE,
     availability_lines,
     STEPS_HINT,
     clicked_player,
+    default_season_metrics,
+    metric_match_figure,
+    restored_season_metrics,
     player_from_query,
     clubs_label,
     filter_players,
@@ -48,6 +55,7 @@ from src.player_profile import (
     pill_rank,
     pizza_figure,
     radar_figure,
+    season_caption,
     season_numbers,
     similar_card_html,
     timeline_figure,
@@ -59,6 +67,7 @@ logger = logging.getLogger(__name__)
 state = st.session_state
 PLAYER_KEY, GROUP_KEY, COMPARE_KEY = "profile_player", "profile_group", "profile_compare"
 VIEW_KEY, COMPARE_SAVED = "profile_view", "profile_compare_saved"
+METRICS_KEY, METRICS_SAVED = "profile_season_metrics", "profile_season_metrics_saved"
 VIEWS = ("Overview", "Season", "Similar players", "Compare")
 ALL_CLUBS_KEY, CLUBS_KEY, TABLE_NONCE = "profile_all_clubs", "profile_clubs", "profile_table_nonce"
 state.setdefault(ALL_CLUBS_KEY, True)
@@ -212,8 +221,6 @@ def header(profile: dict) -> None:
         watch_button(profile, watch_column)
         for line in availability_lines(spells):
             st.caption(f":material/event_available: {line}")
-        if len(spells) > 1:
-            st.caption(TRANSFER_WINDOW_NOTE)
         for caption in header_captions(profile):
             st.caption(f":material/info: {caption}")
 
@@ -244,13 +251,33 @@ def _open_player(player_id: int) -> None:
     state[VIEW_KEY] = "Overview"
 
 
+def _metrics_changed(player_id: int) -> None:
+    """Keep the metric choice when the Season view is left (its box is then not drawn)."""
+    state[METRICS_SAVED] = {"player": player_id, "metrics": list(state[METRICS_KEY])}
+
+
 def season(profile: dict) -> None:
-    spells = profile_spells(profile["player_id"])
+    player_id = profile["player_id"]
+    spells = profile_spells(player_id)
     st.plotly_chart(style_figure(timeline_figure(spells)), width="stretch", config={"displayModeBar": False})
-    caption = SEASON_CAPTION
-    if len(spells) > 1:
-        caption += f" The dashed line marks her move from {spells[0]['club']} to {spells[1]['club']}."
-    st.caption(caption)
+    st.caption(season_caption(spells))
+
+    saved = state.get(METRICS_SAVED)
+    if METRICS_KEY not in state or saved is None or saved.get("player") != player_id:
+        state[METRICS_KEY] = restored_season_metrics(saved, player_id, default_season_metrics(profile))
+        _metrics_changed(player_id)
+    rows = {row["metric"]: row for row in profile["metrics"]}
+    chosen = st.multiselect(SEASON_METRICS_LABEL, list(PIZZA_ORDER), key=METRICS_KEY,
+                            max_selections=MAX_SEASON_METRICS, format_func=lambda m: rows[m]["short"],
+                            placeholder="Choose metrics", on_change=_metrics_changed, args=(player_id,))
+    if not chosen:
+        note(SEASON_METRICS_HINT)
+        return
+    data = profile_match_data(player_id)
+    for metric in chosen:
+        st.plotly_chart(style_figure(metric_match_figure(spells, data, rows[metric])), width="stretch",
+                        config={"displayModeBar": False}, key=f"season_metric_{metric}")
+    st.caption(SEASON_METRICS_CAPTION)
 
 
 def overview(profile: dict) -> None:
