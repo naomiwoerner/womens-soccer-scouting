@@ -800,17 +800,18 @@ def check_profile_page() -> None:
             return at.get("popover")[0].proto.popover.label
 
         clean("load")
-        check("no group: hint, player box with all 168 players, clubs greyed out, no table",
-              any(c.value == "Type a player's name, or choose a position group to browse the list."
-                  for c in at.caption)
+        check("no group: hint, player box with all 168 players, club filter usable ('All clubs'), cards, no table",
+              any(c.value == pp.STEPS_HINT for c in at.caption)
+              and pp.STEPS_HINT == "Type a player's name, or choose a position group or clubs to browse the list."
               and len(player_box().options) == 168 and player_box().value is None
-              and club_label() == "All clubs" and at.get("popover")[0].proto.popover.disabled
-              and not at.dataframe and not at.get("plotly_chart")
+              and club_label() == "All clubs" and not at.get("popover")[0].proto.popover.disabled
+              and "pp-card" in badge_html(at) and not at.dataframe and not at.get("plotly_chart")
               and at.selectbox(key="profile_group").value is None
               and "All positions" not in at.selectbox(key="profile_group").options)
         labels = player_box().options
-        check("the full list is A-Z by first name, accent-aware, 'First Last (Club)'",
-              labels[0] == "Adriana Achcińska (1. FC Köln)" and labels == sorted(labels, key=alphabetical_key))
+        check("the full list is A-Z by first name, accent-aware, 'First Last (Club · position code)'",
+              labels[0] == "Adriana Achcińska (1. FC Köln · CM)" and labels == sorted(labels, key=alphabetical_key)
+              and all(re.fullmatch(r".+ \(.+ · (ST|AM|CM|FB|CB)\)", label) for label in labels), labels[0])
 
         player_box().set_value(ids["Lea Schüller"]).run()
         clean("pick a player with no group")
@@ -898,27 +899,50 @@ def check_profile_page() -> None:
               and watch.label == ("★ Watching" if ids["Lea Schüller"] in load_watchlist() else "☆ Watch"), watch.label)
         at.button_group(key="profile_view").set_value("Season").run()
         clean("switch to the Season view")
-        chooser = at.multiselect(key="profile_season_metrics")
-        check("season view: timeline, marker caption, no stats row; metric box defaults to her strongest and weakest "
-              "area (npxG, dribbles), one small chart each, the 'single matches vary' caption",
+        from streamlit.proto.ButtonGroup_pb2 import ButtonGroup
+
+        def season_pills():
+            return at.button_group(key="profile_season_metrics")
+
+        chooser = season_pills()
+        check("season view: timeline, marker caption, no stats row; the metrics as always-visible multi-select pills "
+              "(all 14, table order, short names, no multiselect), defaulting to her strongest and weakest area "
+              "(npxG, dribbles), one small chart each, the 'single matches vary' caption",
               len(at.get("plotly_chart")) == 3
               and any(c.value.startswith(pp.SEASON_CAPTION) for c in at.caption) and not at.metric
-              and chooser.value == ["npxg", "successful_dribbles"] and chooser.max_selections == pp.MAX_SEASON_METRICS
+              and not at.multiselect and chooser.proto.style == ButtonGroup.Style.PILLS
+              and chooser.proto.click_mode == ButtonGroup.ClickMode.MULTI_SELECT
+              and chooser.label == pp.SEASON_METRICS_LABEL
+              and list(chooser.options) == [pp.SHORT_METRIC_NAMES[m] for m in pp.PIZZA_ORDER]
+              and chooser.value == ["npxg", "successful_dribbles"]
               and any(c.value == pp.SEASON_METRICS_CAPTION for c in at.caption), str(chooser.value))
         chooser.set_value(["xa", "pressures", "aerial_duels_won", "key_passes"]).run()
         clean("choose four metrics")
-        check("four metrics: four small charts under the minutes chart", len(at.get("plotly_chart")) == 5)
+        four = [m for m in pp.PIZZA_ORDER if m in ("xa", "pressures", "aerial_duels_won", "key_passes")]
+
+        def metric_charts():  # the small charts' metrics, in the order drawn (key season_metric_<metric>)
+            return [c.proto.id.rsplit("season_metric_", 1)[1] for c in at.get("plotly_chart")
+                    if "season_metric_" in c.proto.id]
+
+        check("four metrics: four small charts under the minutes chart, in the pills' (table) order, not the click order",
+              len(at.get("plotly_chart")) == 5 and sorted(season_pills().value) == sorted(four)
+              and metric_charts() == four, str(metric_charts()))
+        season_pills().set_value([*four, "npxg"]).run()
+        clean("pick a fifth metric")
+        check(f"a fifth pick is undone: still the same {pp.MAX_SEASON_METRICS} metrics, four charts, and a toast says why",
+              sorted(season_pills().value) == sorted(four) and metric_charts() == four
+              and any(t.value == pp.SEASON_METRICS_LIMIT for t in at.toast), str(season_pills().value))
         at.button_group(key="profile_view").set_value("Overview").run()
         at.button_group(key="profile_view").set_value("Season").run()
         clean("leave the Season view and come back")
         check("the metric choice is kept when switching views",
-              at.multiselect(key="profile_season_metrics").value == ["xa", "pressures", "aerial_duels_won", "key_passes"])
-        at.multiselect(key="profile_season_metrics").set_value([]).run()
+              sorted(season_pills().value) == sorted(four) and metric_charts() == four)
+        season_pills().set_value([]).run()
         clean("clear the metrics")
         check("no metric: the inline note instead of empty space, only the minutes chart",
               pp.SEASON_METRICS_HINT in notes(at) and len(at.get("plotly_chart")) == 1
               and not any(c.value == pp.SEASON_METRICS_CAPTION for c in at.caption), str(notes(at)))
-        at.multiselect(key="profile_season_metrics").set_value(["npxg"]).run()
+        season_pills().set_value(["npxg"]).run()
         at.button_group(key="profile_view").set_value("Similar players").run()
         clean("switch to the Similar players view")
         similar_html = badge_html(at)
@@ -973,6 +997,30 @@ def check_profile_page() -> None:
         at.selectbox(key="profile_group").set_value("Striker").run()
         clean("switch the group filter")
         check("group switch: the center back is reset", player_box().value is None)
+
+        # Club filter before a position group (a fresh session): the player box lists every position
+        # from the chosen club, and picking a player fills in her group while the club stays.
+        at = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=90).run()
+        at.switch_page("views/player_profile.py").run()
+        at.button_group(key="profile_clubs").set_value(["Bayern München W"]).run()
+        clean("a club with no group")
+        with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as conn:
+            bayern = conn.execute("SELECT COUNT(*), COUNT(DISTINCT position_group) FROM player_season_p90 "
+                                  "WHERE ',' || teams || ',' LIKE '%,Bayern München W,%'").fetchone()
+        conn.close()
+        labels = player_box().options
+        check("club first, no group: the club's players from every position, labelled with club and code",
+              at.selectbox(key="profile_group").value is None and club_label() == "FC Bayern München"
+              and len(labels) == bayern[0] and bayern[1] > 1
+              and len({label.rsplit(" · ", 1)[1] for label in labels}) == bayern[1]
+              and all("FC Bayern München" in label for label in labels)
+              and player_box().value is None and "pp-card" in badge_html(at), f"{len(labels)} vs {bayern}")
+        player_box().set_value(ids["Lea Schüller"]).run()
+        clean("pick a player after choosing a club")
+        check("picking her fills in her group (Striker); the club filter stays on FC Bayern München",
+              at.selectbox(key="profile_group").value == "Striker" and player_box().value == ids["Lea Schüller"]
+              and at.button_group(key="profile_clubs").value == ["Bayern München W"]
+              and club_label() == "FC Bayern München" and any(h.value == "Lea Schüller" for h in at.header))
 
 
 def check_explore_page() -> None:
