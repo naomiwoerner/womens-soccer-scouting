@@ -31,9 +31,9 @@ apply_watch_link()  # before the navigation, so "Watchlist (N)" counts a star cl
 
 watched = len(watchlist_entries(load_watchlist()))
 pages = {
-    "": [st.Page("views/overview.py", title="Overview", icon=":material/home:")],
+    "": [st.Page("views/overview.py", title="Overview", icon=":material/home:", default=True)],  # the start page
     "Scout": [
-        st.Page("views/fit_finder.py", title="Fit finder", icon=":material/manage_search:", default=True),
+        st.Page("views/fit_finder.py", title="Fit finder", icon=":material/manage_search:"),
         st.Page("views/player_profile.py", title="Player profiles", icon=":material/person:"),
         st.Page("views/watchlist.py", title=f"Watchlist ({watched})" if watched else "Watchlist",
                 icon=":material/star:"),

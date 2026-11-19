@@ -383,6 +383,7 @@ def check_page() -> None:
             mock.patch.object(parser_module, "call_llm", no_model_calls), \
             mock.patch.object(report_module, "call_llm", no_model_calls):
         at = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=90).run()
+        at.switch_page("views/fit_finder.py").run()  # the app starts on the Overview
 
         def clean(label):
             check(f"{label}: no exception or error", not at.exception and not at.error,
@@ -518,6 +519,7 @@ def check_manual_start() -> None:
             mock.patch.object(parser_module, "call_llm", no_model_calls), \
             mock.patch.object(report_module, "call_llm", no_model_calls):
         at = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=90).run()
+        at.switch_page("views/fit_finder.py").run()  # the app starts on the Overview
         clean = lambda label: check(f"{label}: no exception or error", not at.exception and not at.error,
                                     "; ".join([e.value for e in at.exception] + [e.value for e in at.error]))
         clean("first load")
@@ -1453,6 +1455,27 @@ def check_overview_page() -> None:
               and at.selectbox(key="overview_search").value is None)
 
 
+def check_start_page() -> None:
+    print("16. The app starts on the Overview (AppTest, offline mode)")
+    from streamlit.testing.v1 import AppTest
+
+    environment = {k: v for k, v in os.environ.items() if k not in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "LLM_PROVIDER")}
+    with mock.patch.dict(os.environ, environment, clear=True), \
+            mock.patch.object(llm, "SECRETS_PATH", PROJECT_ROOT / "no-such-dir" / "secrets.toml"), \
+            mock.patch.object(llm, "call_llm", no_model_calls):
+        at = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=120).run()  # no page chosen
+        check("first load: no exception or error", not at.exception and not at.error,
+              "; ".join([e.value for e in at.exception] + [e.value for e in at.error]))
+        pages = {page["page_name"]: page for page in at._registered_pages.values()}
+        check("with no page chosen the Overview runs: its title, and the page that ran is the Overview",
+              [t.value for t in at.title] == ["Find the player who fits your system"]
+              and at._finished_page_script_hash == pages["Overview"]["page_script_hash"])
+        check("the Overview is the default page: served at the bare URL '/', every other page at its own path",
+              pages["Overview"]["url_pathname"] == ""
+              and all(page["url_pathname"] for name, page in pages.items() if name != "Overview"), str(
+                  {name: page["url_pathname"] for name, page in pages.items()}))
+
+
 def check_heading_anchors() -> None:
     print("15. No heading anchor links on any page (AppTest, offline mode)")
     from streamlit.testing.v1 import AppTest
@@ -1519,6 +1542,7 @@ def main() -> None:
     check_watchlist_page()
     check_overview_page()
     check_heading_anchors()
+    check_start_page()
     check_page()
     print()
     if failures:
