@@ -309,7 +309,7 @@ def breakdown_chart(fit_result, ranks: dict[int, dict[str, str]]) -> go.Figure:
 
 
 def report_section(conn, fit_result, group: str, sliders: dict[str, int], min_minutes: int) -> None:
-    st.subheader("Scouting report")
+    st.subheader("Scouting report", anchor=False)
     table = fit_result.table
     options = {int(row["player_id"]): f"{int(row['rank'])}. {row['player']} ({format_teams(row['team'])})"
                for _, row in table.iterrows()}
@@ -390,7 +390,7 @@ def results_section(conn, group: str | None, sliders: dict[str, int], min_minute
         return
     fit_result = fit_scores(conn, requirement, top_n=SHORTLIST_SIZE)
 
-    st.subheader(f"Shortlist: top {SHORTLIST_SIZE} {GROUP_LABELS[group]}")
+    st.subheader(f"Shortlist: top {SHORTLIST_SIZE} {GROUP_LABELS[group]}", anchor=False)
     message = empty_shortlist_message(fit_result)
     if message:
         note(message)
@@ -409,7 +409,7 @@ def results_section(conn, group: str | None, sliders: dict[str, int], min_minute
 
 
 def render() -> None:
-    st.title("Fit finder")
+    st.title("Fit finder", anchor=False)
     st.caption("Describe the player you need, or build the profile yourself. The tool ranks the "
                "Frauen-Bundesliga 2023/24 players in that position and can write a fact-checked report.")
     conn = get_connection()

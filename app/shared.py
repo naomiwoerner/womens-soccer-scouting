@@ -213,3 +213,81 @@ def shortlist_component(table_html: str, names: dict[int, str], key: str = "shor
     """
     _SHORTLIST_COMPONENT(data=table_html, key=key, height="content",
                          on_watch_change=partial(_shortlist_star_clicked, key, names))
+
+
+# --- Overview: hand-offs to the Fit finder ------------------------------------------------------
+# Both write the Fit finder's own session keys in this session (no link, no reload), then the Overview
+# calls st.switch_page in its script body.
+def hand_off_request(text: str) -> None:
+    """Fill the Fit finder's request box and ask for a search, exactly as its example buttons do: on
+    arrival its request_section parses the text with the same parse() (cache, offline fallback)."""
+    st.session_state.request_text = text
+    st.session_state.search_requested = True
+
+
+def hand_off_brief(group: str, weights: dict[str, int], min_minutes: int = DEFAULT_MIN_MINUTES) -> None:
+    """Start the Fit finder from a hand-built profile, as if set by hand: a new profile id with the group,
+    the metrics and their Relative importance slider values; no request, no AI call, and the profile
+    counts as manual (report basis "manual"; a later text search says it replaced it)."""
+    from src.fit_finder import BASIS_MANUAL
+
+    state = st.session_state
+    for key in ("outcome", "parsed", "parsed_text", "report", "replaced_manual", "search_requested"):
+        state.pop(key, None)
+    pid = state.get("parse_id", 0) + 1
+    state.parse_id = pid
+    state.profile_source = BASIS_MANUAL
+    state[f"group_{pid}"] = group
+    state[f"min_{pid}"] = min_minutes
+    state[f"metrics_{pid}"] = list(weights)
+    for metric, value in weights.items():
+        state[f"w_{pid}_{metric}"] = value
+
+
+# The Overview's brief cards as a Components v2 element (the shortlist's pattern): a click on a card
+# (button[data-brief]) reaches Python as a trigger value in this session, so the hand-off keeps the session.
+_BRIEFS_JS = """
+export default function (component) {
+  const { data, setTriggerValue, parentElement } = component;
+  let root = parentElement.querySelector(":scope > .tf-briefs-root");
+  if (!root) {
+    root = document.createElement("div");
+    root.className = "tf-briefs-root";
+    parentElement.appendChild(root);
+  }
+  root.innerHTML = data;
+  root.querySelectorAll("button[data-brief]").forEach((card) => {
+    card.addEventListener("click", () => setTriggerValue("brief", card.dataset.brief));
+  });
+}
+"""
+_BRIEFS_COMPONENT = st.components.v2.component("overview_briefs", js=_BRIEFS_JS, isolate_styles=False)
+BRIEF_CLICKED = "overview_brief_clicked"  # the clicked brief's key; the Overview's script body hands it off
+
+
+def _brief_clicked(key: str) -> None:
+    """Brief cards callback: remember the clicked brief for the script body (which switches pages)."""
+    brief = (st.session_state.get(key) or {}).get("brief")
+    if brief:
+        st.session_state[BRIEF_CLICKED] = str(brief)
+
+
+def brief_cards_component(cards_html: str, key: str = "overview_briefs") -> None:
+    """Show the brief cards (src/overview.brief_cards_html); a click stores the brief's key in BRIEF_CLICKED."""
+    _BRIEFS_COMPONENT(data=cards_html, key=key, height="content", on_brief_change=partial(_brief_clicked, key))
+
+
+@st.cache_data(show_spinner=False)
+def overview_finding(finding_id: str) -> str:
+    """Return one "Did you know?" finding (src/overview.finding); the minutes one takes about a second."""
+    from src.overview import finding
+
+    return finding(get_connection(), finding_id)
+
+
+@st.cache_data(show_spinner=False)
+def overview_leaders() -> list[dict]:
+    """Return the season leaders (src/overview.season_leaders)."""
+    from src.overview import season_leaders
+
+    return season_leaders(get_connection())

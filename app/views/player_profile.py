@@ -361,7 +361,7 @@ def comparison(profile: dict, other: dict | None) -> None:
 
 
 def render() -> None:
-    st.title("Player profiles")
+    st.title("Player profiles", anchor=False)
     st.caption("One player's 14 performance metrics, ranked within her position group "
                "(players with at least 600 minutes, Frauen-Bundesliga 2023/24).")
     if not DB_PATH.exists():

@@ -46,7 +46,7 @@ def model_line() -> str:
 
 
 def render() -> None:
-    st.title("About the data")
+    st.title("About the data", anchor=False)
     n = counts()
 
     st.header("The data", anchor=False)

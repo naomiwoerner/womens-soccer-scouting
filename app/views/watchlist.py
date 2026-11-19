@@ -19,7 +19,7 @@ EMPTY_MESSAGE = "Your watchlist is empty. Star a player on a card or her profile
 
 
 def render() -> None:
-    st.title("Watchlist")
+    st.title("Watchlist", anchor=False)
     entries = watchlist_entries(load_watchlist())
     if not entries:
         note(EMPTY_MESSAGE, panel=True)

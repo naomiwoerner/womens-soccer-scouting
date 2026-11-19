@@ -252,6 +252,44 @@ def pitch_figure(selected: str | None, group_size: int | None = None) -> go.Figu
     return figure
 
 
+def _svg_shape(shape: dict, dash: bool = False) -> str:
+    """Return one Plotly shape from _stripes / _pitch_lines (or a zone) as an SVG element, in metres."""
+    line = shape.get("line", {})
+    width = line.get("width", 0)
+    stroke = (f'stroke="{line["color"]}" stroke-width="{1 if dash else width:g}" vector-effect="non-scaling-stroke"'
+              + (' stroke-dasharray="2 2"' if dash else "")) if width else 'stroke="none"'
+    fill = f'fill="{shape.get("fillcolor") or "none"}"'
+    kind = shape["type"]
+    if kind == "rect":
+        return (f'<rect x="{shape["x0"]:g}" y="{shape["y0"]:g}" width="{shape["x1"] - shape["x0"]:g}" '
+                f'height="{shape["y1"] - shape["y0"]:g}" {fill} {stroke}/>')
+    if kind == "line":
+        return f'<line x1="{shape["x0"]:g}" y1="{shape["y0"]:g}" x2="{shape["x1"]:g}" y2="{shape["y1"]:g}" {stroke}/>'
+    if kind == "circle":
+        return (f'<ellipse cx="{(shape["x0"] + shape["x1"]) / 2:g}" cy="{(shape["y0"] + shape["y1"]) / 2:g}" '
+                f'rx="{(shape["x1"] - shape["x0"]) / 2:g}" ry="{(shape["y1"] - shape["y0"]) / 2:g}" {fill} {stroke}/>')
+    return f'<path d="{shape["path"]}" fill="none" {stroke}/>'
+
+
+def mini_pitch_svg(selected: str, height: int = 112) -> str:
+    """Return a small, static version of the tactics board as inline SVG (the Overview's brief cards):
+    the same stripes, dashed zone outlines and markings as pitch_figure, the selected group's zone in
+    teal, no labels. The pitch is drawn attacking upwards, as on the Fit finder."""
+    zones = []
+    for group, rectangles in ZONES.items():
+        for x0, x1, y0, y1 in rectangles:
+            zones.append(_svg_shape({"type": "rect", "x0": x0, "x1": x1, "y0": y0, "y1": y1,
+                                     "fillcolor": SELECTED_FILL if group == selected else ZONE_FILL,
+                                     "line": {"color": ZONE_EDGE, "width": 1}}, dash=True))
+    body = "".join([*(_svg_shape(s) for s in _stripes()), *zones, *(_svg_shape(s) for s in _pitch_lines())])
+    width = round(height * WIDTH / LENGTH)
+    # SVG's y axis points down; the flip keeps the pitch's coordinates (goal line at y = 0, bottom).
+    return (f'<svg class="tf-mini-pitch" viewBox="0 0 {WIDTH:g} {LENGTH:g}" width="{width}" height="{height}" '
+            f'role="img" aria-label="{HOVER_NAMES[selected]} zone on the pitch">'
+            f'<title>{HOVER_NAMES[selected]}</title>'
+            f'<g transform="translate(0 {LENGTH:g}) scale(1 -1)">{body}</g></svg>')
+
+
 def group_from_selection(event) -> str | None:
     """Return the group of the first selected point in a Streamlit plotly_chart event, or None."""
     try:

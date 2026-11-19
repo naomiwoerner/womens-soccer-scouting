@@ -383,6 +383,7 @@ def check_page() -> None:
             mock.patch.object(parser_module, "call_llm", no_model_calls), \
             mock.patch.object(report_module, "call_llm", no_model_calls):
         at = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=90).run()
+        at.switch_page("views/fit_finder.py").run()  # the app starts on the Overview
 
         def clean(label):
             check(f"{label}: no exception or error", not at.exception and not at.error,
@@ -518,6 +519,7 @@ def check_manual_start() -> None:
             mock.patch.object(parser_module, "call_llm", no_model_calls), \
             mock.patch.object(report_module, "call_llm", no_model_calls):
         at = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=90).run()
+        at.switch_page("views/fit_finder.py").run()  # the app starts on the Overview
         clean = lambda label: check(f"{label}: no exception or error", not at.exception and not at.error,
                                     "; ".join([e.value for e in at.exception] + [e.value for e in at.error]))
         clean("first load")
@@ -800,17 +802,18 @@ def check_profile_page() -> None:
             return at.get("popover")[0].proto.popover.label
 
         clean("load")
-        check("no group: hint, player box with all 168 players, clubs greyed out, no table",
-              any(c.value == "Type a player's name, or choose a position group to browse the list."
-                  for c in at.caption)
+        check("no group: hint, player box with all 168 players, club filter usable ('All clubs'), cards, no table",
+              any(c.value == pp.STEPS_HINT for c in at.caption)
+              and pp.STEPS_HINT == "Type a player's name, or choose a position group or clubs to browse the list."
               and len(player_box().options) == 168 and player_box().value is None
-              and club_label() == "All clubs" and at.get("popover")[0].proto.popover.disabled
-              and not at.dataframe and not at.get("plotly_chart")
+              and club_label() == "All clubs" and not at.get("popover")[0].proto.popover.disabled
+              and "pp-card" in badge_html(at) and not at.dataframe and not at.get("plotly_chart")
               and at.selectbox(key="profile_group").value is None
               and "All positions" not in at.selectbox(key="profile_group").options)
         labels = player_box().options
-        check("the full list is A-Z by first name, accent-aware, 'First Last (Club)'",
-              labels[0] == "Adriana Achcińska (1. FC Köln)" and labels == sorted(labels, key=alphabetical_key))
+        check("the full list is A-Z by first name, accent-aware, 'First Last (Club · position code)'",
+              labels[0] == "Adriana Achcińska (1. FC Köln · CM)" and labels == sorted(labels, key=alphabetical_key)
+              and all(re.fullmatch(r".+ \(.+ · (ST|AM|CM|FB|CB)\)", label) for label in labels), labels[0])
 
         player_box().set_value(ids["Lea Schüller"]).run()
         clean("pick a player with no group")
@@ -898,27 +901,50 @@ def check_profile_page() -> None:
               and watch.label == ("★ Watching" if ids["Lea Schüller"] in load_watchlist() else "☆ Watch"), watch.label)
         at.button_group(key="profile_view").set_value("Season").run()
         clean("switch to the Season view")
-        chooser = at.multiselect(key="profile_season_metrics")
-        check("season view: timeline, marker caption, no stats row; metric box defaults to her strongest and weakest "
-              "area (npxG, dribbles), one small chart each, the 'single matches vary' caption",
+        from streamlit.proto.ButtonGroup_pb2 import ButtonGroup
+
+        def season_pills():
+            return at.button_group(key="profile_season_metrics")
+
+        chooser = season_pills()
+        check("season view: timeline, marker caption, no stats row; the metrics as always-visible multi-select pills "
+              "(all 14, table order, short names, no multiselect), defaulting to her strongest and weakest area "
+              "(npxG, dribbles), one small chart each, the 'single matches vary' caption",
               len(at.get("plotly_chart")) == 3
               and any(c.value.startswith(pp.SEASON_CAPTION) for c in at.caption) and not at.metric
-              and chooser.value == ["npxg", "successful_dribbles"] and chooser.max_selections == pp.MAX_SEASON_METRICS
+              and not at.multiselect and chooser.proto.style == ButtonGroup.Style.PILLS
+              and chooser.proto.click_mode == ButtonGroup.ClickMode.MULTI_SELECT
+              and chooser.label == pp.SEASON_METRICS_LABEL
+              and list(chooser.options) == [pp.SHORT_METRIC_NAMES[m] for m in pp.PIZZA_ORDER]
+              and chooser.value == ["npxg", "successful_dribbles"]
               and any(c.value == pp.SEASON_METRICS_CAPTION for c in at.caption), str(chooser.value))
         chooser.set_value(["xa", "pressures", "aerial_duels_won", "key_passes"]).run()
         clean("choose four metrics")
-        check("four metrics: four small charts under the minutes chart", len(at.get("plotly_chart")) == 5)
+        four = [m for m in pp.PIZZA_ORDER if m in ("xa", "pressures", "aerial_duels_won", "key_passes")]
+
+        def metric_charts():  # the small charts' metrics, in the order drawn (key season_metric_<metric>)
+            return [c.proto.id.rsplit("season_metric_", 1)[1] for c in at.get("plotly_chart")
+                    if "season_metric_" in c.proto.id]
+
+        check("four metrics: four small charts under the minutes chart, in the pills' (table) order, not the click order",
+              len(at.get("plotly_chart")) == 5 and sorted(season_pills().value) == sorted(four)
+              and metric_charts() == four, str(metric_charts()))
+        season_pills().set_value([*four, "npxg"]).run()
+        clean("pick a fifth metric")
+        check(f"a fifth pick is undone: still the same {pp.MAX_SEASON_METRICS} metrics, four charts, and a toast says why",
+              sorted(season_pills().value) == sorted(four) and metric_charts() == four
+              and any(t.value == pp.SEASON_METRICS_LIMIT for t in at.toast), str(season_pills().value))
         at.button_group(key="profile_view").set_value("Overview").run()
         at.button_group(key="profile_view").set_value("Season").run()
         clean("leave the Season view and come back")
         check("the metric choice is kept when switching views",
-              at.multiselect(key="profile_season_metrics").value == ["xa", "pressures", "aerial_duels_won", "key_passes"])
-        at.multiselect(key="profile_season_metrics").set_value([]).run()
+              sorted(season_pills().value) == sorted(four) and metric_charts() == four)
+        season_pills().set_value([]).run()
         clean("clear the metrics")
         check("no metric: the inline note instead of empty space, only the minutes chart",
               pp.SEASON_METRICS_HINT in notes(at) and len(at.get("plotly_chart")) == 1
               and not any(c.value == pp.SEASON_METRICS_CAPTION for c in at.caption), str(notes(at)))
-        at.multiselect(key="profile_season_metrics").set_value(["npxg"]).run()
+        season_pills().set_value(["npxg"]).run()
         at.button_group(key="profile_view").set_value("Similar players").run()
         clean("switch to the Similar players view")
         similar_html = badge_html(at)
@@ -973,6 +999,30 @@ def check_profile_page() -> None:
         at.selectbox(key="profile_group").set_value("Striker").run()
         clean("switch the group filter")
         check("group switch: the center back is reset", player_box().value is None)
+
+        # Club filter before a position group (a fresh session): the player box lists every position
+        # from the chosen club, and picking a player fills in her group while the club stays.
+        at = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=90).run()
+        at.switch_page("views/player_profile.py").run()
+        at.button_group(key="profile_clubs").set_value(["Bayern München W"]).run()
+        clean("a club with no group")
+        with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as conn:
+            bayern = conn.execute("SELECT COUNT(*), COUNT(DISTINCT position_group) FROM player_season_p90 "
+                                  "WHERE ',' || teams || ',' LIKE '%,Bayern München W,%'").fetchone()
+        conn.close()
+        labels = player_box().options
+        check("club first, no group: the club's players from every position, labelled with club and code",
+              at.selectbox(key="profile_group").value is None and club_label() == "FC Bayern München"
+              and len(labels) == bayern[0] and bayern[1] > 1
+              and len({label.rsplit(" · ", 1)[1] for label in labels}) == bayern[1]
+              and all("FC Bayern München" in label for label in labels)
+              and player_box().value is None and "pp-card" in badge_html(at), f"{len(labels)} vs {bayern}")
+        player_box().set_value(ids["Lea Schüller"]).run()
+        clean("pick a player after choosing a club")
+        check("picking her fills in her group (Striker); the club filter stays on FC Bayern München",
+              at.selectbox(key="profile_group").value == "Striker" and player_box().value == ids["Lea Schüller"]
+              and at.button_group(key="profile_clubs").value == ["Bayern München W"]
+              and club_label() == "FC Bayern München" and any(h.value == "Lea Schüller" for h in at.header))
 
 
 def check_explore_page() -> None:
@@ -1139,6 +1189,342 @@ def check_watchlist_page() -> None:
               and "Watchlist (1)" in nav_titles(at))
 
 
+def check_overview_page() -> None:
+    print("14. Overview landing page (AppTest, offline mode, temporary watchlist file)")
+    import tempfile
+
+    from streamlit.testing.v1 import AppTest
+
+    import src.watchlist as watchlist
+    from app.shared import BRIEF_CLICKED
+    from scripts import run_eda
+    from src import overview
+    from src.clubs import alphabetical_key, display_teams
+    from src.fit_finder import BASIS_MANUAL, SHORT_METRIC_NAMES
+    from src.pitch import SELECTED_FILL, ZONES
+    from src.player_profile import POSITION_CODES
+
+    with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as conn:
+        counts = (conn.execute("SELECT COUNT(*) FROM player_season_p90 WHERE minutes >= 600").fetchone()[0],
+                  conn.execute("SELECT COUNT(*) FROM teams").fetchone()[0],
+                  conn.execute("SELECT COUNT(*) FROM matches").fetchone()[0])
+        pool = conn.execute("SELECT player_id, player_name, position_group, teams, goals, assists, "
+                            "pass_completion_pct FROM player_season_p90 WHERE minutes >= 600 "
+                            "ORDER BY minutes DESC").fetchall()
+        findings = {fid: overview.finding(conn, fid) for fid in overview.FINDING_IDS}
+        eda_numbers = run_eda.expected_insight_numbers(conn, 600)
+    conn.close()
+    group_of = {pid: group for pid, _, group, *_ in pool}
+
+    # Season leaders, recomputed here: the top value among 600+ minutes, ties by name (accent-aware).
+    expected_leaders = []
+    for index, label in ((4, "Goals"), (5, "Assists"), (6, "Pass accuracy")):
+        top = max(row[index] for row in pool)
+        best = sorted((row for row in pool if row[index] == top), key=lambda row: alphabetical_key(row[1]))[0]
+        expected_leaders.append((label, f"{top:.1f}%" if index == 6 else f"{int(top)}", best[0], best[1],
+                                 display_teams(best[3]), sum(row[index] == top for row in pool) > 1))
+
+    environment = {k: v for k, v in os.environ.items() if k not in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "LLM_PROVIDER")}
+    with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, environment, clear=True), \
+            mock.patch.object(llm, "SECRETS_PATH", PROJECT_ROOT / "no-such-dir" / "secrets.toml"), \
+            mock.patch.object(llm, "call_llm", no_model_calls), \
+            mock.patch.object(parser_module, "call_llm", no_model_calls), \
+            mock.patch.object(report_module, "call_llm", no_model_calls), \
+            mock.patch.object(watchlist, "WATCHLIST_PATH", Path(folder) / "watchlist.json"):
+
+        def open_page():
+            at = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=120).run()
+            at.switch_page("views/overview.py").run()
+            return at
+
+        def clean(at, label):
+            check(f"{label}: no exception or error", not at.exception and not at.error,
+                  "; ".join([e.value for e in at.exception] + [e.value for e in at.error]))
+
+        def component(at, name: str) -> str:
+            return " ".join(json.loads(e.proto.json) for e in at.get("bidi_component")
+                            if e.proto.component_name == name)
+
+        # --- Band, steps, one primary button ---
+        at = open_page()
+        clean(at, "empty watchlist")
+        html = badge_html(at)
+        captions = [c.value for c in at.main.caption]
+        check("band: heading as the page title, league label, model status 'Offline mode' (no key)",
+              [t.value for t in at.title] == ["Find the player who fits your system"]
+              and '<span class="tf-band-label">FRAUEN-BUNDESLIGA · 2023/24</span>' in html
+              and '<span class="tf-band-status">Offline mode</span>' in html)
+        check("band: the meta line from the database",
+              f"{counts[0]} players · {counts[1]} clubs · {counts[2]} matches · StatsBomb open data" in captions,
+              str(captions[:2]))
+        check("band: no trust badges (no badge of any kind on the page)",
+              'class="tf-badge"' not in html and "Goals match every final score" not in html
+              and "Reports fact-checked" not in html)
+        check("one primary button on the page: 'Find players' (no tool cards, no scope tiles)",
+              [b.label for b in at.main.button if b.proto.type == "primary"] == ["Find players"]
+              and not at.main.metric and "panel_tool" not in html)
+        steps = [c for c in captions if c.startswith(":material/") and "arrow_forward" not in c]
+        check("how it works: three steps with Material icons, one line each",
+              steps == [":material/edit_note: Describe the player",
+                        ":material/leaderboard: Code ranks every player in that position",
+                        ":material/fact_check: AI writes a fact-checked report"], str(steps))
+
+        # --- Briefs: the cards ---
+        cards = component(at, "overview_briefs")
+        brief_keys = re.findall(r'<button type="button" class="tf-brief" data-brief="(\w+)"', cards)
+        check("four brief cards (buttons), each with chip, title, its weighted metrics (dots) and a mini pitch",
+              brief_keys == [b["key"] for b in overview.BRIEFS]
+              and all(f'>{POSITION_CODES[b["group"]]}</span><span class="tf-brief-title">{b["title"]}</span>' in cards
+                      and all(SHORT_METRIC_NAMES[m] in cards for m in b["weights"]) for b in overview.BRIEFS)
+              and cards.count('<span class="tf-dot"') == sum(len(b["weights"]) for b in overview.BRIEFS)
+              and cards.count('<svg class="tf-mini-pitch"') == 4, str(brief_keys))
+        pitches = re.findall(r'<svg class="tf-mini-pitch".*?</svg>', cards)
+        check("each mini pitch highlights exactly its group's zone(s)",
+              all(svg.count(f'fill="{SELECTED_FILL}"') == len(ZONES[b["group"]])
+                  for svg, b in zip(pitches, overview.BRIEFS)))
+        from src.fit import ALLOWED_METRICS
+        check("brief weights use ALLOWED_METRICS keys and slider values 1-5",
+              all(set(b["weights"]) <= set(ALLOWED_METRICS) and all(1 <= v <= 5 for v in b["weights"].values())
+                  for b in overview.BRIEFS))
+
+        # --- Leaders ---
+        leaders_html = html[html.index('<div class="tf-leaders">'):].split("</div></div></div>")[0]
+        shown = []
+        for tile in leaders_html.split('<div class="tf-leader" data-leader="')[1:]:  # one chunk per tile
+            value = re.search(r'<div class="tf-leader-value">([^<]+)', tile)[1]
+            link = re.search(r'href="player_profile\?player=(\d+)" target="_self">([^<]+)</a>', tile)
+            shown.append((tile.split('"', 1)[0], value, int(link[1]), unescape(link[2]),
+                          unescape(re.search(r'<div class="tf-leader-club">([^<]+)', tile)[1]),
+                          "tf-leader-tied" in tile.split('<a class="tf-leader-name"')[0]))
+        check("season leaders equal the database: goals, assists (season totals), pass accuracy (season %, one decimal)",
+              shown == expected_leaders and re.fullmatch(r"\d+\.\d%", expected_leaders[2][1]),
+              f"{shown} vs {expected_leaders}")
+        labels = re.findall(r'<div class="tf-leader-label">(.*?)</div>', leaders_html)
+        check("leader labels: 'Goals · season total', 'Assists · season total', 'Pass accuracy · season' with its "
+              "group-colour dot; no rank pill on any tile",
+              [re.sub(r"<[^>]+>", "", label) for label in labels]
+              == ["Goals · season total", "Assists · season total", "Pass accuracy · season"]
+              and '<span class="tf-dot"' in labels[2] and "tf-dot" not in labels[0] + labels[1]
+              and "tf-pill" not in leaders_html and "tf-leader-rank" not in leaders_html, str(labels))
+
+        # Ties, in an in-memory copy (player_season_p90 is a view over player_match).
+        with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as source:
+            copy = sqlite3.connect(":memory:")
+            source.backup(copy)
+        source.close()
+
+        def player(name: str) -> int:
+            return copy.execute("SELECT player_id FROM players WHERE player_name = ?", (name,)).fetchone()[0]
+
+        # Goals: Alexandra Popp gets the missing goals in one of her matches.
+        popp = player("Alexandra Popp")
+        popp_goals = copy.execute("SELECT goals FROM player_season_p90 WHERE player_id = ?", (popp,)).fetchone()[0]
+        copy.execute("UPDATE player_match SET goals = goals + ? WHERE player_id = ? AND match_id = "
+                     "(SELECT MIN(match_id) FROM player_match WHERE player_id = ?)",
+                     (int(expected_leaders[0][1]) - int(popp_goals), popp, popp))
+        # Pass accuracy: Glódís Perla Viggósdóttir gets the leader's exact completed and attempted totals
+        # (all in one match), so SUM(completed) * 100.0 / SUM(attempted) is bit-identical.
+        completed, attempted = copy.execute(
+            "SELECT SUM(passes_completed), SUM(passes_attempted) FROM player_match WHERE player_id = ?",
+            (expected_leaders[2][2],)).fetchone()
+        glodis = player("Glódís Perla Viggósdóttir")
+        copy.execute("UPDATE player_match SET passes_completed = 0, passes_attempted = 0 WHERE player_id = ?", (glodis,))
+        copy.execute("UPDATE player_match SET passes_completed = ?, passes_attempted = ? WHERE player_id = ? AND "
+                     "match_id = (SELECT MIN(match_id) FROM player_match WHERE player_id = ?)",
+                     (completed, attempted, glodis, glodis))
+        tied_goals, _, tied_passing = overview.season_leaders(copy)
+        copy.close()
+        check(f"ties show 'tied' and the first by name: Alexandra Popp before {expected_leaders[0][3]} (goals), "
+              f"Glódís Perla Viggósdóttir before {expected_leaders[2][3]} (pass accuracy)",
+              tied_goals["tied"] and tied_goals["name"] == "Alexandra Popp"
+              and tied_goals["value"] == expected_leaders[0][1]
+              and tied_passing["tied"] and tied_passing["name"] == "Glódís Perla Viggósdóttir"
+              and tied_passing["value"] == expected_leaders[2][1]
+              and overview.leader_tiles_html([tied_passing], "x?player=").count(
+                  '<span class="tf-leader-tied">tied</span>') == 1, f"{tied_goals} {tied_passing}")
+
+        # --- Did you know? ---
+        chosen = at.session_state["overview_finding"]
+        check("did you know: one finding per session, shown with the link to Explore the data",
+              chosen in overview.FINDING_IDS and any(m.value == findings[chosen] for m in at.main.markdown)
+              and any(p.proto.label == "Explore the data →" for p in at.main.get("page_link")))
+        wanted = {"confounding": eda_numbers["confounding"][:2],
+                  "pooling_hides_links": eda_numbers["pooling_hides_links"][:2],
+                  "threshold": [eda_numbers["threshold"][i] for i in (3, 5, 8, 9, 10, 11)],
+                  "team_level": [eda_numbers["team_level"][i] for i in (0, 1, 8)]}
+        for fid, text in findings.items():
+            plain = text.replace("−", "-")
+            check(f"finding '{fid}': its numbers equal scripts/run_eda.py's ({', '.join(wanted[fid])})",
+                  all(re.search(rf"(?<![\d.]){re.escape(n)}(?![\d])", plain) for n in wanted[fid]), text)
+        check("finding texts as agreed ('simply' dropped; 600 and 900 minutes; top two and bottom two clubs)",
+              "simply" not in findings["confounding"] and "strikers shoot more and pass less" in findings["confounding"]
+              and "full backs lead one, attacking midfielders the other" in findings["pooling_hides_links"]
+              and "so the app keeps 600 and marks the less dependable metrics" in findings["threshold"]
+              and "without the top two and bottom two clubs" in findings["team_level"])
+        at.session_state["overview_finding"] = "team_level"
+        at.run()
+        check("a session keeps its finding across reruns",
+              any(m.value == findings["team_level"] for m in at.main.markdown))
+
+        # --- Watchlist, empty ---
+        check("empty watchlist: one short note pointing to the ☆, no list, no 'See all'",
+              "No saved players yet. Use the ☆ on a player's profile or in the Fit finder shortlist to watch her."
+              in notes(at) and not component(at, "fit_finder_shortlist") and not at.info
+              and not any(p.proto.label.startswith("See all") for p in at.main.get("page_link")))
+        search = at.selectbox(key="overview_search")
+        check("search: one empty box over the whole pool, 'Find a player or club'",
+              search.value is None and len(search.options) == counts[0] and search.proto.placeholder == "Find a player or club")
+
+        # --- Hand-off: the request text ---
+        at.main.button[0].click().run()
+        clean(at, "empty request")
+        check("an empty request stays on the Overview with a short hint",
+              [t.value for t in at.title] == ["Find the player who fits your system"]
+              and overview.EMPTY_REQUEST in [c.value for c in at.main.caption])
+        text = "a pressing striker who gets lots of shots"
+        at.text_input(key="overview_request").input(text)
+        at.main.button[0].click().run()
+        clean(at, "request hand-off")
+        outcome = at.session_state["outcome"]
+        pid = at.session_state["parse_id"]
+        check("the request arrives in the Fit finder's text box and is parsed there (offline rules, no model call)",
+              [t.value for t in at.title] == ["Fit finder"] and at.text_area(key="request_text").value == text
+              and outcome.status == "ok" and outcome.source == "offline"
+              and at.session_state["parsed_text"] == text and at.session_state[f"group_{pid}"] == "Striker"
+              and at.session_state["profile_source"] == ff.BASIS_REQUEST
+              and len(component(at, "fit_finder_shortlist")) > 0, f"{outcome.status} {outcome.source}")
+
+        # --- Hand-off: every brief ---
+        for item in overview.BRIEFS:
+            at.switch_page("views/overview.py").run()
+            at.session_state[BRIEF_CLICKED] = item["key"]  # what the card's click callback stores
+            at.run()
+            clean(at, f"brief '{item['title']}'")
+            state = at.session_state
+            pid = state["parse_id"]
+            check(f"brief '{item['title']}' opens the Fit finder with {item['group']} and its weights, by hand",
+                  [t.value for t in at.title] == ["Fit finder"]
+                  and state[f"group_{pid}"] == item["group"] and at.selectbox(key=f"group_{pid}").value == item["group"]
+                  and state[f"metrics_{pid}"] == list(item["weights"])
+                  and all(at.slider(key=f"w_{pid}_{m}").value == v for m, v in item["weights"].items())
+                  and at.slider(key=f"min_{pid}").value == 600
+                  and state["profile_source"] == BASIS_MANUAL and "outcome" not in state and "parsed" not in state
+                  and not at.text_area(key="request_text").value
+                  and len(component(at, "fit_finder_shortlist")) > 0,
+                  str({k: state[k] for k in (f"group_{pid}", f"metrics_{pid}")}))
+        check("a brief after a text search: the request and its outcome are cleared, the report basis is manual",
+              ff.report_basis(at.session_state["parsed"] if "parsed" in at.session_state else None, None)
+              == BASIS_MANUAL)
+
+        # --- Watchlist, filled ---
+        recent = [pid for pid, *_ in pool[:7]]  # seven players, in the order added
+        watchlist.save_watchlist(recent)
+        at = open_page()
+        clean(at, "seven watched players")
+        table = component(at, "fit_finder_shortlist")
+        row_ids = [int(i) for i in re.findall(r'<tr data-player-id="(\d+)"', table)]
+        check("watchlist: the 5 most recently added players, newest first", row_ids == recent[::-1][:5], str(row_ids))
+        clubs_of = {pid: display_teams(teams) for pid, _, _, teams, *_ in pool}
+        names_of = {pid: name for pid, name, *_ in pool}
+        check("each row: small position chip with the group as tooltip, name linking to her profile with her club "
+              "on a second line in the same wrapping cell (no Club column), ★ button",
+              all(f'<span class="tf-chip is-small" title="{group_of[pid]}"' in table
+                  and f'>{POSITION_CODES[group_of[pid]]}</span>' in table
+                  and f'<td data-col="Player" class="tf-stack"><a href="player_profile?player={pid}" target="_self">'
+                      f'{names_of[pid]}</a><span class="tf-stack-sub">{clubs_of[pid]}</span></td>' in unescape(table)
+                  and f'class="tf-star is-on" data-watch="{pid}"' in table for pid in row_ids)
+              and table.count('class="tf-star is-on"') == 5
+              and re.findall(r'<th data-col="(\w+)"', table) == ["Pos", "Player", "Watch"])
+        links = [p.proto for p in at.main.get("page_link") if p.proto.label.startswith("See all")]
+        check("'See all (7) →' links to the Watchlist page",
+              len(links) == 1 and links[0].label == "See all (7) →" and links[0].page.endswith("watchlist"),
+              str([link.label for link in links]))
+
+        # --- Search ---
+        lea = next(pid for pid, name, *_ in pool if name == "Lea Schüller")
+        at.selectbox(key="overview_search").select(lea).run()
+        clean(at, "search")
+        check("picking a player opens her profile with her position group",
+              [t.value for t in at.title] == ["Player profiles"]
+              and at.selectbox(key="profile_player").value == lea
+              and at.selectbox(key="profile_group").value == group_of[lea])
+        at.switch_page("views/overview.py").run()
+        clean(at, "back to the Overview")
+        check("back on the Overview: it stays there and the search is empty",
+              [t.value for t in at.title] == ["Find the player who fits your system"]
+              and at.selectbox(key="overview_search").value is None)
+
+
+def check_start_page() -> None:
+    print("16. The app starts on the Overview (AppTest, offline mode)")
+    from streamlit.testing.v1 import AppTest
+
+    environment = {k: v for k, v in os.environ.items() if k not in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "LLM_PROVIDER")}
+    with mock.patch.dict(os.environ, environment, clear=True), \
+            mock.patch.object(llm, "SECRETS_PATH", PROJECT_ROOT / "no-such-dir" / "secrets.toml"), \
+            mock.patch.object(llm, "call_llm", no_model_calls):
+        at = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=120).run()  # no page chosen
+        check("first load: no exception or error", not at.exception and not at.error,
+              "; ".join([e.value for e in at.exception] + [e.value for e in at.error]))
+        pages = {page["page_name"]: page for page in at._registered_pages.values()}
+        check("with no page chosen the Overview runs: its title, and the page that ran is the Overview",
+              [t.value for t in at.title] == ["Find the player who fits your system"]
+              and at._finished_page_script_hash == pages["Overview"]["page_script_hash"])
+        check("the Overview is the default page: served at the bare URL '/', every other page at its own path",
+              pages["Overview"]["url_pathname"] == ""
+              and all(page["url_pathname"] for name, page in pages.items() if name != "Overview"), str(
+                  {name: page["url_pathname"] for name, page in pages.items()}))
+
+
+def check_heading_anchors() -> None:
+    print("15. No heading anchor links on any page (AppTest, offline mode)")
+    from streamlit.testing.v1 import AppTest
+
+    from app.shared import BRIEF_CLICKED
+
+    environment = {k: v for k, v in os.environ.items() if k not in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "LLM_PROVIDER")}
+    with mock.patch.dict(os.environ, environment, clear=True), \
+            mock.patch.object(llm, "SECRETS_PATH", PROJECT_ROOT / "no-such-dir" / "secrets.toml"), \
+            mock.patch.object(llm, "call_llm", no_model_calls), \
+            mock.patch.object(parser_module, "call_llm", no_model_calls), \
+            mock.patch.object(report_module, "call_llm", no_model_calls):
+        at = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=120).run()
+
+        def headings() -> list:
+            return [*at.title, *at.header, *at.subheader]
+
+        def no_anchors(label: str, expected: list[str]) -> None:
+            found = headings()
+            texts = [h.value for h in found]
+            check(f"{label}: no exception or error", not at.exception and not at.error,
+                  "; ".join([e.value for e in at.exception] + [e.value for e in at.error]))
+            check(f"{label}: every heading has its anchor link hidden ({len(found)} headings)",
+                  found and all(h.proto.hide_anchor for h in found) and all(e in texts for e in expected),
+                  str([h.value for h in found if not h.proto.hide_anchor] or texts)[:300])
+
+        at.switch_page("views/overview.py").run()
+        no_anchors("Overview", ["Find the player who fits your system", "Start from a scouting brief",
+                                "Season leaders", "Did you know?", "Player search", "Watchlist"])
+        at.session_state[BRIEF_CLICKED] = "pressing_striker"  # a brief: the Fit finder with a shortlist
+        at.run()
+        at.switch_page("views/fit_finder.py").run()  # AppTest reruns its own page, so stay on the Fit finder
+        [b for b in at.button if b.label == "Write scouting report"][0].click().run()
+        no_anchors("Fit finder with a shortlist and a report",
+                   ["Fit finder", "Shortlist: top 10 strikers", "Scouting report"])
+        check("Fit finder: the report's name header and its section subheaders are among them",
+              len(at.header) >= 1 and len(at.subheader) > 2)
+        at.switch_page("views/player_profile.py").run()
+        with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as conn:
+            lea = conn.execute("SELECT player_id FROM player_season_p90 WHERE player_name = 'Lea Schüller'").fetchone()[0]
+        conn.close()
+        at.selectbox(key="profile_player").set_value(lea).run()
+        no_anchors("Player profile with a player", ["Player profiles", "Lea Schüller"])
+        for page, title in (("views/watchlist.py", "Watchlist"), ("views/explore.py", "Explore the data"),
+                            ("views/about.py", "About the data")):
+            at.switch_page(page).run()
+            no_anchors(title, [title])
+
+
 def main() -> None:
     with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as conn:
         check_controls()
@@ -1154,6 +1540,9 @@ def main() -> None:
     check_explore_page()
     check_watch_links()
     check_watchlist_page()
+    check_overview_page()
+    check_heading_anchors()
+    check_start_page()
     check_page()
     print()
     if failures:
