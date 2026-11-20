@@ -291,3 +291,82 @@ def overview_leaders() -> list[dict]:
     from src.overview import season_leaders
 
     return season_leaders(get_connection())
+
+
+# --- Explore the data (src/explore.py); the reliability draws take about a second, so all are cached ---
+@st.cache_data(show_spinner=False)
+def explore_points():
+    """Return every player in the pool with the 14 metrics and her ranks (src/explore.player_points)."""
+    from src.explore import player_points
+
+    return player_points(get_connection())
+
+
+@st.cache_data(show_spinner=False)
+def explore_reliability() -> dict:
+    """Return the reliability results at every computed threshold (src/explore.reliability_data)."""
+    from src.explore import reliability_data
+
+    return reliability_data(get_connection())
+
+
+@st.cache_data(show_spinner=False)
+def explore_correlations():
+    """Return the pooled and within-group correlation matrices (src/explore.correlation_matrices)."""
+    from src.explore import correlation_matrices
+
+    return correlation_matrices(get_connection())
+
+
+@st.cache_data(show_spinner=False)
+def explore_takeaways() -> dict[str, str]:
+    """Return each Explore section's takeaway (src/explore.takeaways)."""
+    from src.explore import takeaways
+
+    return takeaways(get_connection(), explore_reliability())
+
+
+@st.cache_data(show_spinner=False)
+def explore_distribution(metric: str, group: str):
+    """Return the distribution chart of one metric with one group highlighted (src/explore.distribution_fig)."""
+    from src.explore import distribution_fig
+
+    return distribution_fig(get_connection(), metric, group, explore_points())
+
+
+@st.cache_data(show_spinner=False)
+def explore_team_fig():
+    """Return the npxG difference vs points chart (src/explore.team_fig)."""
+    from src.explore import team_fig
+
+    return team_fig(get_connection())
+
+
+@st.cache_data(show_spinner=False)
+def explore_data_quality():
+    """Return the data-quality table and the caveats (src/explore.data_quality_table, caveats)."""
+    from src.explore import caveats, data_quality_table
+
+    conn = get_connection()
+    return data_quality_table(conn), caveats(conn)
+
+
+# Scrolls the page to one section (the container .st-key-section_<id>), for the Overview's "Did you know?"
+# link (?section=<id>). Charts above may still be growing, so it scrolls again shortly after.
+_SCROLL_JS = """
+export default function (component) {
+  const { data } = component;
+  const go = () => {
+    const target = document.querySelector(`.st-key-section_${data}`);
+    if (target) target.scrollIntoView({ block: "start" });
+  };
+  setTimeout(go, 150);
+  setTimeout(go, 900);
+}
+"""
+_SCROLL_COMPONENT = st.components.v2.component("explore_scroll", js=_SCROLL_JS)
+
+
+def scroll_to_section(section: str) -> None:
+    """Scroll the page to an Explore section once (render this after the sections)."""
+    _SCROLL_COMPONENT(data=section, key="explore_scroll")

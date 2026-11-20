@@ -81,6 +81,10 @@ CHART = {
     "pitch_zone": "#2C5C64",     # dashed zone outlines
     "pitch_label": "#B8D6D8",    # unselected zone labels
     "pitch_selected": "#12808A",
+    # Correlation heatmaps (Explore the data): negative amber, white at 0, positive teal.
+    "diverging_negative": "#8E5D14",
+    "diverging_midpoint": "#FFFFFF",
+    "diverging_positive": "#12808A",
 }
 
 # Breakdown chart segments (up to 6 weighted metrics). Cool teal/slate tones
@@ -291,6 +295,22 @@ _CSS = f"""
 .tf-metrics td {{ padding: 6px 12px; border-bottom: 1px solid {COLORS["border"]}; white-space: nowrap; }}
 .tf-metrics tbody tr:last-child td {{ border-bottom: none; }}
 .tf-metrics .tf-num {{ text-align: right; }}
+/* Explore the data: small HTML tables whose text cells wrap (src/explore.table_html) */
+.tf-explore {{
+    width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.9rem; color: {COLORS["text"]};
+    border: 1px solid {COLORS["border"]}; border-radius: 12px; overflow: hidden; background: {COLORS["surface"]};
+    font-variant-numeric: tabular-nums;
+}}
+.tf-explore th {{
+    background: {COLORS["sage"]}; font-weight: 500; text-align: left; padding: 8px 12px;
+    border-bottom: 1px solid {COLORS["border"]}; vertical-align: bottom;
+}}
+.tf-explore td {{ padding: 7px 12px; border-bottom: 1px solid {COLORS["border"]}; vertical-align: top; line-height: 1.4; }}
+.tf-explore tbody tr:last-child td {{ border-bottom: none; }}
+.tf-explore .tf-num {{ text-align: right; white-space: nowrap; }}
+.tf-explore .tf-sub {{ color: {COLORS["text_secondary"]}; }}
+.tf-explore .tf-block {{ display: block; font-size: 0.84rem; margin-top: 2px; }}
+.tf-explore th.tf-num {{ white-space: normal; }}
 .tf-h2h {{ width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 0.9rem; color: {COLORS["text"]};
            font-variant-numeric: tabular-nums; }}
 .tf-h2h col.v {{ width: 150px; }}

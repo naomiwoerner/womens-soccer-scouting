@@ -23,6 +23,7 @@ from app.shared import (
     shortlist_component,
     watchlist_entries,
 )
+from src.explore import FINDING_SECTIONS
 from src.overview import (
     EMPTY_REQUEST,
     FINDING_IDS,
@@ -96,7 +97,8 @@ def did_you_know() -> None:
     finding_id = state.setdefault(FINDING_KEY, random.choice(FINDING_IDS))  # one finding per session
     with st.container(border=True, key="panel_finding"):
         st.markdown(overview_finding(finding_id))
-        st.page_link("views/explore.py", label="Explore the data →")
+        st.page_link("views/explore.py", label="Explore the data →",
+                     query_params={"section": FINDING_SECTIONS[finding_id]})
 
 
 def search() -> None:
