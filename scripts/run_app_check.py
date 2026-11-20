@@ -1037,6 +1037,8 @@ EDA_DOC = {
               ("pressures", "passes_completed"): ("−0.65", "−0.41"),
               ("progressive_passes", "passes_into_final_third"): ("0.91", "0.85")},
     "teams": ("0.94", "0.71", "SC Freiburg", "−18", "−2.5", "RB Leipzig", "−15", "−26.6"),
+    # Against the drawn line (points from npxG difference): furthest above, furthest below, their expected points.
+    "teams_line": ("RB Leipzig", "1. FC Köln", "17.7", "27.6"),
     "outliers": ("81", "5%", "19%"),
     "positions": ("0.25", "0.02", "7.86", "6.60"),
     "missing_location": 4187, "transfers": 5,
@@ -1049,6 +1051,7 @@ def check_explore_sections(at) -> None:
 
     from src import eda
     from src import explore as ex
+    from src.clubs import club_name
     from src.overview import finding
     from src.theme import CHART
 
@@ -1166,9 +1169,27 @@ def check_explore_sections(at) -> None:
                                                                      np.nan_to_num(within.to_numpy() - np.eye(14))))
 
         # 5. Teams.
-        team = texts["teams"] + " " + texts["teams_gaps"]
-        check("teams takeaway: r 0.94, 0.71 without the extremes, Freiburg and Leipzig against the fit",
-              all(v in team for v in EDA_DOC["teams"]) and texts["teams_gaps"] in " ".join(c.value for c in at.caption))
+        check("teams takeaway: r 0.94, 0.71 without the extremes (team_level_correlations, the findings)",
+              all(v in texts["teams"] for v in EDA_DOC["teams"][:2]))
+        # The findings' goal-difference result stays in src/eda.py's insight (docs/eda_findings.md, section 7).
+        doc_team = next(i["text"] for i in eda.eda_insights(conn) if i["id"] == "team_level").replace("-", "−")
+        check("findings: SC Freiburg −18 against a fitted −2.5 on goal difference (eda's insight, unchanged)",
+              all(v in doc_team for v in EDA_DOC["teams"][2:5]))
+        # The caption describes the drawn line: the points fit, residuals worked out here from the source tables.
+        drawn = eda.team_npxg_vs_points_fig(conn).data[0]
+        fit = eda.team_level_correlations(conn).set_index("relationship").loc["npxg_difference vs points"]
+        season = eda.team_season_table(conn)
+        residual = season["points"] - (fit["slope"] * season["npxg_difference"] + fit["intercept"])
+        above, below = season.loc[residual.idxmax()], season.loc[residual.idxmin()]
+        expected = lambda row: fit["slope"] * row["npxg_difference"] + fit["intercept"]
+        caption = (f"Furthest above the line: {club_name(above['team'])} ({above['points']} points, "
+                   f"{expected(above):.1f} expected); furthest below: {club_name(below['team'])} "
+                   f"({below['points']} points, {expected(below):.1f} expected).")
+        check("teams caption: the largest positive and negative residuals from the drawn (points) line",
+              np.allclose(np.asarray(drawn.y, dtype=float), fit["slope"] * np.asarray(drawn.x, dtype=float) + fit["intercept"])
+              and texts["teams_gaps"] == caption and caption in [c.value for c in at.caption]
+              and (club_name(above["team"]), club_name(below["team"])) == EDA_DOC["teams_line"][:2]
+              and (f"{expected(above):.1f}", f"{expected(below):.1f}") == EDA_DOC["teams_line"][2:], caption)
         figure = ex.team_fig(conn)
         check("teams: 12 teal dots with display names, eda's annotation dropped",
               len(figure.data[1].x) == 12 and figure.data[1].marker.color == CHART["primary"]

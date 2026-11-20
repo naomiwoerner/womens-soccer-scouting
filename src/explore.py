@@ -445,12 +445,13 @@ def correlation_fig(pooled: pd.DataFrame, within: pd.DataFrame, scope: str) -> g
 
 # --- Teams ----------------------------------------------------------------------------------
 def team_fit(conn: sqlite3.Connection) -> pd.DataFrame:
-    """Return the team table sorted by npxG difference with goal difference fitted from npxG difference
-    (the least-squares line from team_level_correlations) and the gap between them."""
+    """Return the team table sorted by npxG difference with the points expected from npxG difference and the
+    gap between them. The line is the chart's drawn one: team_level_correlations' least-squares fit for points
+    (the same slope and intercept src/eda.team_npxg_vs_points_fig draws)."""
     table = eda.team_season_table(conn).sort_values("npxg_difference", ignore_index=True)
-    line = eda.team_level_correlations(conn).set_index("relationship").loc["npxg_difference vs goal_difference"]
-    table["fitted_goal_difference"] = line["slope"] * table["npxg_difference"] + line["intercept"]
-    table["gap"] = table["goal_difference"] - table["fitted_goal_difference"]
+    line = eda.team_level_correlations(conn).set_index("relationship").loc["npxg_difference vs points"]
+    table["expected_points"] = line["slope"] * table["npxg_difference"] + line["intercept"]
+    table["gap"] = table["points"] - table["expected_points"]
     return table
 
 
@@ -610,9 +611,9 @@ def takeaways(conn: sqlite3.Connection, data: dict[str, pd.DataFrame] | None = N
             f"r = {signed(points['pearson_r'])}, but the extreme clubs drive much of it (r = {signed(middle_r)} "
             "without the top two and bottom two)."),
         "teams_gaps": (
-            f"{club_name(under['team'])} underperformed most (goal difference {signed(under['goal_difference'], 0)} "
-            f"against a fitted {signed(under['fitted_goal_difference'], 1)}), {club_name(over['team'])} "
-            f"overperformed most ({signed(over['goal_difference'], 0)} against {signed(over['fitted_goal_difference'], 1)})."),
+            f"Furthest above the line: {club_name(over['team'])} ({over['points']} points, "
+            f"{over['expected_points']:.1f} expected); furthest below: {club_name(under['team'])} "
+            f"({under['points']} points, {under['expected_points']:.1f} expected)."),
         "data_quality": (
             "Minutes come from corrected lineup stints and every metric total matches the raw events (checked when "
             "the database is built); this is what is missing or left out, and what was done about it."),
