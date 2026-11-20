@@ -1176,6 +1176,8 @@ def check_explore_sections(at) -> None:
         sides = dict(zip(figure.data[1].text, figure.data[1].textposition))
         check("teams: Eintracht Frankfurt labelled left and 1. FC Nürnberg above, clear of the trend line",
               sides["Eintracht Frankfurt"] == "middle left" and sides["1. FC Nürnberg"] == "top center")
+        check("teams: VfL Wolfsburg labelled under its dot, clear of the line and FC Bayern München's label",
+              sides["VfL Wolfsburg"] == "bottom center" and sides["FC Bayern München"] == "middle left")
 
         # 6. Data quality.
         quality = ex.data_quality_table(conn).set_index("Check")
@@ -1195,6 +1197,27 @@ def check_explore_sections(at) -> None:
               and any(names.search(t) for t in raw["treatment"])  # the source still names them; the page translates
               and quality.loc["Goalkeepers excluded", "Count"] == 29
               and "Their 274 match rows stay in the match data" in quality.loc["Goalkeepers excluded", "Treatment"])
+        jargon = re.compile(r"player[-_ ]match|season[-_ ]view|\bnull\b|completion|\bviews?\b|player_|percentile|\bflags?\b",
+                            re.I)
+        shown_checks = re.findall(r"<tr><td>(.*?)</td>", shown_quality[0], re.S)
+        plain_checks = ["Matches with zero passes (pass accuracy left empty)",
+                        "Players whose season pass accuracy differs from completed / attempted",
+                        "Appearances with no position",
+                        "Outlier values (beyond 1.5 × IQR within their position group and metric)"]
+        check("data quality: the Check column in plain words ('pass accuracy'), no jargon, the same counts",
+              len(shown_checks) == len(quality) and not any(jargon.search(unescape(c)) for c in shown_checks)
+              and not any(jargon.search(c) for c in quality.index)
+              and all(c in quality.index for c in plain_checks)
+              and [int(quality.loc[c, "Count"]) for c in plain_checks] == [62, 0, 0, 81]
+              and quality.loc[plain_checks[0], "Count"] == int(raw.loc[raw["check"].str.contains("zero passes"), "count"].iloc[0])
+              and quality.loc[plain_checks[3], "Count"] == int(overall["n_flags"])
+              and "Season pass accuracy is computed" in quality.loc[plain_checks[0], "Treatment"],
+              str([c for c in shown_checks if jargon.search(unescape(c))]))
+        # The page never fails on wording: a falling mean or a leftover database name is only caught here.
+        falling = {**data, "means": data["means"].assign(mean_r_full=data["means"]["mean_r_full"][::-1].to_numpy())}
+        check("the page shows its text without raising (falling mean, leftover database name)",
+              "keep rising up to 1,200" in ex.takeaways(conn, falling)["reliability"]
+              and ex.plain_treatment("Kept in player_match.") == "Kept in player_match.")
         check("data quality takeaway: says the totals are checked when the database is built",
               "every metric total matches the raw events (checked when the database is built)" in texts["data_quality"])
         caveat_text = " ".join(ex.caveats(conn))

@@ -10,7 +10,6 @@ No Streamlit here except through src/theme; the page caches the slow calls (app/
 
 from __future__ import annotations
 
-import re
 import sqlite3
 from html import escape
 from itertools import combinations
@@ -80,7 +79,8 @@ POOLED, WITHIN = "All players (pooled)", "Within positions"
 
 # Team labels that src/eda.py's alternating sides would draw across the trend line: the line rises to the right,
 # so a club above it is labelled on the left, or above the dot where the left edge is too close.
-TEAM_LABEL_SIDES = {"Eintracht Frankfurt W": "middle left", "Nürnberg W": "top center"}
+TEAM_LABEL_SIDES = {"Eintracht Frankfurt W": "middle left", "Nürnberg W": "top center",
+                    "VfL Wolfsburg WFC": "bottom center"}
 
 PAJOR_CAVEAT = ("Each player's group is the one where she played the most minutes in the lineups. Ewa Pajor was "
                 "listed mostly on the left wing, so she's compared with attacking midfielders and wingers, "
@@ -101,9 +101,17 @@ PLAIN_TREATMENT = (
     ("the view lists both clubs", "the season data lists both clubs"),
     ("and percentiles are rank-based and robust.", "and the rankings depend only on order, so one extreme value "
                                                    "cannot distort them."),
+    ("Season completion % is computed", "Season pass accuracy is computed"),
 )
-DATABASE_WORDS = re.compile(r"player_season_p90|player_percentiles|player_match|\bNULL\b|\bviews?\b|percentile",
-                            re.IGNORECASE)
+# The same for the Check column, with "pass accuracy" as everywhere else in the app.
+PLAIN_CHECK = {
+    "Player-match rows with missing position": "Appearances with no position",
+    "Player-match rows with zero passes (null completion %)": "Matches with zero passes (pass accuracy left empty)",
+    "Season-view players whose completion % differs from completed / attempted":
+        "Players whose season pass accuracy differs from completed / attempted",
+    "Outlier flags (1.5 x IQR, within position group and metric)":
+        "Outlier values (beyond 1.5 × IQR within their position group and metric)",
+}
 
 
 # --- Small formatting helpers ----------------------------------------------------------------
@@ -494,16 +502,16 @@ def data_quality_table(conn: sqlite3.Connection) -> pd.DataFrame:
         *summary[~location].to_dict("records"),
     ]
     table = pd.DataFrame(rows).rename(columns={"check": "Check", "count": "Count", "treatment": "Treatment"})
+    table["Check"] = table["Check"].map(lambda check: PLAIN_CHECK.get(check, check))
     table["Treatment"] = table["Treatment"].map(plain_treatment)
     return table
 
 
 def plain_treatment(text: str) -> str:
-    """Return a treatment without database table or view names (PLAIN_TREATMENT); fail on any left over."""
+    """Return a treatment without database table or view names (PLAIN_TREATMENT). Anything left over is
+    shown as it is; scripts/run_app_check.py catches it."""
     for technical, plain in PLAIN_TREATMENT:
         text = text.replace(technical, plain)
-    if DATABASE_WORDS.search(text):
-        raise ValueError(f"database wording left in a data-quality treatment: {text}")
     return text
 
 
@@ -561,11 +569,9 @@ def takeaways(conn: sqlite3.Connection, data: dict[str, pd.DataFrame] | None = N
     middle_r = float(np.corrcoef(middle["npxg_difference"], middle["points"])[0, 1])
     under, over = teams.loc[teams["gap"].idxmin()], teams.loc[teams["gap"].idxmax()]
 
-    # "keep rising up to 1,200": only true while the mean rises at every computed threshold.
-    means = data["means"].sort_values("threshold")
-    if not (means["mean_r_full"].diff().dropna() > 0).all():
-        raise ValueError("mean reliability does not rise at every threshold; reword the reliability takeaway")
-    top_threshold = int(means["threshold"].iloc[-1])
+    # "keep rising up to 1,200" holds while the mean rises at every computed threshold; scripts/run_app_check.py
+    # checks that, the page just shows the text.
+    top_threshold = int(data["means"]["threshold"].max())
 
     return {
         "players": (
