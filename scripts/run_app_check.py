@@ -1088,6 +1088,9 @@ def check_explore_sections(at) -> None:
         check("players takeaway: medians from descriptive_stats equal the findings (0.25, 0.02, 7.86, 6.60)",
               (median("Striker", "npxg"), median("Center Back", "npxg"), *(f"{v:.2f}" for v in top))
               == EDA_DOC["positions"] and all(v in texts["players"] for v in EDA_DOC["positions"]))
+        check("players takeaway: one sentence, 'Positions differ a lot, so every rank is within the position group'",
+              texts["players"].startswith("Positions differ a lot, so every rank is within the position group: ")
+              and texts["players"].count(". ") == 0 and texts["players"].endswith("progressive passes."))
 
         # 2. Distributions: eda's figure, recoloured.
         figure = ex.distribution_fig(conn, "progressive_passes", "Full Back/Wing Back", points)
@@ -1102,6 +1105,10 @@ def check_explore_sections(at) -> None:
         found = (str(int(overall["n_flags"])), f"{overall['share_600_900']:.0%}", f"{overall['pool_share_600_900']:.0%}")
         check("distributions takeaway: outliers 81, 5% and 19% (outlier_table, the findings)",
               found == EDA_DOC["outliers"] and all(v in texts["distributions"] for v in found))
+        check("distributions takeaway: the new wording, with 1.5 × IQR and no 'standout players'",
+              texts["distributions"] == f"{found[0]} values lie far from the rest of their group (beyond "
+              f"{eda.OUTLIER_IQR_MULTIPLE} × IQR); they are kept, because only {found[1]} come from players with "
+              f"600–900 minutes, who are {found[2]} of the pool." and "standout" not in texts["distributions"])
 
         # 3. Reliability: the slider's thresholds, the sampled minutes, tiers, the rule and the two summary values.
         data = ex.reliability_data(conn)
@@ -1127,6 +1134,10 @@ def check_explore_sections(at) -> None:
               values == [EDA_DOC["reliability_600"], EDA_DOC["reliability_900"]]
               and f"is {values[0]} at 600 minutes and {values[1]} at 900" in texts["reliability"]
               and f"{values[0]} at 600 minutes and {values[1]} at 900" in overview)
+        gains = eda.stability_mean_range(conn).sort_values("threshold")["mean_r_full"].diff().dropna()
+        check("reliability takeaway: 'keep rising up to 1,200 minutes', and the mean rises at every threshold",
+              "keep rising up to 1,200 minutes" in texts["reliability"] and "never level off" not in texts["reliability"]
+              and (gains > 0).all() and max(eda.STABILITY_THRESHOLDS) == 1200)
         rule = ex.reliability_rule(data)
         means = eda.stability_mean_range(conn).set_index("threshold")["mean_r_full"]
         check("reliability: the failed rule uses 0.577 and 0.067 (stability_mean_range) and the cutoff's cost",
@@ -1162,6 +1173,9 @@ def check_explore_sections(at) -> None:
         check("teams: 12 teal dots with display names, eda's annotation dropped",
               len(figure.data[1].x) == 12 and figure.data[1].marker.color == CHART["primary"]
               and "FC Bayern München" in figure.data[1].text and not figure.layout.annotations)
+        sides = dict(zip(figure.data[1].text, figure.data[1].textposition))
+        check("teams: Eintracht Frankfurt labelled left and 1. FC Nürnberg above, clear of the trend line",
+              sides["Eintracht Frankfurt"] == "middle left" and sides["1. FC Nürnberg"] == "top center")
 
         # 6. Data quality.
         quality = ex.data_quality_table(conn).set_index("Check")
@@ -1169,6 +1183,20 @@ def check_explore_sections(at) -> None:
         check("data quality: non-zero location rows combined (4,187), passes and carries 0 on their own row",
               len(location) == 1 and quality.loc[location[0], "Count"] == EDA_DOC["missing_location"]
               and quality.loc["Passes and carries with no location", "Count"] == 0 and "4,187" in html)
+        names = re.compile(r"player_season_p90|player_percentiles|player_match|\bNULL\b|\bviews?\b|percentile", re.I)
+        raw = eda.data_quality_summary(conn)
+        check("data quality: no database table or view names in the treatments (plain words), counts unchanged",
+              not any(names.search(t) for t in quality["Treatment"])
+              and len(shown_quality := [e.proto.body for e in at.get("html") if "Treatment</th>" in e.proto.body]) == 1
+              and len(cells := re.findall(r'<td class="tf-sub">(.*?)</td>', shown_quality[0], re.S)) == len(quality)
+              and not any(names.search(cell) for cell in cells)
+              and "Left out of the season rankings, but kept in the match data." in quality.loc[
+                  "Outfield players below 600 minutes excluded", "Treatment"]
+              and any(names.search(t) for t in raw["treatment"])  # the source still names them; the page translates
+              and quality.loc["Goalkeepers excluded", "Count"] == 29
+              and "Their 274 match rows stay in the match data" in quality.loc["Goalkeepers excluded", "Treatment"])
+        check("data quality takeaway: says the totals are checked when the database is built",
+              "every metric total matches the raw events (checked when the database is built)" in texts["data_quality"])
         caveat_text = " ".join(ex.caveats(conn))
         check("data quality: caveats on transfers (5), Pajor as a winger and xG with penalties",
               f"{EDA_DOC['transfers']} players moved clubs" in caveat_text and ex.PAJOR_CAVEAT in caveat_text

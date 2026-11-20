@@ -10,6 +10,7 @@ No Streamlit here except through src/theme; the page caches the slow calls (app/
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from html import escape
 from itertools import combinations
@@ -77,12 +78,32 @@ PAIR_READINGS = (
 )
 POOLED, WITHIN = "All players (pooled)", "Within positions"
 
+# Team labels that src/eda.py's alternating sides would draw across the trend line: the line rises to the right,
+# so a club above it is labelled on the left, or above the dot where the left edge is too close.
+TEAM_LABEL_SIDES = {"Eintracht Frankfurt W": "middle left", "Nürnberg W": "top center"}
+
 PAJOR_CAVEAT = ("Each player's group is the one where she played the most minutes in the lineups. Ewa Pajor was "
                 "listed mostly on the left wing, so she's compared with attacking midfielders and wingers, "
                 "not strikers.")
 XG_CAVEAT = ("xG counts penalties, which say little about open play, so the app uses npxG (non-penalty xG) and "
              "non-penalty shots; xG and shots are left out of the rankings and the correlations.")
 LOCATION_PREFIX = "Events missing location: "
+# data_quality_summary's treatments name database tables and views; the page says the same in plain words.
+# Phrases only, so the numbers in the sentences stay those src/eda.py computed.
+PLAIN_TREATMENT = (
+    ("Left out of player_season_p90 and player_percentiles, but kept in player_match.",
+     "Left out of the season rankings, but kept in the match data."),
+    ("so not in the season views.", "so not in the season rankings."),
+    ("player-match rows stay in player_match so totals", "match rows stay in the match data, so totals"),
+    ("Stored as NULL, never 0.", "Stored as empty, never 0."),
+    ("Verified against the view's values across", "Verified against the season values across"),
+    ("player_percentiles ranks this same column.", "The rankings use this same value."),
+    ("the view lists both clubs", "the season data lists both clubs"),
+    ("and percentiles are rank-based and robust.", "and the rankings depend only on order, so one extreme value "
+                                                   "cannot distort them."),
+)
+DATABASE_WORDS = re.compile(r"player_season_p90|player_percentiles|player_match|\bNULL\b|\bviews?\b|percentile",
+                            re.IGNORECASE)
 
 
 # --- Small formatting helpers ----------------------------------------------------------------
@@ -434,6 +455,8 @@ def team_fig(conn: sqlite3.Connection) -> go.Figure:
     if list(teams.text) != table["team"].tolist():
         raise ValueError("team rows out of order")
     names = [club_name(team) for team in table["team"]]
+    positions = [TEAM_LABEL_SIDES.get(team, side) for team, side in zip(table["team"], teams.textposition)]
+    teams.update(textposition=positions)
     line.update(name="Trend (least squares)", line={"color": CHART["dark"], "width": 1.5, "dash": "dash"})
     teams.update(
         text=names, textfont={"color": CHART["axis_text"], "size": 11},
@@ -470,7 +493,18 @@ def data_quality_table(conn: sqlite3.Connection) -> pd.DataFrame:
         *other.to_dict("records"),
         *summary[~location].to_dict("records"),
     ]
-    return pd.DataFrame(rows).rename(columns={"check": "Check", "count": "Count", "treatment": "Treatment"})
+    table = pd.DataFrame(rows).rename(columns={"check": "Check", "count": "Count", "treatment": "Treatment"})
+    table["Treatment"] = table["Treatment"].map(plain_treatment)
+    return table
+
+
+def plain_treatment(text: str) -> str:
+    """Return a treatment without database table or view names (PLAIN_TREATMENT); fail on any left over."""
+    for technical, plain in PLAIN_TREATMENT:
+        text = text.replace(technical, plain)
+    if DATABASE_WORDS.search(text):
+        raise ValueError(f"database wording left in a data-quality treatment: {text}")
+    return text
 
 
 def data_quality_html(table: pd.DataFrame) -> str:
@@ -527,21 +561,28 @@ def takeaways(conn: sqlite3.Connection, data: dict[str, pd.DataFrame] | None = N
     middle_r = float(np.corrcoef(middle["npxg_difference"], middle["points"])[0, 1])
     under, over = teams.loc[teams["gap"].idxmin()], teams.loc[teams["gap"].idxmax()]
 
+    # "keep rising up to 1,200": only true while the mean rises at every computed threshold.
+    means = data["means"].sort_values("threshold")
+    if not (means["mean_r_full"].diff().dropna() > 0).all():
+        raise ValueError("mean reliability does not rise at every threshold; reword the reliability takeaway")
+    top_threshold = int(means["threshold"].iloc[-1])
+
     return {
         "players": (
-            f"Positions play different games, so every rank in the app is within the position group: strikers' "
-            f"median npxG per 90 is {eda._group_median(stats, eda.STRIKER, 'npxg'):.2f} against "
+            f"Positions differ a lot, so every rank is within the position group: median npxG per 90 is "
+            f"{eda._group_median(stats, eda.STRIKER, 'npxg'):.2f} for strikers and "
             f"{eda._group_median(stats, eda.CENTER_BACK, 'npxg'):.2f} for center backs, and "
             f"{FINDING_GROUP_NAMES[first['position_group']]} ({first['median']:.2f}) and "
             f"{FINDING_GROUP_NAMES[second['position_group']]} ({second['median']:.2f}) make the most "
             "progressive passes."),
         "distributions": (
-            f"Every group has standout players, and they are kept: {int(overall['n_flags'])} values sit far outside "
-            f"their group's range, but only {overall['share_600_900']:.0%} come from players with "
-            f"{DEFAULT_MIN_MINUTES}–{eda.OUTLIER_MINUTES_BAND} minutes, who are "
-            f"{overall['pool_share_600_900']:.0%} of the pool, so they are regular starters, not small-sample noise."),
+            f"{int(overall['n_flags'])} values lie far from the rest of their group (beyond "
+            f"{eda.OUTLIER_IQR_MULTIPLE} × IQR); they are kept, because only {overall['share_600_900']:.0%} come from "
+            f"players with {DEFAULT_MIN_MINUTES}–{eda.OUTLIER_MINUTES_BAND} minutes, who are "
+            f"{overall['pool_share_600_900']:.0%} of the pool."),
         "reliability": (
-            f"Metrics get more dependable with more minutes and never level off: mean reliability is {at_600:.2f} "
+            f"Metrics get more dependable with more minutes and keep rising up to {top_threshold:,} minutes: "
+            f"mean reliability is {at_600:.2f} "
             f"at {DEFAULT_MIN_MINUTES} minutes and {at_900:.2f} at {eda.COMPARISON_CUTOFF}; passing and "
             "progression are the most repeatable, shooting, chance creation and defending the least."),
         "why_600": (
@@ -567,6 +608,6 @@ def takeaways(conn: sqlite3.Connection, data: dict[str, pd.DataFrame] | None = N
             f"against a fitted {signed(under['fitted_goal_difference'], 1)}), {club_name(over['team'])} "
             f"overperformed most ({signed(over['goal_difference'], 0)} against {signed(over['fitted_goal_difference'], 1)})."),
         "data_quality": (
-            "Minutes come from corrected lineup stints and every metric total matches the raw events; this is "
-            "what is missing or left out, and what was done about it."),
+            "Minutes come from corrected lineup stints and every metric total matches the raw events (checked when "
+            "the database is built); this is what is missing or left out, and what was done about it."),
     }
