@@ -1058,18 +1058,38 @@ def check_explore_sections(at) -> None:
     headers = [h.value for h in at.header]
     check("explore: the seven sections in order, every heading without an anchor link",
           headers == [title for _, title in ex.SECTIONS] and all(h.proto.hide_anchor for h in at.header), str(headers))
+    check("explore: the first section is 'Compare two metrics', still with the id 'players' (links keep working)",
+          ex.SECTIONS[0] == ("players", "Compare two metrics") and headers[0] == "Compare two metrics"
+          and "Players" not in headers)
     charts = at.get("plotly_chart")
-    check("explore: six charts (players, distribution, reliability lines and bars, heatmap, teams)",
+    check("explore: six charts (two metrics, distribution, reliability lines and bars, heatmap, teams)",
           len(charts) == 6, str(len(charts)))
+    check("explore defaults: npxG against progressive passes, all positions; distribution of progressive passes, "
+          "all positions; correlations pooled",
+          at.selectbox(key="explore_x").value == "npxg" and at.selectbox(key="explore_y").value == "progressive_passes"
+          and at.selectbox(key="explore_scatter_group").value == ex.ALL_POSITIONS
+          and at.selectbox(key="explore_distribution_metric").value == "progressive_passes"
+          and at.selectbox(key="explore_distribution_group").value == ex.ALL_POSITIONS
+          and at.session_state["explore_scope"] == ex.POOLED)
+    check("explore: the metric dropdowns keep the pizza order",
+          list(at.selectbox(key="explore_x").options) == [ff.SHORT_METRIC_NAMES[m] for m in ex.METRIC_ORDER]
+          and list(at.selectbox(key="explore_distribution_metric").options)
+          == [ff.SHORT_METRIC_NAMES[m] for m in ex.METRIC_ORDER])
     markdown = " ".join(m.value for m in at.markdown)
+    captions = [c.value for c in at.caption]
     html = " ".join(element.proto.body for element in at.get("html"))
     with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as conn:
         texts = ex.takeaways(conn)
-        check("explore: every takeaway is on the page", all(texts[k] in markdown for k in
-              ("players", "distributions", "reliability", "correlations", "teams", "data_quality")))
+        check("explore: the takeaways of reliability, correlations, teams and data quality are on the page",
+              all(texts[k] in markdown for k in ("reliability", "correlations", "teams", "data_quality")))
+        check("explore: no takeaway for Compare two metrics or Distributions (their captions stay)",
+              set(texts) == {"reliability", "why_600", "correlations", "teams", "teams_gaps", "data_quality"}
+              and "Positions differ" not in markdown and "values lie far" not in markdown
+              and any(c.startswith("Each dot is one outfield player") for c in captions)
+              and any(c.startswith("The box spans the middle half") for c in captions))
         check("explore: the 'why 600' line is an inline note", any(n == texts["why_600"] for n in notes(at)))
 
-        # 1. Players: the pool, colours and ranks ("#k of N", never percentiles).
+        # 1. Compare two metrics: the pool, colours and ranks ("#k of N", never percentiles).
         points = ex.player_points(conn)
         figure = ex.players_scatter_fig(points, "npxg", "progressive_passes", "Striker")
         teal = [t for t in figure.data if t.marker.color == CHART["primary"]]
@@ -1080,20 +1100,18 @@ def check_explore_sections(at) -> None:
         check("players: every hover has two ranks as '#k of N', none a percentile",
               all(len(re.findall(r"#\d+ of \d+ ", text)) == 2 for text in hovers)
               and not any(re.search(r"percentile|pctl|\d+(st|nd|rd|th)\b", text, re.I) for text in hovers))
-        check("players: 'All positions' draws everyone teal",
-              [len(t.x) for t in ex.players_scatter_fig(points, "xa", "pressures", ex.ALL_POSITIONS).data] == [168])
+        check("players: 'All positions' (the default) draws everyone teal",
+              [len(t.x) for t in ex.players_scatter_fig(points, "npxg", "progressive_passes", ex.ALL_POSITIONS).data]
+              == [168])
         check("players: a click's customdata gives her id ([id], {'0': id} or id)",
               ex.clicked_player_id([7]) == ex.clicked_player_id({"0": 7}) == ex.clicked_player_id(7) == 7
               and ex.clicked_player_id(None) is None)
         stats = eda.descriptive_stats(conn)
         median = lambda g, m: f"{eda._group_median(stats, g, m):.2f}"
         top = stats[stats["metric"] == "progressive_passes"].nlargest(2, "median")["median"]
-        check("players takeaway: medians from descriptive_stats equal the findings (0.25, 0.02, 7.86, 6.60)",
+        check("findings: medians from descriptive_stats (0.25, 0.02, 7.86, 6.60)",
               (median("Striker", "npxg"), median("Center Back", "npxg"), *(f"{v:.2f}" for v in top))
-              == EDA_DOC["positions"] and all(v in texts["players"] for v in EDA_DOC["positions"]))
-        check("players takeaway: one sentence, 'Positions differ a lot, so every rank is within the position group'",
-              texts["players"].startswith("Positions differ a lot, so every rank is within the position group: ")
-              and texts["players"].count(". ") == 0 and texts["players"].endswith("progressive passes."))
+              == EDA_DOC["positions"])
 
         # 2. Distributions: eda's figure, recoloured.
         figure = ex.distribution_fig(conn, "progressive_passes", "Full Back/Wing Back", points)
@@ -1101,36 +1119,49 @@ def check_explore_sections(at) -> None:
         check("distributions: five groups, the chosen one teal and the others grey",
               len(colours) == 5 and colours.pop("Full Back/Wing Back") == CHART["primary"]
               and set(colours.values()) == {CHART["muted"]})
+        check("distributions: 'All positions' (the default) draws every group teal",
+              {t.marker.color for t in ex.distribution_fig(conn, "progressive_passes", ex.ALL_POSITIONS, points).data}
+              == {CHART["primary"]})
         check("distributions: hovers carry her rank in her group",
               all(re.search(r"#\d+ of 31 full backs", text) for text in figure.data[3].text))
         _, outliers = eda.outlier_table(conn)
         overall = outliers[outliers["metric"] == "ALL"].iloc[0]
-        found = (str(int(overall["n_flags"])), f"{overall['share_600_900']:.0%}", f"{overall['pool_share_600_900']:.0%}")
-        check("distributions takeaway: outliers 81, 5% and 19% (outlier_table, the findings)",
-              found == EDA_DOC["outliers"] and all(v in texts["distributions"] for v in found))
-        check("distributions takeaway: the new wording, with 1.5 × IQR and no 'standout players'",
-              texts["distributions"] == f"{found[0]} values lie far from the rest of their group (beyond "
-              f"{eda.OUTLIER_IQR_MULTIPLE} × IQR); they are kept, because only {found[1]} come from players with "
-              f"600–900 minutes, who are {found[2]} of the pool." and "standout" not in texts["distributions"])
+        found_outliers = (str(int(overall["n_flags"])), f"{overall['share_600_900']:.0%}",
+                          f"{overall['pool_share_600_900']:.0%}")
+        check("findings: outliers 81, 5% and 19% (outlier_table)", found_outliers == EDA_DOC["outliers"])
 
-        # 3. Reliability: the slider's thresholds, the sampled minutes, tiers, the rule and the two summary values.
+        # 3. Reliability: no slider; the line points, the sampled minutes, tiers, the rule and the two summary values.
         data = ex.reliability_data(conn)
-        check("reliability: every slider step is computed by src/eda.py (no new calculation)",
+        check("reliability: no slider, no 'minutes actually sampled' text and no ring on the page",
+              not at.get("select_slider") and not any(c.startswith("About ") for c in captions)
+              and "teal ring" not in " ".join(captions)
+              and not any(t.name == "Slider threshold" for t in ex.reliability_lines_fig(data).data))
+        check("reliability: every line point is a threshold computed by src/eda.py (no new calculation)",
               set(ex.RELIABILITY_STEPS) <= set(eda.STABILITY_THRESHOLDS) and ex.RELIABILITY_STEPS == (300, 400, 600, 900, 1200))
-        check("reliability: minutes actually sampled per step match the findings (380, 538, 721, 965, 1,293)",
-              {t: round(ex.sampled_minutes(data, t)) for t in ex.RELIABILITY_STEPS} == EDA_DOC["sampled"]
-              and ex.sampled_caption(data, 600) == "about 721 minutes actually sampled")
+        check("reliability: minutes actually sampled per threshold match the findings (380, 538, 721, 965, 1,293)",
+              {t: round(ex.sampled_minutes(data, t)) for t in ex.RELIABILITY_STEPS} == EDA_DOC["sampled"])
         at_600 = data["metrics"][data["metrics"]["threshold"] == 600].set_index("metric")
         reference = eda.metric_reliability(conn, 600).set_index("metric")
         check("reliability: the 16 metrics at 600 equal metric_reliability(600), tiers 4 high, 3 moderate, 9 low",
               len(at_600) == 16 and np.allclose(at_600.loc[reference.index, "r_full"], reference["r_full"])
               and (at_600.loc[reference.index, "tier"] == reference["tier"]).all()
               and at_600["tier"].value_counts().to_dict() == EDA_DOC["tiers_600"])
-        bars = ex.reliability_bars_fig(data, 600).data[0]
+        bar_figure = ex.reliability_bars_fig(data)
+        bars = bar_figure.data[0]
+        labelled = {label.split(" · ")[0]: value for label, value in zip(bars.y, bars.x)}
+        check("reliability bars: fixed at 600, titled 'Reliability at 600 minutes', values = metric_reliability(600)",
+              bar_figure.layout.xaxis.title.text == "Reliability at 600 minutes" and len(bars.x) == 16
+              and all(np.isclose(labelled[ex.metric_label(m)], reference.loc[m, "r_full"]) for m in reference.index))
         grey_bars = [label for label, colour in zip(bars.y, bars.marker.color) if colour == CHART["muted"]]
         check("reliability: xG and shots muted grey, labelled 'not used in the app'; the 14 in their group colours",
               sorted(grey_bars) == ["Shots · not used in the app", "xG · not used in the app"]
               and len(set(bars.marker.color) - {CHART["muted"]}) == 5)
+        bar_ok = all(f"Reliability {reference.loc[m, 'r_full']:.2f} · {reference.loc[m, 'tier']}" in text
+                     for m, text in zip([next(k for k in reference.index if ex.metric_label(k) == y.split(" · ")[0])
+                                         for y in bars.y], bars.text))
+        check("reliability bars: hovers are the metric and 'Reliability 0.72 · high', nothing else",
+              bar_ok and all(text.count("<br>") == 3 for text in bars.text)  # edge, name, reliability, edge
+              and not any(re.search(r"minutes|Threshold|draws", text) for text in bars.text))
         values = [f"{eda.reliability_at_minutes(conn, m)['mean_r_full'].iloc[0]:.2f}" for m in (600, 900)]
         overview = finding(conn, "threshold")
         check("reliability takeaway: 0.53 and 0.63 (reliability_at_minutes), the same as the Overview's finding",
@@ -1143,14 +1174,12 @@ def check_explore_sections(at) -> None:
               and (gains > 0).all() and max(eda.STABILITY_THRESHOLDS) == 1200)
         rule = ex.reliability_rule(data)
         means = eda.stability_mean_range(conn).set_index("threshold")["mean_r_full"]
-        lines = ex.reliability_lines_fig(data, 900)
+        lines = ex.reliability_lines_fig(data)
         mean_line = next(t for t in lines.data if t.name == "Mean of all 16 metrics")
         dashed = [shape for shape in lines.layout.shapes if shape.line.dash == "dash"]
         sampled_x = [round(ex.sampled_minutes(data, t)) for t in ex.RELIABILITY_STEPS]
         at_600_line = float(np.interp(600, np.asarray(mean_line.x, dtype=float), np.asarray(mean_line.y, dtype=float)))
         marker = next(t for t in lines.data if t.name == "Mean at 600 minutes")
-        ring = next(t for t in lines.data if t.name == "Slider threshold")
-        hovers = [text for trace in lines.data if trace.text for text in trace.text]
         check("reliability lines: x-axis is minutes actually sampled (380, 538, 721, 965, 1,293), one point per threshold",
               [round(x) for x in mean_line.x] == sampled_x == list(EDA_DOC["sampled"].values())
               and lines.layout.xaxis.title.text == "Minutes of data per player"
@@ -1161,15 +1190,27 @@ def check_explore_sections(at) -> None:
               and np.isclose(at_600_line, eda.reliability_at_minutes(conn, 600)["mean_r_full"].iloc[0])
               and f"{at_600_line:.2f}" == EDA_DOC["reliability_600"]
               and list(marker.x) == [600] and np.isclose(marker.y[0], at_600_line), f"{at_600_line:.4f}")
-        check("reliability lines: hovers name both ('Threshold 600 · about 721 minutes'); the ring sits on the slider's step",
-              any("Threshold 600 · about 721 minutes" in h for h in hovers)
-              and round(ring.x[0]) == 965 and np.isclose(ring.y[0], means[900]))
+        metric_hovers = [text for t in lines.data if t.mode == "lines" for text in t.text]
+        check("reliability lines: metric hovers are the metric, 'Reliability 0.72 · high' and 'About 721 minutes of data'",
+              len(metric_hovers) == 80
+              and all(re.search(r"Reliability \d\.\d\d · (high|moderate|low)\xa0", h) and
+                      re.search(r"About (380|538|721|965|1293) minutes of data", h) and h.count("<br>") == 4
+                      for h in metric_hovers)
+              and not any(re.search(r"Threshold|draws|sampled", h) for h in metric_hovers))
+        mean_hover = mean_line.text[list(ex.RELIABILITY_STEPS).index(600)]
+        check("reliability lines: mean hovers 'Mean of all 16 metrics', 'Reliability 0.58', 'About 721 minutes of data'",
+              "Mean of all 16 metrics" in mean_hover and f"Reliability {means[600]:.2f}\xa0" in mean_hover
+              and f"{means[600]:.2f}" == "0.58" and "About 721 minutes of data" in mean_hover
+              and all(h.count("<br>") == 4 and "Threshold" not in h and "draws" not in h for h in mean_line.text))
+        check("reliability lines: the white dot hovers 'Mean at 600 minutes', 'Reliability 0.53', nothing else",
+              "Mean at 600 minutes" in marker.text[0] and f"Reliability {EDA_DOC['reliability_600']}\xa0" in marker.text[0]
+              and marker.text[0].count("<br>") == 3 and "Between" not in marker.text[0])
         labels = {a.text: a for a in lines.layout.annotations}
-        check("reliability lines: the dotted tier lines labelled 'high 0.70' and 'low below 0.55', off the data (right margin)",
-              {"high 0.70", "low below 0.55"} <= set(labels) and labels["high 0.70"].y == 0.70
+        check("reliability lines: the dotted tier lines labelled 'high from 0.70' and 'low below 0.55', off the data",
+              {"high from 0.70", "low below 0.55"} <= set(labels) and labels["high from 0.70"].y == 0.70
               and labels["low below 0.55"].y == 0.55
               and all(labels[t].xref == "paper" and labels[t].x == 1 and labels[t].xanchor == "left"
-                      for t in ("high 0.70", "low below 0.55")))
+                      for t in ("high from 0.70", "low below 0.55")))
         check("reliability: the failed rule uses 0.577 and 0.067 (stability_mean_range) and the cutoff's cost",
               not rule["passed"] and f"{means[600]:.3f}" == EDA_DOC["rule_600"]
               and f"{means[900] - means[600]:.3f}" == EDA_DOC["rule_gain"]
@@ -1180,20 +1221,24 @@ def check_explore_sections(at) -> None:
         pooled, within = ex.correlation_matrices(conn)
         summary = ex.correlation_summary(pooled, within)
         found = (f"{summary['mean_pooled']:.2f}", f"{summary['mean_within']:.2f}", summary["stronger_pooled"], summary["pairs"])
-        check("correlations: mean |r| 0.33 pooled, 0.26 within, pooled stronger for 66 of 91",
-              found == EDA_DOC["correlation_summary"] and "0.33 pooled and 0.26 within" in texts["correlations"]
-              and "stronger for 66" in texts["correlations"] and "all 91 metric pairs" in texts["correlations"])
+        check("findings: mean |r| 0.33 pooled, 0.26 within, pooled stronger for 66 of 91 (eda's matrices)",
+              found == EDA_DOC["correlation_summary"])
+        check("correlations takeaway: 'Mixing positions can make two metrics look linked when they aren't, ...'",
+              texts["correlations"] == "Mixing positions can make two metrics look linked when they aren't, or hide "
+              "a link that is there." and texts["correlations"] in markdown)
         pairs_ok = all((ex.signed(p), ex.signed(w)) == EDA_DOC["pairs"][(a, b)] for (a, b) in EDA_DOC["pairs"]
                        for p, w in [eda._pair_correlations(conn, a, b, 600)])
         table = ex.pair_table(pooled, within)
         check("correlations: the four pairs equal _pair_correlations and the findings, and the table shows them",
-              pairs_ok and [tuple(r) for r in table[[ex.POOLED, ex.WITHIN]].to_numpy()] == list(EDA_DOC["pairs"].values()))
+              pairs_ok and [tuple(r) for r in table[[ex.POOLED, ex.WITHIN]].to_numpy()] == list(EDA_DOC["pairs"].values())
+              and all(f">{p}<" in html and f">{w}<" in html for p, w in EDA_DOC["pairs"].values()))
         heatmap = ex.correlation_fig(pooled, within, ex.WITHIN)
         scale = [c for _, c in heatmap.data[0].colorscale]
-        check("correlations: amber-white-teal scale from the theme, the sign-flip and hidden pairs outlined",
+        check("correlations: amber-white-teal scale from the theme, no outlines, no note under the table",
               scale == [CHART["diverging_negative"], CHART["diverging_midpoint"], CHART["diverging_positive"]]
-              and len(heatmap.layout.shapes) == 4 and np.allclose(np.nan_to_num(heatmap.data[0].z),
-                                                                     np.nan_to_num(within.to_numpy() - np.eye(14))))
+              and not heatmap.layout.shapes and not ex.correlation_fig(pooled, within, ex.POOLED).layout.shapes
+              and np.allclose(np.nan_to_num(heatmap.data[0].z), np.nan_to_num(within.to_numpy() - np.eye(14)))
+              and not any("Outlined" in c or "Spearman r over" in c for c in captions))
 
         # 5. Teams.
         check("teams takeaway: r 0.94, 0.71 without the extremes (team_level_correlations, the findings)",
@@ -1214,7 +1259,7 @@ def check_explore_sections(at) -> None:
                    f"({below['points']} points, {expected(below):.1f} expected).")
         check("teams caption: the largest positive and negative residuals from the drawn (points) line",
               np.allclose(np.asarray(drawn.y, dtype=float), fit["slope"] * np.asarray(drawn.x, dtype=float) + fit["intercept"])
-              and texts["teams_gaps"] == caption and caption in [c.value for c in at.caption]
+              and texts["teams_gaps"] == caption and caption in captions
               and (club_name(above["team"]), club_name(below["team"])) == EDA_DOC["teams_line"][:2]
               and (f"{expected(above):.1f}", f"{expected(below):.1f}") == EDA_DOC["teams_line"][2:], caption)
         figure = ex.team_fig(conn)
@@ -1258,9 +1303,15 @@ def check_explore_sections(at) -> None:
               and all(c in quality.index for c in plain_checks)
               and [int(quality.loc[c, "Count"]) for c in plain_checks] == [62, 0, 0, 81]
               and quality.loc[plain_checks[0], "Count"] == int(raw.loc[raw["check"].str.contains("zero passes"), "count"].iloc[0])
-              and quality.loc[plain_checks[3], "Count"] == int(overall["n_flags"])
               and "Season pass accuracy is computed" in quality.loc[plain_checks[0], "Treatment"],
               str([c for c in shown_checks if jargon.search(unescape(c))]))
+        outlier_row = quality.loc[plain_checks[3]]
+        check("data quality: the outlier row carries 81, 5% and 19% (outlier_table), with 'outliers', not 'flags'",
+              int(outlier_row["Count"]) == int(overall["n_flags"]) == int(EDA_DOC["outliers"][0])
+              and f"{found_outliers[1]} of outliers come from players with 600-900 minutes, who are {found_outliers[2]} "
+                  "of the 600+ pool" in outlier_row["Treatment"]
+              and not re.search(r"\bflags?\b", outlier_row["Treatment"])
+              and f"{found_outliers[1]} of outliers come from" in html, outlier_row["Treatment"])
         # The page never fails on wording: a falling mean or a leftover database name is only caught here.
         falling = {**data, "means": data["means"].assign(mean_r_full=data["means"]["mean_r_full"][::-1].to_numpy())}
         check("the page shows its text without raising (falling mean, leftover database name)",
@@ -1269,16 +1320,14 @@ def check_explore_sections(at) -> None:
         check("data quality takeaway: says the totals are checked when the database is built",
               "every metric total matches the raw events (checked when the database is built)" in texts["data_quality"])
         caveat_text = " ".join(ex.caveats(conn))
-        check("data quality: caveats on transfers (5), Pajor as a winger and xG with penalties",
-              f"{EDA_DOC['transfers']} players moved clubs" in caveat_text and ex.PAJOR_CAVEAT in caveat_text
+        subheaders = [h.value for h in at.subheader]
+        check("data quality: the subheading is 'Limitations' (not 'Caveats'), with transfers (5), Pajor and xG",
+              "Limitations" in subheaders and "Caveats" not in subheaders
+              and f"{EDA_DOC['transfers']} players moved clubs" in caveat_text and ex.PAJOR_CAVEAT in caveat_text
               and "npxG" in caveat_text and all(c in markdown for c in ex.caveats(conn)))
     conn.close()
 
-    # The slider and the toggle rerun without errors; the Overview's link scrolls to its section once.
-    at.select_slider(key="explore_threshold").set_value(900).run()
-    check("reliability slider at 900: no error, about 965 minutes actually sampled",
-          not at.exception and not at.error and any("About 965 minutes actually sampled" == c.value for c in at.caption))
-    at.select_slider(key="explore_threshold").set_value(600).run()
+    # The Overview's link scrolls to its section once.
     at.query_params["section"] = "correlations"
     at.run()
     scrolls = [c for c in at.get("bidi_component")

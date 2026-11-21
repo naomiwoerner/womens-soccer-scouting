@@ -24,7 +24,6 @@ from src.fit import DEFAULT_MIN_MINUTES, OUTFIELD_GROUPS, SEASON_COLUMNS
 from src.fit_finder import METRIC_CATEGORIES, SHORT_METRIC_NAMES
 from src.hover import colored, dot, pad_lines
 from src.metrics import METRICS
-from src.overview import FINDING_GROUP_NAMES
 from src.report import rank_texts
 from src.theme import CHART, COLORS, METRIC_GROUP_COLORS, style_figure
 
@@ -35,7 +34,7 @@ CATEGORY_OF = {metric: category for category, metrics in METRIC_CATEGORIES.items
 # Page sections in order: (id, heading). The id is the container key (section_<id>) and the
 # ?section= value the Overview's "Did you know?" link uses.
 SECTIONS = (
-    ("players", "Players"),
+    ("players", "Compare two metrics"),
     ("distributions", "Metric distributions"),
     ("reliability", "Reliability vs minutes"),
     ("correlations", "Correlations"),
@@ -63,8 +62,7 @@ NOT_IN_APP = ("xg", "shots")  # in the reliability analysis (and its means), not
 NOT_IN_APP_LABELS = {"xg": "xG", "shots": "Shots"}
 TIER_WORDS = {"high": "High", "moderate": "Moderate", "low": "Low"}
 
-# Correlations: the pairs docs/eda_findings.md (section 6) discusses. The first two are outlined on the heatmap.
-HIGHLIGHT_PAIRS = (("np_shots", "passes_completed"), ("key_passes", "passes_into_final_third"))
+# Correlations: the pairs docs/eda_findings.md (section 6) discusses, for the table beside the heatmap.
 PAIR_READINGS = (
     ("np_shots", "passes_completed",
      "The sign flips: strikers shoot more and pass less than center backs."),
@@ -102,6 +100,7 @@ PLAIN_TREATMENT = (
     ("and percentiles are rank-based and robust.", "and the rankings depend only on order, so one extreme value "
                                                    "cannot distort them."),
     ("Season completion % is computed", "Season pass accuracy is computed"),
+    (" of flags come from players", " of outliers come from players"),
 )
 # The same for the Check column, with "pass accuracy" as everywhere else in the app.
 PLAIN_CHECK = {
@@ -278,22 +277,23 @@ def sampled_minutes(data: dict[str, pd.DataFrame], threshold: int) -> float:
     return float(sampled.loc[threshold])
 
 
-def sampled_caption(data: dict[str, pd.DataFrame], threshold: int) -> str:
-    return f"about {sampled_minutes(data, threshold):.0f} minutes actually sampled"
+def _metric_name_line(metric: str) -> str:
+    """Return a hover's first line: the metric's group-colour dot and bold name."""
+    suffix = " (not used in the app)" if metric in NOT_IN_APP else ""
+    return f"{dot(metric_color(metric))} <b>{metric_label(metric)}{suffix}</b>"
 
 
-def _reliability_hover(row: pd.Series, minutes: float) -> str:
-    name = metric_label(row["metric"]) + (" (not used in the app)" if row["metric"] in NOT_IN_APP else "")
-    return pad_lines([
-        f"{dot(metric_color(row['metric']))} <b>{name}</b>",
-        f"Reliability {row['r_full']:.2f} · {TIER_WORDS[row['tier']].lower()}",
-        _secondary(f"{row['r_full_p10']:.2f} to {row['r_full_p90']:.2f} across random match draws"),
-        _secondary(f"Threshold {row['threshold']:,} (about {minutes:.0f} minutes sampled)"),
-    ])
+def _reliability_line(value: float, tier: str | None = None) -> str:
+    """Return "Reliability 0.72 · high" (two decimals; the tier only for a metric)."""
+    return f"Reliability {value:.2f}" + (f" · {TIER_WORDS[tier].lower()}" if tier else "")
+
+
+def _minutes_line(minutes: float) -> str:
+    return _secondary(f"About {minutes:.0f} minutes of data")
 
 
 def _tier_lines(fig: go.Figure, axis: str) -> None:
-    """Dashed lines at the tier bounds (0.55, 0.70), along x or y."""
+    """Dotted lines at the tier bounds (0.55, 0.70), along x or y."""
     for bound in (eda.MODERATE_RELIABILITY, eda.HIGH_RELIABILITY):
         line = {"color": CHART["axis_text"], "width": 1, "dash": "dot"}
         if axis == "x":
@@ -302,17 +302,11 @@ def _tier_lines(fig: go.Figure, axis: str) -> None:
             fig.add_hline(y=bound, line=line, layer="below")
 
 
-def _threshold_minutes(threshold: int, minutes: float) -> str:
-    """Return a hover line naming both: "Threshold 600 · about 721 minutes"."""
-    return f"Threshold {threshold:,} · about {minutes:.0f} minutes"
-
-
-def reliability_lines_fig(data: dict[str, pd.DataFrame], step: int) -> go.Figure:
+def reliability_lines_fig(data: dict[str, pd.DataFrame]) -> go.Figure:
     """Return reliability against the minutes of data actually sampled (2 x the median minutes per half; one point
-    per threshold): one thin line per metric (group colours, xG and shots grey), the mean of all 16 in deep teal
-    with the slider's threshold ringed in teal, and a dashed line at 600 actual minutes, where the mean reads
-    reliability_at_minutes(600). The x-axis is actual minutes, so the takeaway's 0.53 at 600 is what the chart
-    shows there (reliability_at_minutes interpolates linearly between these same points)."""
+    per threshold): one thin line per metric (group colours, xG and shots grey), the mean of all 16 in deep teal,
+    and a dashed line at 600 actual minutes with a white dot where the mean reads reliability_at_minutes(600)
+    (it interpolates linearly between these same points, so the chart and the takeaway agree)."""
     metrics = data["metrics"][data["metrics"]["threshold"].isin(RELIABILITY_STEPS)]
     means = data["means"][data["means"]["threshold"].isin(RELIABILITY_STEPS)].sort_values("threshold")
     sampled = data["sampled"].set_index("threshold")["sampled_minutes"]
@@ -323,13 +317,8 @@ def reliability_lines_fig(data: dict[str, pd.DataFrame], step: int) -> go.Figure
         fig.add_trace(go.Scatter(
             x=sampled.loc[rows["threshold"]].to_numpy(), y=rows["r_full"], mode="lines", name=metric_label(metric),
             line={"color": metric_color(metric), "width": 1.5}, opacity=0.7,
-            text=[pad_lines([
-                f"{dot(metric_color(metric))} <b>{metric_label(metric)}"
-                f"{' (not used in the app)' if metric in NOT_IN_APP else ''}</b>",
-                f"Reliability {row['r_full']:.2f} · {TIER_WORDS[row['tier']].lower()}",
-                _secondary(f"{row['r_full_p10']:.2f} to {row['r_full_p90']:.2f} across random match draws"),
-                _secondary(_threshold_minutes(row["threshold"], sampled.loc[row["threshold"]])),
-            ]) for _, row in rows.iterrows()],
+            text=[pad_lines([_metric_name_line(metric), _reliability_line(row["r_full"], row["tier"]),
+                             _minutes_line(sampled.loc[row["threshold"]])]) for _, row in rows.iterrows()],
             hovertemplate="%{text}<extra></extra>", hoverlabel={"bordercolor": metric_color(metric)},
         ))
     mean_x = sampled.loc[means["threshold"]].to_numpy()
@@ -337,36 +326,24 @@ def reliability_lines_fig(data: dict[str, pd.DataFrame], step: int) -> go.Figure
         x=mean_x, y=means["mean_r_full"], mode="lines+markers", name="Mean of all 16 metrics",
         line={"color": CHART["dark"], "width": 3}, marker={"size": 8, "color": CHART["dark"],
                                                           "line": {"color": "#FFFFFF", "width": 2}},
-        text=[pad_lines(["<b>Mean of all 16 metrics</b>", f"Reliability {row['mean_r_full']:.3f}",
-                         _secondary(f"{row['p10']:.2f} to {row['p90']:.2f} across random match draws"),
-                         _secondary(_threshold_minutes(row["threshold"], sampled.loc[row["threshold"]]))])
-              for _, row in means.iterrows()],
+        text=[pad_lines(["<b>Mean of all 16 metrics</b>", _reliability_line(row["mean_r_full"]),
+                         _minutes_line(sampled.loc[row["threshold"]])]) for _, row in means.iterrows()],
         hovertemplate="%{text}<extra></extra>",
     ))
-    chosen = means[means["threshold"] == step].iloc[0]
-    fig.add_trace(go.Scatter(  # the slider's threshold: a teal ring on the mean, no second vertical line
-        x=[sampled.loc[step]], y=[chosen["mean_r_full"]], mode="markers", name="Slider threshold",
-        marker={"size": 16, "color": "rgba(0,0,0,0)", "line": {"color": CHART["primary"], "width": 2.5}},
-        hoverinfo="skip",
-    ))
     at_minimum = float(np.interp(DEFAULT_MIN_MINUTES, mean_x, means["mean_r_full"]))
-    thresholds = means["threshold"].to_numpy()
-    below = int(thresholds[mean_x <= DEFAULT_MIN_MINUTES].max(initial=thresholds[0]))
-    above = int(thresholds[mean_x >= DEFAULT_MIN_MINUTES].min(initial=thresholds[-1]))
     fig.add_vline(x=DEFAULT_MIN_MINUTES, line={"color": CHART["dark"], "width": 1.5, "dash": "dash"},
                   annotation={"text": f"{DEFAULT_MIN_MINUTES}: the app's minimum", "font": {"size": 11,
                               "color": CHART["dark"]}, "yanchor": "bottom"}, annotation_position="top right")
     fig.add_trace(go.Scatter(  # where the dashed line meets the mean: the takeaway's value
         x=[DEFAULT_MIN_MINUTES], y=[at_minimum], mode="markers", name="Mean at 600 minutes",
         marker={"size": 7, "color": "#FFFFFF", "line": {"color": CHART["dark"], "width": 2}},
-        text=[pad_lines([f"<b>Mean at {DEFAULT_MIN_MINUTES} minutes of data</b>", f"Reliability {at_minimum:.2f}",
-                         _secondary(f"Between the thresholds {below:,} and {above:,}")])],
+        text=[pad_lines([f"<b>Mean at {DEFAULT_MIN_MINUTES} minutes</b>", _reliability_line(at_minimum)])],
         hovertemplate="%{text}<extra></extra>",
     ))
     first = means.iloc[0]
     fig.add_annotation(x=mean_x[0], y=first["mean_r_full"], text="Mean", showarrow=False, xanchor="right",
                        xshift=-8, font={"size": 12, "color": CHART["dark"]})
-    for bound, text in ((eda.HIGH_RELIABILITY, f"high {eda.HIGH_RELIABILITY:.2f}"),
+    for bound, text in ((eda.HIGH_RELIABILITY, f"high from {eda.HIGH_RELIABILITY:.2f}"),
                         (eda.MODERATE_RELIABILITY, f"low below {eda.MODERATE_RELIABILITY:.2f}")):
         fig.add_annotation(x=1, xref="paper", xanchor="left", xshift=6, y=bound, text=text, showarrow=False,
                            font={"size": 10, "color": CHART["axis_text"]})
@@ -374,14 +351,14 @@ def reliability_lines_fig(data: dict[str, pd.DataFrame], step: int) -> go.Figure
                       dragmode=False)
     fig.update_xaxes(range=[250, 1350], dtick=200, tickformat=",", showgrid=False)
     fig.update_yaxes(range=[0, 1], dtick=0.2, showgrid=True)
-    return _finish(fig, 440, {"l": 8, "r": 84, "t": 32, "b": 8})
+    return _finish(fig, 440, {"l": 8, "r": 96, "t": 32, "b": 8})
 
 
-def reliability_bars_fig(data: dict[str, pd.DataFrame], step: int) -> go.Figure:
-    """Return every metric's reliability at one threshold as bars (best on top) in its group colour (xG and
-    shots grey, "not used in the app"), the 10-90% range of draws as whiskers and the three tiers marked."""
-    rows = data["metrics"][data["metrics"]["threshold"] == step].sort_values("r_full")
-    minutes = sampled_minutes(data, step)
+def reliability_bars_fig(data: dict[str, pd.DataFrame]) -> go.Figure:
+    """Return every metric's reliability at the 600 threshold (the app's minimum) as bars, best on top, in its
+    group colour (xG and shots grey, "not used in the app"), the 10-90% range of draws as whiskers and the three
+    tiers marked."""
+    rows = data["metrics"][data["metrics"]["threshold"] == DEFAULT_MIN_MINUTES].sort_values("r_full")
     labels = [f"{metric_label(m)} · not used in the app" if m in NOT_IN_APP else metric_label(m)
               for m in rows["metric"]]
     colors = [metric_color(m) for m in rows["metric"]]
@@ -390,7 +367,8 @@ def reliability_bars_fig(data: dict[str, pd.DataFrame], step: int) -> go.Figure:
         error_x={"type": "data", "symmetric": False, "array": rows["r_full_p90"] - rows["r_full"],
                  "arrayminus": rows["r_full"] - rows["r_full_p10"], "color": CHART["axis_text"],
                  "thickness": 1, "width": 3},
-        text=[_reliability_hover(row, minutes) for _, row in rows.iterrows()],
+        text=[pad_lines([_metric_name_line(row["metric"]), _reliability_line(row["r_full"], row["tier"])])
+              for _, row in rows.iterrows()],
         hovertemplate="%{text}<extra></extra>", textposition="none", hoverlabel={"bordercolor": colors},
     ))
     _tier_lines(fig, "x")
@@ -399,7 +377,7 @@ def reliability_bars_fig(data: dict[str, pd.DataFrame], step: int) -> go.Figure:
                     ((eda.HIGH_RELIABILITY + 1) / 2, "High")):
         fig.add_annotation(x=x, y=1, yref="paper", yanchor="bottom", text=text, showarrow=False,
                            font={"size": 11, "color": CHART["axis_text"]})
-    fig.update_layout(showlegend=False, xaxis_title=f"Reliability at the {step:,} threshold", bargap=0.3,
+    fig.update_layout(showlegend=False, xaxis_title=f"Reliability at {DEFAULT_MIN_MINUTES} minutes", bargap=0.3,
                       dragmode=False)
     fig.update_xaxes(range=[0, 1], dtick=0.2, showgrid=True)
     fig.update_yaxes(showgrid=False, automargin=True)
@@ -445,8 +423,7 @@ def pair_table(pooled: pd.DataFrame, within: pd.DataFrame) -> pd.DataFrame:
 
 
 def correlation_fig(pooled: pd.DataFrame, within: pd.DataFrame, scope: str) -> go.Figure:
-    """Return the heatmap of one scope (amber negative, white 0, teal positive); the hover shows both r values,
-    and the pairs whose sign flips or that pooling hides are outlined in deep teal."""
+    """Return the heatmap of one scope (amber negative, white 0, teal positive); the hover shows both r values."""
     shown = pooled if scope == POOLED else within
     labels = [SHORT_METRIC_NAMES[m] for m in METRIC_ORDER]
     z = shown.to_numpy(copy=True)
@@ -463,11 +440,6 @@ def correlation_fig(pooled: pd.DataFrame, within: pd.DataFrame, scope: str) -> g
         colorbar={"title": {"text": "r", "side": "top"}, "outlinewidth": 0, "thickness": 10, "len": 0.6,
                   "tickvals": [-1, -0.5, 0, 0.5, 1], "ticktext": ["−1", "−0.5", "0", "0.5", "1"]},
     ))
-    for a, b in HIGHLIGHT_PAIRS:
-        i, j = METRIC_ORDER.index(a), METRIC_ORDER.index(b)
-        for row, col in ((i, j), (j, i)):
-            fig.add_shape(type="rect", x0=col - 0.5, x1=col + 0.5, y0=row - 0.5, y1=row + 0.5,
-                          line={"color": CHART["dark"], "width": 2.5})
     fig.update_layout(plot_bgcolor="#FFFFFF", dragmode=False)
     fig.update_xaxes(tickangle=-45, showgrid=False, automargin=True)
     fig.update_yaxes(autorange="reversed", showgrid=False, automargin=True)
@@ -576,26 +548,19 @@ def caveats(conn: sqlite3.Connection) -> list[str]:
     ]
 
 
-# --- Takeaways (one sentence above each chart) -----------------------------------------------
+# --- Takeaways (one sentence above a section's chart; Compare two metrics and Distributions have none) ----
+CORRELATIONS_TAKEAWAY = ("Mixing positions can make two metrics look linked when they aren't, or hide a link "
+                         "that is there.")
+
 def takeaways(conn: sqlite3.Connection, data: dict[str, pd.DataFrame] | None = None) -> dict[str, str]:
     """Return each section's one-sentence takeaway (and the reliability section's "why 600" line), worded
     from docs/eda_findings.md and eda_insights, with every number computed by the src/eda.py functions."""
     data = data or reliability_data(conn)
-    stats = eda.descriptive_stats(conn, min_minutes=DEFAULT_MIN_MINUTES)
-    progressive = stats[stats["metric"] == "progressive_passes"].nlargest(2, "median")
-    first, second = progressive.iloc[0], progressive.iloc[1]
-
-    _, outliers = eda.outlier_table(conn)
-    overall = outliers[outliers["metric"] == "ALL"].iloc[0]
-
     at_600 = eda.reliability_at_minutes(conn, DEFAULT_MIN_MINUTES)["mean_r_full"].iloc[0]
     at_900 = eda.reliability_at_minutes(conn, eda.COMPARISON_CUTOFF)["mean_r_full"].iloc[0]
     rule = reliability_rule(data)
     counts = eda.minutes_threshold_table(conn, (DEFAULT_MIN_MINUTES, eda.COMPARISON_CUTOFF))
     current, stricter = counts.iloc[0], counts.iloc[1]
-
-    pooled, within = correlation_matrices(conn)
-    summary = correlation_summary(pooled, within)
 
     points = eda.team_level_correlations(conn).set_index("relationship").loc["npxg_difference vs points"]
     teams = team_fit(conn)
@@ -608,18 +573,6 @@ def takeaways(conn: sqlite3.Connection, data: dict[str, pd.DataFrame] | None = N
     top_threshold = int(data["means"]["threshold"].max())
 
     return {
-        "players": (
-            f"Positions differ a lot, so every rank is within the position group: median npxG per 90 is "
-            f"{eda._group_median(stats, eda.STRIKER, 'npxg'):.2f} for strikers and "
-            f"{eda._group_median(stats, eda.CENTER_BACK, 'npxg'):.2f} for center backs, and "
-            f"{FINDING_GROUP_NAMES[first['position_group']]} ({first['median']:.2f}) and "
-            f"{FINDING_GROUP_NAMES[second['position_group']]} ({second['median']:.2f}) make the most "
-            "progressive passes."),
-        "distributions": (
-            f"{int(overall['n_flags'])} values lie far from the rest of their group (beyond "
-            f"{eda.OUTLIER_IQR_MULTIPLE} × IQR); they are kept, because only {overall['share_600_900']:.0%} come from "
-            f"players with {DEFAULT_MIN_MINUTES}–{eda.OUTLIER_MINUTES_BAND} minutes, who are "
-            f"{overall['pool_share_600_900']:.0%} of the pool."),
         "reliability": (
             f"Metrics get more dependable with more minutes and keep rising up to {top_threshold:,} minutes: "
             f"mean reliability is {at_600:.2f} "
@@ -634,11 +587,7 @@ def takeaways(conn: sqlite3.Connection, data: dict[str, pd.DataFrame] | None = N
             f"{current['total'] - stricter['total']} of {current['total']} players, including "
             f"{current[eda.STRIKER] - stricter[eda.STRIKER]} of {current[eda.STRIKER]} strikers, so the app "
             "marks the less dependable metrics instead."),
-        "correlations": (
-            f"Mixing positions distorts correlations: across all {summary['pairs']} metric pairs the average "
-            f"strength is {summary['mean_pooled']:.2f} pooled and {summary['mean_within']:.2f} within positions "
-            f"(pooled is stronger for {summary['stronger_pooled']}), and for some pairs the sign flips or a link "
-            "disappears."),
+        "correlations": CORRELATIONS_TAKEAWAY,
         "teams": (
             f"Chance quality tracks results: across the {len(teams)} clubs, npxG difference and points have "
             f"r = {signed(points['pearson_r'])}, but the extreme clubs drive much of it (r = {signed(middle_r)} "

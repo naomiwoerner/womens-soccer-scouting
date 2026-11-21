@@ -27,7 +27,6 @@ from src.explore import (
     ALL_POSITIONS,
     METRIC_ORDER,
     POOLED,
-    RELIABILITY_STEPS,
     SECTION_IDS,
     SECTIONS,
     clicked_player_id,
@@ -38,7 +37,6 @@ from src.explore import (
     players_scatter_fig,
     reliability_bars_fig,
     reliability_lines_fig,
-    sampled_caption,
 )
 from src.fit import DEFAULT_MIN_MINUTES, OUTFIELD_GROUPS, SEASON_COLUMNS
 from src.fit_finder import SHORT_METRIC_NAMES
@@ -74,7 +72,7 @@ def section(section_id: str, takeaway_key: str | None = None):
 
 
 def players() -> None:
-    with section("players", "players"), st.container(border=True, key="panel_explore_players"):
+    with section("players"), st.container(border=True, key="panel_explore_players"):
         x_column, y_column, group_column = st.columns(3)
         x_metric = x_column.selectbox("Horizontal axis", METRIC_ORDER, index=METRIC_ORDER.index("npxg"),
                                       format_func=metric_name, key="explore_x")
@@ -82,8 +80,7 @@ def players() -> None:
         default_y = "progressive_passes" if "progressive_passes" in y_options else y_options[0]
         y_metric = y_column.selectbox("Vertical axis", y_options, index=y_options.index(default_y),
                                       format_func=metric_name, key="explore_y")
-        group = group_column.selectbox("Position", POSITIONS, index=POSITIONS.index("Striker"),
-                                       key="explore_scatter_group")
+        group = group_column.selectbox("Position", POSITIONS, index=0, key="explore_scatter_group")
         event = st.plotly_chart(players_scatter_fig(explore_points(), x_metric, y_metric, group), width="stretch",
                                 config=CHART_CONFIG, on_select="rerun", selection_mode="points",
                                 key="explore_scatter")
@@ -93,12 +90,11 @@ def players() -> None:
 
 
 def distributions() -> None:
-    with section("distributions", "distributions"), st.container(border=True, key="panel_explore_distributions"):
+    with section("distributions"), st.container(border=True, key="panel_explore_distributions"):
         metric_column, group_column, _ = st.columns(3)
         metric = metric_column.selectbox("Metric", METRIC_ORDER, index=METRIC_ORDER.index("progressive_passes"),
                                          format_func=metric_name, key="explore_distribution_metric")
-        group = group_column.selectbox("Position", POSITIONS, index=POSITIONS.index("Full Back/Wing Back"),
-                                       key="explore_distribution_group")
+        group = group_column.selectbox("Position", POSITIONS, index=0, key="explore_distribution_group")
         event = st.plotly_chart(explore_distribution(metric, group), width="stretch", config=CHART_CONFIG,
                                 on_select="rerun", selection_mode="points", key="explore_distribution")
         st.caption("The box spans the middle half of each group, the line is its median; dots are players. "
@@ -109,17 +105,13 @@ def distributions() -> None:
 def reliability() -> None:
     data = explore_reliability()
     with section("reliability", "reliability"), st.container(border=True, key="panel_explore_reliability"):
-        slider_column, minutes_column = st.columns([2, 3], vertical_alignment="bottom")
-        step = slider_column.select_slider("Minutes threshold", RELIABILITY_STEPS, value=DEFAULT_MIN_MINUTES,
-                                           format_func=lambda t: f"{t:,}", key="explore_threshold")
-        minutes_column.caption(sampled_caption(data, step).capitalize())
         lines_column, bars_column = st.columns(2, gap="medium")
         with lines_column:
-            st.plotly_chart(reliability_lines_fig(data, step), width="stretch", config=CHART_CONFIG,
+            st.plotly_chart(reliability_lines_fig(data), width="stretch", config=CHART_CONFIG,
                             key="explore_reliability_lines")
-            st.caption("One line per metric in its group colour; deep teal is the mean of all 16, the teal ring the slider's threshold.")
+            st.caption("One line per metric in its group colour; deep teal is the mean of all 16.")
         with bars_column:
-            st.plotly_chart(reliability_bars_fig(data, step), width="stretch", config=CHART_CONFIG,
+            st.plotly_chart(reliability_bars_fig(data), width="stretch", config=CHART_CONFIG,
                             key="explore_reliability_bars")
             st.caption("Whiskers: 10–90% of 200 random match draws. Tiers: high from 0.70, low below 0.55.")
         note(explore_takeaways()["why_600"])
@@ -136,8 +128,6 @@ def correlations() -> None:
                             key="explore_heatmap")
         with table_column:
             st.html(pair_table_html(pooled, within))
-            st.caption("Outlined on the heatmap: the first two pairs, where the sign flips or pooling hides "
-                       "the link. Spearman r over the 14 metrics; hover a cell for both values.")
 
 
 def teams() -> None:
@@ -150,7 +140,7 @@ def data_quality() -> None:
     table, notes = explore_data_quality()
     with section("data_quality", "data_quality"), st.container(border=True, key="panel_explore_quality"):
         st.html(data_quality_html(table))
-        st.subheader("Caveats", anchor=False)
+        st.subheader("Limitations", anchor=False)
         st.markdown("\n".join(f"- {text}" for text in notes))
 
 
