@@ -117,7 +117,7 @@ def reliability() -> None:
         with lines_column:
             st.plotly_chart(reliability_lines_fig(data, step), width="stretch", config=CHART_CONFIG,
                             key="explore_reliability_lines")
-            st.caption("One line per metric in its group colour; deep teal is the mean of all 16.")
+            st.caption("One line per metric in its group colour; deep teal is the mean of all 16, the teal ring the slider's threshold.")
         with bars_column:
             st.plotly_chart(reliability_bars_fig(data, step), width="stretch", config=CHART_CONFIG,
                             key="explore_reliability_bars")

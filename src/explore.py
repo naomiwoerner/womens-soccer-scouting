@@ -302,46 +302,79 @@ def _tier_lines(fig: go.Figure, axis: str) -> None:
             fig.add_hline(y=bound, line=line, layer="below")
 
 
+def _threshold_minutes(threshold: int, minutes: float) -> str:
+    """Return a hover line naming both: "Threshold 600 · about 721 minutes"."""
+    return f"Threshold {threshold:,} · about {minutes:.0f} minutes"
+
+
 def reliability_lines_fig(data: dict[str, pd.DataFrame], step: int) -> go.Figure:
-    """Return reliability against the minutes threshold: one thin line per metric (group colours, xG and
-    shots grey), the mean of all 16 in deep teal, a dashed marker at 600 and a teal one at the chosen step."""
+    """Return reliability against the minutes of data actually sampled (2 x the median minutes per half; one point
+    per threshold): one thin line per metric (group colours, xG and shots grey), the mean of all 16 in deep teal
+    with the slider's threshold ringed in teal, and a dashed line at 600 actual minutes, where the mean reads
+    reliability_at_minutes(600). The x-axis is actual minutes, so the takeaway's 0.53 at 600 is what the chart
+    shows there (reliability_at_minutes interpolates linearly between these same points)."""
     metrics = data["metrics"][data["metrics"]["threshold"].isin(RELIABILITY_STEPS)]
-    means = data["means"][data["means"]["threshold"].isin(RELIABILITY_STEPS)]
+    means = data["means"][data["means"]["threshold"].isin(RELIABILITY_STEPS)].sort_values("threshold")
     sampled = data["sampled"].set_index("threshold")["sampled_minutes"]
     fig = go.Figure()
     _tier_lines(fig, "y")
     for metric, rows in metrics.groupby("metric", sort=False):
+        rows = rows.sort_values("threshold")
         fig.add_trace(go.Scatter(
-            x=rows["threshold"], y=rows["r_full"], mode="lines", name=metric_label(metric),
+            x=sampled.loc[rows["threshold"]].to_numpy(), y=rows["r_full"], mode="lines", name=metric_label(metric),
             line={"color": metric_color(metric), "width": 1.5}, opacity=0.7,
-            text=[_reliability_hover(row, sampled.loc[row["threshold"]]) for _, row in rows.iterrows()],
+            text=[pad_lines([
+                f"{dot(metric_color(metric))} <b>{metric_label(metric)}"
+                f"{' (not used in the app)' if metric in NOT_IN_APP else ''}</b>",
+                f"Reliability {row['r_full']:.2f} · {TIER_WORDS[row['tier']].lower()}",
+                _secondary(f"{row['r_full_p10']:.2f} to {row['r_full_p90']:.2f} across random match draws"),
+                _secondary(_threshold_minutes(row["threshold"], sampled.loc[row["threshold"]])),
+            ]) for _, row in rows.iterrows()],
             hovertemplate="%{text}<extra></extra>", hoverlabel={"bordercolor": metric_color(metric)},
         ))
+    mean_x = sampled.loc[means["threshold"]].to_numpy()
     fig.add_trace(go.Scatter(
-        x=means["threshold"], y=means["mean_r_full"], mode="lines+markers", name="Mean of all 16 metrics",
+        x=mean_x, y=means["mean_r_full"], mode="lines+markers", name="Mean of all 16 metrics",
         line={"color": CHART["dark"], "width": 3}, marker={"size": 8, "color": CHART["dark"],
                                                           "line": {"color": "#FFFFFF", "width": 2}},
-        text=[pad_lines([f"<b>Mean of all 16 metrics</b>", f"Reliability {row['mean_r_full']:.3f}",
+        text=[pad_lines(["<b>Mean of all 16 metrics</b>", f"Reliability {row['mean_r_full']:.3f}",
                          _secondary(f"{row['p10']:.2f} to {row['p90']:.2f} across random match draws"),
-                         _secondary(f"Threshold {row['threshold']:,} (about {sampled.loc[row['threshold']]:.0f} "
-                                    "minutes sampled)")]) for _, row in means.iterrows()],
+                         _secondary(_threshold_minutes(row["threshold"], sampled.loc[row["threshold"]]))])
+              for _, row in means.iterrows()],
         hovertemplate="%{text}<extra></extra>",
     ))
+    chosen = means[means["threshold"] == step].iloc[0]
+    fig.add_trace(go.Scatter(  # the slider's threshold: a teal ring on the mean, no second vertical line
+        x=[sampled.loc[step]], y=[chosen["mean_r_full"]], mode="markers", name="Slider threshold",
+        marker={"size": 16, "color": "rgba(0,0,0,0)", "line": {"color": CHART["primary"], "width": 2.5}},
+        hoverinfo="skip",
+    ))
+    at_minimum = float(np.interp(DEFAULT_MIN_MINUTES, mean_x, means["mean_r_full"]))
+    thresholds = means["threshold"].to_numpy()
+    below = int(thresholds[mean_x <= DEFAULT_MIN_MINUTES].max(initial=thresholds[0]))
+    above = int(thresholds[mean_x >= DEFAULT_MIN_MINUTES].min(initial=thresholds[-1]))
     fig.add_vline(x=DEFAULT_MIN_MINUTES, line={"color": CHART["dark"], "width": 1.5, "dash": "dash"},
                   annotation={"text": f"{DEFAULT_MIN_MINUTES}: the app's minimum", "font": {"size": 11,
                               "color": CHART["dark"]}, "yanchor": "bottom"}, annotation_position="top right")
-    if step != DEFAULT_MIN_MINUTES:
-        fig.add_vline(x=step, line={"color": CHART["primary"], "width": 2},
-                      annotation={"text": f"{step:,}", "font": {"size": 11, "color": CHART["primary"]},
-                                  "yanchor": "bottom"}, annotation_position="top left")
-    last = means.iloc[-1]
-    fig.add_annotation(x=last["threshold"], y=last["mean_r_full"], text="Mean", showarrow=False, xanchor="left",
-                       xshift=8, font={"size": 12, "color": CHART["dark"]})
-    fig.update_layout(showlegend=False, xaxis_title="Minutes threshold", yaxis_title="Reliability", dragmode=False)
-    fig.update_xaxes(tickvals=list(RELIABILITY_STEPS), ticktext=[f"{t:,}" for t in RELIABILITY_STEPS],
-                     range=[250, 1290], showgrid=False)
+    fig.add_trace(go.Scatter(  # where the dashed line meets the mean: the takeaway's value
+        x=[DEFAULT_MIN_MINUTES], y=[at_minimum], mode="markers", name="Mean at 600 minutes",
+        marker={"size": 7, "color": "#FFFFFF", "line": {"color": CHART["dark"], "width": 2}},
+        text=[pad_lines([f"<b>Mean at {DEFAULT_MIN_MINUTES} minutes of data</b>", f"Reliability {at_minimum:.2f}",
+                         _secondary(f"Between the thresholds {below:,} and {above:,}")])],
+        hovertemplate="%{text}<extra></extra>",
+    ))
+    first = means.iloc[0]
+    fig.add_annotation(x=mean_x[0], y=first["mean_r_full"], text="Mean", showarrow=False, xanchor="right",
+                       xshift=-8, font={"size": 12, "color": CHART["dark"]})
+    for bound, text in ((eda.HIGH_RELIABILITY, f"high {eda.HIGH_RELIABILITY:.2f}"),
+                        (eda.MODERATE_RELIABILITY, f"low below {eda.MODERATE_RELIABILITY:.2f}")):
+        fig.add_annotation(x=1, xref="paper", xanchor="left", xshift=6, y=bound, text=text, showarrow=False,
+                           font={"size": 10, "color": CHART["axis_text"]})
+    fig.update_layout(showlegend=False, xaxis_title="Minutes of data per player", yaxis_title="Reliability",
+                      dragmode=False)
+    fig.update_xaxes(range=[250, 1350], dtick=200, tickformat=",", showgrid=False)
     fig.update_yaxes(range=[0, 1], dtick=0.2, showgrid=True)
-    return _finish(fig, 440, {"l": 8, "r": 40, "t": 32, "b": 8})
+    return _finish(fig, 440, {"l": 8, "r": 84, "t": 32, "b": 8})
 
 
 def reliability_bars_fig(data: dict[str, pd.DataFrame], step: int) -> go.Figure:

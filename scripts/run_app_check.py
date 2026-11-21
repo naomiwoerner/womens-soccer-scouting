@@ -1143,6 +1143,33 @@ def check_explore_sections(at) -> None:
               and (gains > 0).all() and max(eda.STABILITY_THRESHOLDS) == 1200)
         rule = ex.reliability_rule(data)
         means = eda.stability_mean_range(conn).set_index("threshold")["mean_r_full"]
+        lines = ex.reliability_lines_fig(data, 900)
+        mean_line = next(t for t in lines.data if t.name == "Mean of all 16 metrics")
+        dashed = [shape for shape in lines.layout.shapes if shape.line.dash == "dash"]
+        sampled_x = [round(ex.sampled_minutes(data, t)) for t in ex.RELIABILITY_STEPS]
+        at_600_line = float(np.interp(600, np.asarray(mean_line.x, dtype=float), np.asarray(mean_line.y, dtype=float)))
+        marker = next(t for t in lines.data if t.name == "Mean at 600 minutes")
+        ring = next(t for t in lines.data if t.name == "Slider threshold")
+        hovers = [text for trace in lines.data if trace.text for text in trace.text]
+        check("reliability lines: x-axis is minutes actually sampled (380, 538, 721, 965, 1,293), one point per threshold",
+              [round(x) for x in mean_line.x] == sampled_x == list(EDA_DOC["sampled"].values())
+              and lines.layout.xaxis.title.text == "Minutes of data per player"
+              and all(len(t.x) == 5 for t in lines.data if t.mode == "lines"))
+        check("reliability lines: the dashed line at 600 actual minutes, where the mean reads reliability_at_minutes(600) = 0.53",
+              len(dashed) == 1 and dashed[0].x0 == dashed[0].x1 == 600
+              and any(a.text == "600: the app's minimum" for a in lines.layout.annotations)
+              and np.isclose(at_600_line, eda.reliability_at_minutes(conn, 600)["mean_r_full"].iloc[0])
+              and f"{at_600_line:.2f}" == EDA_DOC["reliability_600"]
+              and list(marker.x) == [600] and np.isclose(marker.y[0], at_600_line), f"{at_600_line:.4f}")
+        check("reliability lines: hovers name both ('Threshold 600 · about 721 minutes'); the ring sits on the slider's step",
+              any("Threshold 600 · about 721 minutes" in h for h in hovers)
+              and round(ring.x[0]) == 965 and np.isclose(ring.y[0], means[900]))
+        labels = {a.text: a for a in lines.layout.annotations}
+        check("reliability lines: the dotted tier lines labelled 'high 0.70' and 'low below 0.55', off the data (right margin)",
+              {"high 0.70", "low below 0.55"} <= set(labels) and labels["high 0.70"].y == 0.70
+              and labels["low below 0.55"].y == 0.55
+              and all(labels[t].xref == "paper" and labels[t].x == 1 and labels[t].xanchor == "left"
+                      for t in ("high 0.70", "low below 0.55")))
         check("reliability: the failed rule uses 0.577 and 0.067 (stability_mean_range) and the cutoff's cost",
               not rule["passed"] and f"{means[600]:.3f}" == EDA_DOC["rule_600"]
               and f"{means[900] - means[600]:.3f}" == EDA_DOC["rule_gain"]
