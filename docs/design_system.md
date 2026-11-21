@@ -82,6 +82,7 @@ Use fit_badge(), level_badge() and status_badge() from src/theme.py; never hand-
 - Ring labels (below / around the middle / above) stay small and off the data.
 - **Hover boxes** (all charts): white background, Inter, a thin border (#DCE3E1, or the metric's group colour where a metric is shown), a little padding (src/hover.py: Plotly has no padding setting). Metric hovers (pizza, radar): group-colour dot and bold name; value per 90 minutes; rank "#7 of 23 strikers"; the level in its colour (green above, grey around the middle, amber below); for less dependable metrics a grey "varies a lot over one season". On the radar the player's name comes first in her line colour. Never percentiles.
 - Season chart: teal bars, dashed deep-teal average line with the label clear of the line, filled dots for goals, outlined dots for assists, empty circles in the club color for matches she missed (teal, or terracotta for a second club); a legend on the chart explains every marker.
+- Correlation heatmaps (Explore the data): a diverging scale from amber #8E5D14 (negative) through white (0) to teal #12808A (positive), CHART diverging_*; highlighted cells get a deep teal outline.
 - Pitch: deep teal tactics board (#0E3B43 with #11434C mowing stripes), muted #5E8A90 markings, dashed zone outlines (#2C5C64), labels #B8D6D8, selected zone teal #12808A with a white label and the group size.
 
 ## Avoid
