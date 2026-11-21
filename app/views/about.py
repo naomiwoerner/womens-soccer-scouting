@@ -10,6 +10,7 @@ import streamlit as st
 
 from app.shared import get_connection, reliability_tiers
 from src import llm
+from src.eda import HIGH_RELIABILITY, MODERATE_RELIABILITY
 from src.fit import DEFAULT_MIN_MINUTES, GROUP_LABELS, OUTFIELD_GROUPS, rank_text
 from src.fit_finder import (
     CHANCE_QUALITY_NOTE,
@@ -21,7 +22,16 @@ from src.fit_finder import (
 from src.wording import LESS_DEPENDABLE_BADGE, LEVEL_ABOVE, LEVEL_BELOW, LEVEL_MIDDLE
 
 logger = logging.getLogger(__name__)
-TIER_LABELS = {"high": "High", "moderate": "Moderate", "low": f"Lower (marked \"{LESS_DEPENDABLE_BADGE}\")"}
+TIER_LABELS = {
+    "high": f"High (from {HIGH_RELIABILITY:.2f})",
+    "moderate": f"Moderate ({MODERATE_RELIABILITY:.2f} to {HIGH_RELIABILITY:.2f})",
+    "low": f"Lower (below {MODERATE_RELIABILITY:.2f}, marked \"{LESS_DEPENDABLE_BADGE}\")",
+}
+GOALS_TEXT = ("Goals and assists are shown on the player cards and profiles, but they are not used in the fit score: "
+              "over one season they depend a lot on luck. **npxG** is the main measure of goal threat.")
+ASSISTS_TEXT = ("Assists follow StatsBomb's definition: the pass that directly sets up the goal-scoring shot, from "
+                "the event data.")
+RELIABILITY_LINK = "Reliability against minutes in Explore the data →"
 
 
 def counts() -> dict[str, int]:
@@ -58,9 +68,9 @@ def render() -> None:
     )
     st.markdown(
         "Every statistic is **per 90 minutes**, so players with different playing time can be compared. "
-        "This version has no goals or conversion metric; **npxG** (non-penalty expected goals) is the "
-        "closest measure of goal threat."
+        + GOALS_TEXT
     )
+    st.markdown(ASSISTS_TEXT)
 
     st.header("What the metrics mean", anchor=False)
     for category, metrics in METRIC_CATEGORIES.items():
@@ -92,6 +102,7 @@ def render() -> None:
         ]
     )
     st.dataframe(table, hide_index=True, width="stretch")
+    st.page_link("views/explore.py", label=RELIABILITY_LINK, query_params={"section": "reliability"})
     st.markdown(
         f"Players need at least **{DEFAULT_MIN_MINUTES} minutes** to be included. That is a trade-off: a higher "
         "minimum would make the numbers more reliable but leave out many players, a lower one the opposite."
