@@ -1774,6 +1774,86 @@ def check_overview_page() -> None:
               and at.selectbox(key="overview_search").value is None)
 
 
+def check_about_page() -> None:
+    print("17. About the data: goals and assists, the assist definition, reliability tiers (AppTest, offline mode)")
+    import inspect
+
+    from streamlit.testing.v1 import AppTest
+
+    from src import eda, metrics
+    from src.explore import SECTION_IDS
+    from src.fit import ALLOWED_METRICS
+
+    environment = {k: v for k, v in os.environ.items() if k not in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "LLM_PROVIDER")}
+    with mock.patch.dict(os.environ, environment, clear=True), \
+            mock.patch.object(llm, "SECRETS_PATH", PROJECT_ROOT / "no-such-dir" / "secrets.toml"), \
+            mock.patch.object(llm, "call_llm", no_model_calls):
+        at = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=120).run()
+        at.switch_page("views/about.py").run()
+        check("about: no exception or error", not at.exception and not at.error,
+              "; ".join([e.value for e in at.exception] + [e.value for e in at.error]))
+        markdown = " ".join(m.value for m in at.markdown)
+        goals = ("Goals and assists are shown on the player cards and profiles, but they are not used in the fit "
+                 "score: over one season they depend a lot on luck. **npxG** is the main measure of goal threat.")
+        check("about: the goals and assists sentence replaces 'no goals or conversion metric'",
+              goals in markdown and "conversion metric" not in markdown and "closest measure of goal threat" not in markdown)
+        check("about: goals and assists really are outside the fit score (not in ALLOWED_METRICS)",
+              "goals" not in ALLOWED_METRICS and "assists" not in ALLOWED_METRICS)
+        assists = ("Assists follow StatsBomb's definition: the pass that directly sets up the goal-scoring shot, "
+                   "from the event data.")
+        definition = next(d.definition for d in metrics.DISPLAY_TOTALS if d.name == "assists")
+        check("about: the assist sentence is on the page, under the goals sentence",
+              assists in markdown and markdown.index(assists) > markdown.index(goals))
+        check("about: assists are counted as StatsBomb's goal-assist passes (src/metrics.py)",
+              "pass_goal_assist" in definition
+              and 'assists=is_pass & player_events["pass_goal_assist"].eq(True)'
+              in inspect.getsource(metrics.player_match_stats))
+        with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as conn:
+            goals_total, assists_total = conn.execute("SELECT SUM(goals), SUM(assists) FROM player_match").fetchone()
+        conn.close()
+        check("about: at most one assist per goal in the data", 0 < assists_total <= goals_total,
+              f"{assists_total} assists, {goals_total} goals")
+
+        table = at.dataframe[0].value if at.dataframe else None
+        labels = list(table["Reliability"]) if table is not None else []
+        check("about: the tier table carries the cut-offs from src/eda.py (high from 0.70, moderate 0.55 to 0.70, "
+              "low below 0.55)",
+              (eda.HIGH_RELIABILITY, eda.MODERATE_RELIABILITY) == (0.70, 0.55)
+              and labels[:2] == ["High (from 0.70)", "Moderate (0.55 to 0.70)"]
+              and len(labels) == 3 and labels[2].startswith("Lower (below 0.55, marked "), str(labels))
+        tiers = reliability_tiers_for_check()
+        check("about: each tier lists the metrics in that tier (metric_reliability at 600)",
+              table is not None and all(
+                  set(filter(None, row["Metrics"].split(", "))) == {ff.SHORT_METRIC_NAMES[m] for m in ff.SHORT_METRIC_NAMES
+                                                                   if tiers.get(m) == tier}
+                  for tier, (_, row) in zip(("high", "moderate", "low"), table.iterrows())))
+        links = [p.proto for p in at.main.get("page_link")]
+        reliability_links = [l for l in links if l.query_string == "section=reliability"]
+        check("about: a link to the Reliability section of Explore the data (?section=reliability)",
+              len(reliability_links) == 1 and reliability_links[0].page.removesuffix(".py").endswith("explore")
+              and reliability_links[0].label == "Reliability against minutes in Explore the data →"
+              and "reliability" in SECTION_IDS, str([(l.label, l.page, l.query_string) for l in links]))
+
+        # Following the link: Explore with ?section=reliability scrolls to that section.
+        at.switch_page("views/explore.py")
+        at.query_params["section"] = "reliability"
+        at.run()
+        scrolls = [c for c in at.get("bidi_component")
+                   if c.proto.component_name == "explore_scroll" and json.loads(c.proto.json) == "reliability"]
+        check("about: the link lands on Explore's Reliability section", not at.exception and len(scrolls) == 1
+              and "Reliability vs minutes" in [h.value for h in at.header])
+
+
+def reliability_tiers_for_check() -> dict[str, str]:
+    """Return each metric's tier at 600 minutes, as the About page's table uses it (src/eda.metric_reliability)."""
+    from src import eda
+
+    with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as conn:
+        table = eda.metric_reliability(conn, 600)
+    conn.close()
+    return dict(zip(table["metric"], table["tier"]))
+
+
 def check_start_page() -> None:
     print("16. The app starts on the Overview (AppTest, offline mode)")
     from streamlit.testing.v1 import AppTest
@@ -1862,6 +1942,7 @@ def main() -> None:
     check_overview_page()
     check_heading_anchors()
     check_start_page()
+    check_about_page()
     check_page()
     print()
     if failures:
