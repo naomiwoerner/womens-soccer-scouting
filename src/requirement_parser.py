@@ -389,6 +389,9 @@ def offline_parse(text: str) -> ParseResult:
     followed by "minutes" sets min_minutes, moved to the nearest allowed limit
     if it falls outside 600-1200, as the system prompt instructs. The result
     passes validate_requirement.
+
+    Arguments: text is the scout's request. Returns a ParseResult with source "offline". Raises
+    RequirementError if no position can be found, or for a goalkeeper.
     """
     text = _clean_text(text)
     normalized = _normalize(text)

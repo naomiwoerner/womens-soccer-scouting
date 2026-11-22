@@ -32,7 +32,11 @@ STEPS = (
 
 
 def scope_counts(conn: sqlite3.Connection, min_minutes: int = DEFAULT_MIN_MINUTES) -> dict[str, int]:
-    """Return the number of players (at least min_minutes), clubs and matches in scouting.db."""
+    """Return the number of players (at least min_minutes), clubs and matches in scouting.db.
+
+    Arguments: conn is an open connection to data/scouting.db; min_minutes is the least season
+    minutes a player needs to be included. Returns a dict with players, clubs and matches.
+    """
     return {
         "players": conn.execute("SELECT COUNT(*) FROM player_season_p90 WHERE minutes >= ?",
                                 (min_minutes,)).fetchone()[0],
@@ -43,19 +47,30 @@ def scope_counts(conn: sqlite3.Connection, min_minutes: int = DEFAULT_MIN_MINUTE
 
 def meta_line(counts: dict[str, int]) -> str:
     """Return the line under the heading, e.g. "168 players · 12 clubs · 132 matches · StatsBomb open data"
-    (league and season are in the band's label above it)."""
+    (league and season are in the band's label above it).
+
+    Arguments: counts is the dict from scope_counts.
+    """
     return " · ".join((f"{counts['players']} players", f"{counts['clubs']} clubs", f"{counts['matches']} matches",
                        DATA_SOURCE))
 
 
 def model_badge_text(has_key: bool, label: str) -> str:
     """Return the band's model status: "AI online · <model>" (model_status() label "provider · model"),
-    or "Offline mode"."""
+    or "Offline mode".
+
+    Arguments: has_key is True when an API key is configured, and label the "provider · model" text
+    from model_status().
+    """
     return f"AI online · {label.split(' · ', 1)[-1]}" if has_key else OFFLINE_LABEL
 
 
 def band_top_html(model_text: str, online: bool) -> str:
-    """Return the band's first row: the league label on the left, the model status on the right."""
+    """Return the band's first row: the league label on the left, the model status on the right.
+
+    Arguments: model_text is the status text (from model_badge_text) and online whether the model is
+    available. Returns the row as HTML.
+    """
     return (f'<div class="tf-band-top"><span class="tf-band-label">{escape(BAND_LABEL)}</span>'
             f'<span class="tf-band-status{" is-online" if online else ""}">{escape(model_text)}</span></div>')
 
@@ -76,12 +91,18 @@ BRIEFS = (
 
 
 def brief(key: str) -> dict | None:
-    """Return the brief with this key, or None."""
+    """Return the brief with this key, or None.
+
+    Arguments: key is a brief's key, such as "pressing_striker".
+    """
     return next((b for b in BRIEFS if b["key"] == key), None)
 
 
 def metric_dot(metric: str) -> str:
-    """Return a metric's group-colour dot (.tf-dot), the pizza's colour for its metric group."""
+    """Return a metric's group-colour dot (.tf-dot), the pizza's colour for its metric group.
+
+    Arguments: metric is a metric name. Returns the dot as HTML.
+    """
     from src.fit_finder import METRIC_CATEGORIES
     from src.theme import METRIC_GROUP_COLORS
 
@@ -130,7 +151,11 @@ LEADERS = (
 def season_leaders(conn: sqlite3.Connection, min_minutes: int = DEFAULT_MIN_MINUTES) -> list[dict]:
     """Return one leader per LEADERS entry: label, unit, metric (for the dot, or None), value (text),
     player_id, name, clubs and tied (another player shares the top value; the first of them by name is
-    shown)."""
+    shown).
+
+    Arguments: conn is an open connection to data/scouting.db; min_minutes is the least season
+    minutes a player needs to be included.
+    """
     from src.clubs import alphabetical_key, display_teams
 
     leaders = []
@@ -150,7 +175,11 @@ def season_leaders(conn: sqlite3.Connection, min_minutes: int = DEFAULT_MIN_MINU
 def leader_tiles_html(leaders: list[dict], profile_href: str) -> str:
     """Return the season leader tiles (styles: .tf-leader in src/theme.py): label and unit (a ranked metric
     with its group-colour dot), the value, "tied" when another player shares it, her name as a link to her
-    profile and her club. No rank pill: the value is the top of the whole pool."""
+    profile and her club. No rank pill: the value is the top of the whole pool.
+
+    Arguments: leaders is the list from season_leaders, and profile_href the link to the Player
+    profile page (the player id is added to it).
+    """
     tiles = []
     for leader in leaders:
         dot = metric_dot(leader["metric"]) if leader["metric"] else ""
@@ -181,7 +210,12 @@ def _r(value: float) -> str:
 
 
 def finding(conn: sqlite3.Connection, finding_id: str, min_minutes: int = DEFAULT_MIN_MINUTES) -> str:
-    """Return one "Did you know?" finding (one or two sentences) with its numbers computed live."""
+    """Return one "Did you know?" finding (one or two sentences) with its numbers computed live.
+
+    Arguments: conn is an open connection to data/scouting.db; finding_id is the finding to show
+    ("confounding" or "pooling_hides_links"); min_minutes is the least season minutes a player needs
+    to be included.
+    """
     from src import eda
 
     if finding_id == "confounding":
@@ -230,7 +264,10 @@ def search_options(players: pd.DataFrame) -> dict[int, str]:
 
 
 def recent_watched(entries: list[dict], count: int = WATCHLIST_ROWS) -> list[dict]:
-    """Return the most recently added watched players first (entries are in the order added)."""
+    """Return the most recently added watched players first (entries are in the order added).
+
+    Arguments: entries are the watched players' card data, and count how many to return.
+    """
     return list(reversed(entries))[:count]
 
 
@@ -250,6 +287,9 @@ def watchlist_table_html(entries: list[dict], profile_href: str) -> str:
     second line (.tf-stack: the cell wraps, so neither is cut off), and a filled ★ button (data-watch)
     that app/shared.shortlist_component turns into a toggle. Each row carries data-player-id and each
     cell data-col, so checks can read the table back.
+
+    Arguments: entries are the players to list (card data), and profile_href the link to the Player
+    profile page (the player id is added to it).
     """
     from src.fit_finder import star_button_html
     from src.player_profile import POSITION_CODES

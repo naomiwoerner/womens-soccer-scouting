@@ -97,6 +97,9 @@ def player_options(conn: sqlite3.Connection, group: str | None = None) -> pd.Dat
     player_id, name, teams (StatsBomb names, both after a mid-season move),
     clubs (display names, "A / B"), label ("First Last (Club)"),
     position_group, minutes, matches, goals, assists (the same season totals as the cards).
+
+    Arguments: conn is an open connection to data/scouting.db; group is one position group, or None
+    for all.
     """
     query = ("SELECT player_id, player_name, teams, position_group, minutes, matches, goals, assists "
              "FROM player_season_p90")
@@ -115,18 +118,29 @@ def player_options(conn: sqlite3.Connection, group: str | None = None) -> pd.Dat
 
 
 def club_choices(conn: sqlite3.Connection) -> list[str]:
-    """Return the StatsBomb names of all clubs, sorted A-Z by display name."""
+    """Return the StatsBomb names of all clubs, sorted A-Z by display name.
+
+    Arguments: conn is an open connection to data/scouting.db.
+    """
     teams = [row[0] for row in conn.execute("SELECT team_name FROM teams")]
     return sorted(teams, key=lambda team: alphabetical_key(club_name(team)))
 
 
 def selected_clubs(all_clubs: bool, clubs: list[str] | None) -> list[str] | None:
-    """Return the clubs to filter by, or None for all clubs (all ticked, or no chip chosen)."""
+    """Return the clubs to filter by, or None for all clubs (all ticked, or no chip chosen).
+
+    Arguments: all_clubs is True when the "All clubs" option is ticked, and clubs is the list of
+    chosen StatsBomb club names (None or empty when none is chosen).
+    """
     return None if all_clubs or not clubs else list(clubs)
 
 
 def clubs_label(all_clubs: bool, clubs: list[str] | None) -> str:
-    """Return the club filter's state: "All clubs", the club's name, or "3 clubs"."""
+    """Return the club filter's state: "All clubs", the club's name, or "3 clubs".
+
+    Arguments: all_clubs is True when the "All clubs" option is ticked, and clubs is the list of
+    chosen StatsBomb club names (None or empty when none is chosen).
+    """
     chosen = selected_clubs(all_clubs, clubs)
     if chosen is None:
         return "All clubs"
@@ -158,7 +172,11 @@ def player_choices(options: pd.DataFrame, group: str | None, clubs: list[str] | 
 
 
 def clicked_player(table_ids: list[int], rows: list[int]) -> int | None:
-    """Return the player in the clicked row of the start table, or None if nothing valid was clicked."""
+    """Return the player in the clicked row of the start table, or None if nothing valid was clicked.
+
+    Arguments: table_ids are the player ids in the table's row order, and rows the selected row
+    numbers Streamlit reports.
+    """
     return table_ids[rows[0]] if rows and 0 <= rows[0] < len(table_ids) else None
 
 
@@ -167,6 +185,8 @@ def start_table(players: pd.DataFrame) -> pd.DataFrame:
 
     Goals and assists are whole numbers from player_season_p90, the same as on the cards, so the table
     can be sorted by them.
+
+    Arguments: players is the list of players to show (from player_options).
     """
     table = pd.DataFrame({
         "Player": list(players["name"]),
@@ -180,14 +200,24 @@ def start_table(players: pd.DataFrame) -> pd.DataFrame:
 
 
 def start_caption(count: int, group: str, all_clubs: bool, clubs: list[str] | None) -> str:
-    """Return the line above the cards, e.g. "23 strikers · all clubs · click a card to open her profile"."""
+    """Return the line above the cards, e.g. "23 strikers · all clubs · click a card to open her profile".
+
+    Arguments: count is the number of players shown, group the position group, and all_clubs is True
+    when the "All clubs" option is ticked, and clubs is the list of chosen StatsBomb club names
+    (None or empty when none is chosen).
+    """
     where = clubs_label(all_clubs, clubs)
     where = where[:1].lower() + where[1:] if where == "All clubs" else where
     return f"{count} {GROUP_LABELS[group]} · {where} · click a card to open her profile"
 
 
 def no_players_message(group: str | None, all_clubs: bool, clubs: list[str] | None) -> str:
-    """Return the message for a club filter that leaves no players in the group (or in any group)."""
+    """Return the message for a club filter that leaves no players in the group (or in any group).
+
+    Arguments: group is the position group (None for all groups), and all_clubs is True when the
+    "All clubs" option is ticked, and clubs is the list of chosen StatsBomb club names (None or
+    empty when none is chosen).
+    """
     who = "players" if group is None else GROUP_LABELS[group]
     return (
         f"No {who} with at least 600 minutes played for {clubs_label(all_clubs, clubs)}. "
@@ -196,7 +226,11 @@ def no_players_message(group: str | None, all_clubs: bool, clubs: list[str] | No
 
 
 def comparison_options(options: pd.DataFrame, group: str, player_id: int) -> pd.DataFrame:
-    """Return the players a comparison may use: same group, never the player herself."""
+    """Return the players a comparison may use: same group, never the player herself.
+
+    Arguments: options are the players to choose from (from player_options), group her position
+    group and player_id her id.
+    """
     same = options[(options["position_group"] == group) & (options["player_id"] != player_id)]
     return same.reset_index(drop=True)
 
@@ -211,6 +245,9 @@ def load_profile(conn: sqlite3.Connection, player_id: int, tiers: dict[str, str]
 
     Each metric row: metric, name, short, category, percentile (0-1, the
     same value the fit score uses), value, unit, rank, level, reliability.
+
+    Arguments: conn is an open connection to data/scouting.db; player_id is the player to load;
+    tiers maps each metric to its reliability tier ("high", "moderate" or "low").
     """
     cursor = conn.execute("SELECT * FROM player_season_p90 WHERE player_id = ?", (player_id,))
     row = cursor.fetchone()
@@ -273,6 +310,9 @@ def per90_ranks(conn: sqlite3.Connection, group: str, player_id: int) -> dict[st
     Same pool as every other rank (player_season_p90: at least 600 minutes) and the same tie rule as
     rank_texts / rank_text: k = 1 + the number of players with a strictly higher value, "tied " when
     another player has the same value.
+
+    Arguments: conn is an open connection to data/scouting.db; group is her position group;
+    player_id is her id.
     """
     rows = conn.execute("SELECT player_id, goals, assists, minutes FROM player_season_p90 WHERE position_group = ?",
                         (group,)).fetchall()
@@ -306,7 +346,10 @@ GOALS_VS_NPXG_HELP = ("Non-penalty goals minus non-penalty expected goals. "
 
 
 def goals_vs_npxg(totals: dict) -> float:
-    """Return non-penalty goals minus npxG for the season (positive = more goals than expected)."""
+    """Return non-penalty goals minus npxG for the season (positive = more goals than expected).
+
+    Arguments: totals are her season totals (with goals, penalty_goals and npxg).
+    """
     return totals["goals"] - totals["penalty_goals"] - totals["npxg"]
 
 
@@ -317,6 +360,8 @@ def season_numbers(profile: dict) -> list[tuple[str, str, str | None, tuple[str,
     goals per 90 and assists per 90 (two decimals, with her rank in the group under them as a pill)
     and non-penalty goals vs npxG (signed with a real minus sign, one decimal; explained in its help).
     under is ("text", "0 penalties"), ("rank", "#3 of 23 strikers") or None.
+
+    Arguments: profile is one player's profile, from load_profile.
     """
     t = profile["totals"]
     per_goal = f"{t['minutes'] / t['goals']:.0f}" if t["goals"] else "–"
@@ -350,7 +395,11 @@ MINUTES_BAR_TITLE = "Her minutes over her club's possible minutes (stoppage time
 
 def header_facts(profile: dict, nationality: str) -> list[tuple[str, str]]:
     """Return the dossier's labelled facts: club(s), nationality with flag, minutes, matches (the
-    position is the chip)."""
+    position is the chip).
+
+    Arguments: profile is one player's profile, from load_profile; nationality is her nationality
+    text (from nationality_text).
+    """
     return [
         ("Club", " / ".join(profile["clubs"])),
         ("Nationality", nationality),
@@ -373,7 +422,11 @@ def minutes_played(spells: list[dict]) -> dict:
 
 def transfer_note(spells: list[dict]) -> str | None:
     """Return the small line under the minutes bar for a player who moved in January, e.g.
-    "January move: VfL Wolfsburg 2 of 10 matches, then 1. FC Köln 11 of 12"; None for one club."""
+    "January move: VfL Wolfsburg 2 of 10 matches, then 1. FC Köln 11 of 12"; None for one club.
+
+    Arguments: spells is her season per club, from club_spells. Returns None if she played for one
+    club.
+    """
     if len(spells) < 2:
         return None
     parts = [f"{spell['club']} {spell['appearances']} of {len(spell['matches'])}" for spell in spells]
@@ -383,7 +436,12 @@ def transfer_note(spells: list[dict]) -> str | None:
 def dossier_card_html(profile: dict, nationality: str, spells: list[dict], color: str = HEADER_COLORS[0]) -> str:
     """Return one dossier card's body (styles: .tf-dossier in src/theme.py): the position chip, the facts,
     the minutes bar ("71% of minutes", "17 of 22 matches") and, after a January move, the per-club line.
-    The name and the star are Streamlit elements above it. nationality is nationality_text()."""
+    The name and the star are Streamlit elements above it. nationality is nationality_text().
+
+    Arguments: profile is one player's profile, from load_profile; nationality is her nationality
+    text; spells is her season per club, from club_spells; color is the card's colour (deep teal, or
+    terracotta for the comparison player).
+    """
     group = profile["position_group"]
     cells = "".join(f'<div class="tf-fact"><span>{html.escape(label)}</span>{html.escape(str(value))}</div>'
                     for label, value in header_facts(profile, nationality) if value)
@@ -404,7 +462,10 @@ def dossier_card_html(profile: dict, nationality: str, spells: list[dict], color
 
 
 def header_captions(profile: dict) -> list[str]:
-    """Return the plain-language notes under the header: two clubs, small comparison group."""
+    """Return the plain-language notes under the header: two clubs, small comparison group.
+
+    Arguments: profile is one player's profile, from load_profile.
+    """
     captions = []
     if len(profile["clubs"]) > 1:
         captions.append(two_clubs_caveat(profile["clubs"]))
@@ -420,7 +481,10 @@ def _shown_value(row: dict) -> str:
 def hover_lines(row: dict) -> list[str]:
     """Return one metric's hover lines: the name in bold after its group-colour dot, the value, the
     rank ("#7 of 23 strikers"), the level in its colour and, for a less dependable metric, a grey
-    "varies a lot over one season" (no percentiles)."""
+    "varies a lot over one season" (no percentiles).
+
+    Arguments: row is one metric's row from metric_rows.
+    """
     lines = [
         f"{dot(CATEGORY_COLORS[row['category']])} <b>{row['name']}</b>",
         _shown_value(row),
@@ -434,7 +498,11 @@ def hover_lines(row: dict) -> list[str]:
 
 def hover_text(row: dict, player: str | None = None, color: str | None = None) -> str:
     """Return the padded hover text for one metric (src/hover.py); with player, her name comes first in
-    her line colour (the radar, where two players share the axes)."""
+    her line colour (the radar, where two players share the axes).
+
+    Arguments: row is one metric's row from metric_rows, player her name (None to leave it out) and
+    color the colour for her name.
+    """
     lines = hover_lines(row)
     if player is not None:
         lines = [colored(f"<b>{player}</b>", color or SECONDARY_TEXT), *lines]
@@ -443,7 +511,10 @@ def hover_text(row: dict, player: str | None = None, color: str | None = None) -
 
 def metric_rows(profile: dict) -> list[dict]:
     """Return the Overview table's rows in pizza order: metric, name, group colour, value, rank pill text,
-    level (and its level_badge kind) and whether the metric is less dependable."""
+    level (and its level_badge kind) and whether the metric is less dependable.
+
+    Arguments: profile is one player's profile, from load_profile.
+    """
     return [
         {
             "metric": row["metric"],
@@ -474,6 +545,8 @@ def metric_table_html(profile: dict) -> str:
     "Less dependable: varies a lot over one season" on its name), per-90 value, rank as a pill ("#2 / 23")
     and level as a level badge.
     Each row carries data-metric and each cell data-col, so checks can read it back.
+
+    Arguments: profile is one player's profile, from load_profile.
     """
     from src.theme import level_badge, rank_pill
 
@@ -494,7 +567,10 @@ def metric_table_html(profile: dict) -> str:
 def head_to_head_rows(first: dict, second: dict) -> list[dict]:
     """Return the Compare view's rows in pizza order: the metric, and per player the value, rank pill text,
     bar length (the share of the group she ranks above, as on the pizza) and whether hers is the better
-    rank (a lower #; on equal ranks neither is better)."""
+    rank (a lower #; on equal ranks neither is better).
+
+    Arguments: first and second are the two players' profiles, from load_profile.
+    """
     rows = []
     for a, b in zip(first["metrics"], second["metrics"]):
         ka, kb = rank_number(a["rank"]), rank_number(b["rank"])
@@ -582,7 +658,10 @@ def _polar_layout(figure: go.Figure, theta: list[str]) -> None:
 
 
 def pizza_figure(profile: dict) -> go.Figure:
-    """Return the pizza: one slice per metric, length = share of the group she ranks above."""
+    """Return the pizza: one slice per metric, length = share of the group she ranks above.
+
+    Arguments: profile is one player's profile, from load_profile.
+    """
     rows = profile["metrics"]
     theta = [row["short"] for row in rows]
     figure = go.Figure()
@@ -611,7 +690,10 @@ def pizza_figure(profile: dict) -> go.Figure:
 
 
 def radar_figure(first: dict, second: dict) -> go.Figure:
-    """Return the comparison radar: two outlined, closed shapes on the pizza's axes and rings."""
+    """Return the comparison radar: two outlined, closed shapes on the pizza's axes and rings.
+
+    Arguments: first and second are the two players' profiles, from load_profile.
+    """
     theta = [row["short"] for row in first["metrics"]]
     figure = go.Figure()
     for profile, color in zip((first, second), COMPARISON_COLORS):
@@ -638,7 +720,11 @@ def radar_figure(first: dict, second: dict) -> go.Figure:
 
 
 def text_problems(texts: list[str], allow_percent: bool) -> list[str]:
-    """Return wording problems in texts shown to users: "%", "percentile" or an ordinal."""
+    """Return wording problems in texts shown to users: "%", "percentile" or an ordinal.
+
+    Arguments: texts are the texts to check, and allow_percent is True where "%" is allowed (pass
+    completion). Returns an empty list when all texts are fine.
+    """
     problems = []
     for text in texts:
         if "percentile" in text.lower():
@@ -711,7 +797,10 @@ COUNTRY_NAMES = {"United States of America": "USA"}
 
 
 def nationality_text(country: str) -> str:
-    """Return the nationality with its flag, e.g. "🇩🇪 Germany" or "🇺🇸 USA" (just the name if no flag)."""
+    """Return the nationality with its flag, e.g. "🇩🇪 Germany" or "🇺🇸 USA" (just the name if no flag).
+
+    Arguments: country is the country name as StatsBomb gives it.
+    """
     flag = COUNTRY_FLAGS.get(country)
     name = COUNTRY_NAMES.get(country, country)
     return f"{flag} {name}" if flag and name else name
@@ -728,7 +817,10 @@ GROUP_HEADINGS = {
 
 def season_matches_per_club(conn: sqlite3.Connection) -> int:
     """Return how many league matches a club plays in the season (22 in the Frauen-Bundesliga 2023/24),
-    from the matches table: the most matches any club played."""
+    from the matches table: the most matches any club played.
+
+    Arguments: conn is an open connection to data/scouting.db.
+    """
     row = conn.execute(
         """
         SELECT MAX(n) FROM (
@@ -756,6 +848,9 @@ def card_rows(conn: sqlite3.Connection, players: pd.DataFrame) -> dict[str, list
     labels of her strongest and weakest areas, chosen with the same rule as
     the reports' first strongest and weakest area (src.fit.strongest_first /
     weakest_first).
+
+    Arguments: conn is an open connection to data/scouting.db; players is the list of players (from
+    player_options).
     """
     countries = dict(conn.execute("SELECT player_id, country FROM players").fetchall())
     counts = {int(pid): (int(goals), int(assists)) for pid, goals, assists in
@@ -928,6 +1023,8 @@ def cards_grid_html(cards: list[dict], watched: frozenset[int] = frozenset()) ->
 
     Same card as the Player Profile landing view; each card opens her Player Profile page and the
     star links to ?watch=<id> on the current page.
+
+    Arguments: cards are the card data to show, and watched the ids of the watched players.
     """
     return (CARD_CSS + '<div class="pp-grid">'
             + "".join(_card_html(card, card["player_id"] in watched, profile_href=PROFILE_HREF) for card in cards)
@@ -935,7 +1032,11 @@ def cards_grid_html(cards: list[dict], watched: frozenset[int] = frozenset()) ->
 
 
 def player_from_query(value, players: pd.DataFrame) -> int | None:
-    """Return the player id from a ?player=<id> link if it is a known player, else None."""
+    """Return the player id from a ?player=<id> link if it is a known player, else None.
+
+    Arguments: value is the ?player= value from the page link (any type), and players the known
+    players (from player_options).
+    """
     try:
         player_id = int(str(value))
     except (TypeError, ValueError):
@@ -958,6 +1059,9 @@ def similar_players(conn: sqlite3.Connection, player_id: int, count: int = SIMIL
     metrics weighted equally; most similar first, ties by name. Each entry:
     player_id, name, clubs, nationality (with flag) and the card labels of
     the two metrics where the two players are closest. No distance is shown.
+
+    Arguments: conn is an open connection to data/scouting.db; player_id is her id; count is how
+    many players to return.
     """
     group_row = conn.execute("SELECT position_group FROM player_season_p90 WHERE player_id = ?",
                              (player_id,)).fetchone()
@@ -1048,6 +1152,8 @@ def club_spells(conn: sqlite3.Connection, player_id: int) -> list[dict]:
     (goals, assists)} for the matches where she scored or assisted). Possible minutes are the
     actual length of those matches, stoppage time included, as her minutes
     are; a flat 90 per match would put full-time players above 100%.
+
+    Arguments: conn is an open connection to data/scouting.db; player_id is her id.
     """
     played = conn.execute(
         """
@@ -1111,7 +1217,10 @@ def _match_date(date: str) -> str:
 
 
 def average_minutes(spells: list[dict]) -> float | None:
-    """Return her average minutes in the club matches she played (all clubs), or None if she played none."""
+    """Return her average minutes in the club matches she played (all clubs), or None if she played none.
+
+    Arguments: spells is her season per club, from club_spells.
+    """
     played = [m[5] for spell in spells for m in spell["matches"] if m[5] is not None]
     return sum(played) / len(played) if played else None
 
@@ -1120,6 +1229,8 @@ def contribution_markers(spells: list[dict]) -> list[dict]:
     """Return one dot per goal and per assist: matchday, height, kind ("goal" or "assist") and match.
 
     Dots stack upwards from just above the bar, goals first, then assists.
+
+    Arguments: spells is her season per club, from club_spells.
     """
     markers = []
     for spell in spells:
@@ -1134,7 +1245,10 @@ def contribution_markers(spells: list[dict]) -> list[dict]:
 
 
 def transfer_x(spells: list[dict]) -> float | None:
-    """Return where the move line goes (halfway between the two clubs' matchdays), or None with one club."""
+    """Return where the move line goes (halfway between the two clubs' matchdays), or None with one club.
+
+    Arguments: spells is her season per club, from club_spells.
+    """
     if len(spells) < 2:
         return None
     return (max(m[2] for m in spells[0]["matches"]) + min(m[2] for m in spells[1]["matches"])) / 2
@@ -1145,7 +1259,10 @@ WINDOW_FILL = "#E5ECEA"  # sage (design system), a light grey band behind the ba
 
 
 def transfer_window_matchdays(spells: list[dict]) -> list[int]:
-    """Return the matchdays of her unassigned January matches that hold no counted match of hers."""
+    """Return the matchdays of her unassigned January matches that hold no counted match of hers.
+
+    Arguments: spells is her season per club, from club_spells.
+    """
     counted = {m[2] for spell in spells for m in spell["matches"]}
     return sorted({m[2] for spell in spells for m in spell.get("window", [])} - counted)
 
@@ -1173,7 +1290,10 @@ def _move_marks(figure: go.Figure, spells: list[dict], label: str | None = None)
 
 
 def season_caption(spells: list[dict]) -> str:
-    """Return the caption under the minutes chart, naming how the move is marked (line or band)."""
+    """Return the caption under the minutes chart, naming how the move is marked (line or band).
+
+    Arguments: spells is her season per club, from club_spells.
+    """
     if len(spells) < 2:
         return SEASON_CAPTION
     mark = "The grey band is the January transfer window" if transfer_window_matchdays(spells) else "The dashed line marks"
@@ -1196,6 +1316,8 @@ def timeline_figure(spells: list[dict]) -> go.Figure:
     the second. Uses the same club matches as the header's minutes bar. Goals
     (filled) and assists (outlined) are stacked dots above the bars, and a
     dashed line marks her average minutes in the matches she played.
+
+    Arguments: spells is her season per club, from club_spells.
     """
     figure = go.Figure()
 
@@ -1279,7 +1401,10 @@ TWO_DECIMAL_METRICS = ("npxg", "xa")
 
 
 def default_season_metrics(profile: dict) -> list[str]:
-    """Return her strongest and weakest area (the cards' rule: src.fit.strongest_first / weakest_first)."""
+    """Return her strongest and weakest area (the cards' rule: src.fit.strongest_first / weakest_first).
+
+    Arguments: profile is one player's profile, from load_profile.
+    """
     percentile_of = {row["metric"]: row["percentile"] for row in profile["metrics"]}
     strongest, weakest = strongest_first(percentile_of)[0], weakest_first(percentile_of)[0]
     return [strongest] if strongest == weakest else [strongest, weakest]
@@ -1288,14 +1413,21 @@ def default_season_metrics(profile: dict) -> list[str]:
 def capped_season_metrics(chosen: list[str], previous: list[str]) -> tuple[list[str], bool]:
     """Return the season metric bubbles' selection after a click, and whether it was blocked: a pick
     beyond MAX_SEASON_METRICS is undone (st.pills has no selection limit), anything else stands.
-    The result keeps the bubbles' order (PIZZA_ORDER, as in the metric table)."""
+    The result keeps the bubbles' order (PIZZA_ORDER, as in the metric table).
+
+    Arguments: chosen is the selection after the click, and previous the selection before it.
+    """
     if len(chosen) > MAX_SEASON_METRICS:
         return [metric for metric in PIZZA_ORDER if metric in previous][:MAX_SEASON_METRICS], True
     return [metric for metric in PIZZA_ORDER if metric in chosen], False
 
 
 def restored_season_metrics(saved: dict | None, player_id: int, defaults: list[str]) -> list[str]:
-    """Return the saved choice if it belongs to this player (switching views keeps it), else the defaults."""
+    """Return the saved choice if it belongs to this player (switching views keeps it), else the defaults.
+
+    Arguments: saved is the saved choice (player id and metrics) or None, player_id the player now
+    shown, and defaults the choice to fall back to.
+    """
     if saved is not None and saved.get("player") == player_id:
         return [metric for metric in saved.get("metrics", []) if metric in PIZZA_ORDER][:MAX_SEASON_METRICS]
     return list(defaults)
@@ -1306,6 +1438,8 @@ def season_match_data(conn: sqlite3.Connection, player_id: int) -> dict:
 
     {"values": {match_id: {column: value}} for the matches she played (MATCH_COLUMNS),
      "scores": {match_id: (home goals, away goals)} for all matches}.
+
+    Arguments: conn is an open connection to data/scouting.db; player_id is her id.
     """
     columns = ", ".join(f"pm.{column}" for column in MATCH_COLUMNS)
     rows = conn.execute(f"SELECT pm.match_id, {columns} FROM player_match AS pm WHERE pm.player_id = ?",
@@ -1317,7 +1451,11 @@ def season_match_data(conn: sqlite3.Connection, player_id: int) -> dict:
 
 
 def match_value(metric: str, values: dict) -> float | None:
-    """Return her count in one match, or her pass accuracy in it (None when she attempted no pass)."""
+    """Return her count in one match, or her pass accuracy in it (None when she attempted no pass).
+
+    Arguments: metric is the metric name, and values her counts in that match (one entry of
+    season_match_data).
+    """
     if metric == PASS_ACCURACY:
         attempted = values["passes_attempted"]
         return values["passes_completed"] * 100 / attempted if attempted else None
@@ -1325,7 +1463,10 @@ def match_value(metric: str, values: dict) -> float | None:
 
 
 def season_average(metric: str, played: list[dict]) -> float | None:
-    """Return her average per match played; pass accuracy pooled over all her passes (the Overview figure)."""
+    """Return her average per match played; pass accuracy pooled over all her passes (the Overview figure).
+
+    Arguments: metric is the metric name, and played her counts in the matches she played.
+    """
     if not played:
         return None
     if metric == PASS_ACCURACY:
@@ -1350,7 +1491,11 @@ def _average_text(metric: str, average: float) -> str:
 
 
 def match_result(match: tuple, scores: dict) -> str:
-    """Return her club's result in a match, e.g. "W 2–1" (her club's goals first), or "" if unknown."""
+    """Return her club's result in a match, e.g. "W 2–1" (her club's goals first), or "" if unknown.
+
+    Arguments: match is one of her club's matches (match id first), and scores each match's score by
+    match id.
+    """
     score = scores.get(match[0])
     if score is None:
         return ""
@@ -1365,6 +1510,10 @@ def metric_match_figure(spells: list[dict], data: dict, row: dict) -> go.Figure:
     the metric's group colour (lighter when less dependable), missed matches
     as empty circles in the club colour, a dashed line at her average per match
     played, and the move line after a mid-season transfer.
+
+    Arguments: spells is her season per club, from club_spells; data is the result of
+    season_match_data; row is the metric's row from metric_rows (for its name, colour and
+    reliability).
     """
     metric = row["metric"]
     border = CATEGORY_COLORS[row["category"]]
@@ -1431,7 +1580,10 @@ def metric_match_figure(spells: list[dict], data: dict, row: dict) -> go.Figure:
 
 
 def watchlist_rows(cards: list[dict]) -> list[dict]:
-    """Return watchlist CSV rows (src.watchlist.CSV_COLUMNS) from card data."""
+    """Return watchlist CSV rows (src.watchlist.CSV_COLUMNS) from card data.
+
+    Arguments: cards are the watched players' card data.
+    """
     return [
         {"name": c["name"], "club": c["clubs"], "position group": c["group"], "nationality": c["country"],
          "minutes": c["minutes"], "matches": c["matches"], "strongest area": c["strongest"],

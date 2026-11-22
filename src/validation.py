@@ -29,7 +29,10 @@ def _gain_in_tenths(start_x: float, end_x: float) -> int:
 
 
 def raw_event_totals(events: pd.DataFrame) -> Counter:
-    """Recount every metric's season total directly from the raw events."""
+    """Recount every metric's season total directly from the raw events.
+
+    Arguments: events is the season's raw StatsBomb events.
+    """
     totals: Counter = Counter()
     for event in events.itertuples(index=False):
         if not pd.notna(event.player_id):
@@ -87,7 +90,11 @@ def raw_event_totals(events: pd.DataFrame) -> Counter:
 
 
 def print_reconciliation(connection: sqlite3.Connection, events: pd.DataFrame) -> bool:
-    """Print database totals beside raw totals and return True if all of them match."""
+    """Print database totals beside raw totals and return True if all of them match.
+
+    Arguments: connection is an open connection to data/scouting.db, and events the season's raw
+    StatsBomb events.
+    """
     raw = raw_event_totals(events)
     names = [m.name for m in METRICS if m.name != "pass_completion_pct"]
     names.insert(names.index("passes_completed"), "passes_attempted")
@@ -109,7 +116,10 @@ def print_reconciliation(connection: sqlite3.Connection, events: pd.DataFrame) -
 
 
 def print_view_checks(connection: sqlite3.Connection) -> bool:
-    """Print structural checks on the views and return True if all of them pass."""
+    """Print structural checks on the views and return True if all of them pass.
+
+    Arguments: connection is an open connection to data/scouting.db.
+    """
     checks = {
         "Foreign key violations": "SELECT COUNT(*) FROM pragma_foreign_key_check",
         "Season rows under 600 minutes": "SELECT COUNT(*) FROM player_season_p90 WHERE minutes < 600",
@@ -135,7 +145,10 @@ def print_view_checks(connection: sqlite3.Connection) -> bool:
 
 
 def print_position_counts(connection: sqlite3.Connection) -> None:
-    """Print how many players fall in each position group."""
+    """Print how many players fall in each position group.
+
+    Arguments: connection is an open connection to data/scouting.db. Returns nothing.
+    """
     query = """
         SELECT
             COALESCE(p.position_group, '(Goalkeeper, no group)') AS position_group,
@@ -157,7 +170,10 @@ def print_position_counts(connection: sqlite3.Connection) -> None:
 
 
 def print_top_players(connection: sqlite3.Connection) -> None:
-    """Print the top players per position group for the review metrics."""
+    """Print the top players per position group for the review metrics.
+
+    Arguments: connection is an open connection to data/scouting.db. Returns nothing.
+    """
     for metric in REVIEW_METRICS:
         query = f"""
             SELECT position_group, player_name, teams, ROUND(minutes) AS minutes,
@@ -176,7 +192,11 @@ def print_top_players(connection: sqlite3.Connection) -> None:
 
 
 def run_validation(connection: sqlite3.Connection, events: pd.DataFrame) -> bool:
-    """Print every validation table and return True if all automated checks pass."""
+    """Print every validation table and return True if all automated checks pass.
+
+    Arguments: connection is an open connection to data/scouting.db, and events the season's raw
+    StatsBomb events.
+    """
     totals_match = print_reconciliation(connection, events)
     views_pass = print_view_checks(connection)
     print_position_counts(connection)

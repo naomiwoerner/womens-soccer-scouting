@@ -200,6 +200,9 @@ def parse_request(
     rules, is not. Raises nothing for bad input: empty, over-long or
     out-of-scope requests come back as "rejected" with a readable message.
     budget is the overall time budget in seconds (None: no budget).
+
+    Arguments: text is the scout's request, has_key is True when an API key is configured, and
+    timeout the seconds allowed for each model attempt.
     """
     if not has_key:
         try:
@@ -242,13 +245,20 @@ def slider_weights(weights: dict[str, float]) -> dict[str, int]:
 
 
 def weight_shares(sliders: dict[str, int]) -> dict[str, float]:
-    """Return each metric's share of the total slider weight (0-1)."""
+    """Return each metric's share of the total slider weight (0-1).
+
+    Arguments: sliders maps each chosen metric to its slider value (1-5).
+    """
     total = sum(sliders.values())
     return {metric: value / total for metric, value in sliders.items()} if total else {}
 
 
 def requirement_from_controls(group: str, sliders: dict[str, int], min_minutes: int) -> dict:
-    """Return a validated requirement from the page controls; raises RequirementError if invalid."""
+    """Return a validated requirement from the page controls; raises RequirementError if invalid.
+
+    Arguments: group is the chosen position group, sliders maps each chosen metric to its slider
+    value (1-5) and min_minutes is the minutes setting.
+    """
     if not sliders:
         raise RequirementError("Choose at least one metric to weight.")
     if len(sliders) > MAX_WEIGHTED_METRICS:
@@ -261,6 +271,9 @@ def weights_edited(parsed: dict, group: str, sliders: dict[str, int]) -> bool:
 
     Weights are compared as shares, so the same proportions on another
     scale count as unchanged. The minutes setting is not compared.
+
+    Arguments: parsed is the requirement the parser returned, group the chosen position group and
+    sliders maps each chosen metric to its slider value (1-5).
     """
     if group != parsed["position_group"] or set(sliders) != set(parsed["weights"]):
         return True
@@ -269,7 +282,11 @@ def weights_edited(parsed: dict, group: str, sliders: dict[str, int]) -> bool:
 
 
 def profile_hint(group: str | None, sliders: dict[str, int]) -> str | None:
-    """Return the hint shown until a position and at least one metric are chosen, else None."""
+    """Return the hint shown until a position and at least one metric are chosen, else None.
+
+    Arguments: group is the chosen position group (None if none yet), and sliders maps each chosen
+    metric to its slider value (1-5).
+    """
     if group and sliders:
         return None
     if not group and not sliders:
@@ -280,30 +297,50 @@ def profile_hint(group: str | None, sliders: dict[str, int]) -> str | None:
 
 
 def has_manual_profile(source: str, group: str | None, metrics: list[str]) -> bool:
-    """Return True if the current profile was built by hand and has something in it."""
+    """Return True if the current profile was built by hand and has something in it.
+
+    Arguments: source is how the profile was made (BASIS_MANUAL for by hand), group the chosen
+    position group (or None) and metrics the chosen metrics.
+    """
     return source == BASIS_MANUAL and bool(group or metrics)
 
 
 def report_basis(parsed: dict | None, request: str | None) -> str:
-    """Return what a report is based on: "manual" (no parse), "edited" (parse changed) or "request"."""
+    """Return what a report is based on: "manual" (no parse), "edited" (parse changed) or "request".
+
+    Arguments: parsed is the requirement the parser returned (None without a parse), and request the
+    request text (None without one).
+    """
     if parsed is None:
         return BASIS_MANUAL
     return BASIS_EDITED if request is None else BASIS_REQUEST
 
 
 def request_for_report(request_text: str | None, parsed: dict | None, group: str, sliders: dict[str, int]) -> str | None:
-    """Return the original request for the report if the requirement is unchanged, else None."""
+    """Return the original request for the report if the requirement is unchanged, else None.
+
+    Arguments: request_text is the scout's request, parsed the requirement the parser returned (None
+    without a parse), group the chosen position group and sliders maps each chosen metric to its
+    slider value (1-5).
+    """
     if not request_text or parsed is None or weights_edited(parsed, group, sliders):
         return None
     return request_text
 
 
 def format_teams(teams: str) -> str:
-    """Return a team string for display with clean club names (src.clubs): "A,B" becomes "A / B"."""
+    """Return a team string for display with clean club names (src.clubs): "A,B" becomes "A / B".
+
+    Arguments: teams is a player's teams string (StatsBomb names, comma separated).
+    """
     return display_teams(teams)
 
 
 def format_score(score: float) -> str:
+    """Return a fit score as text with one decimal, e.g. "75.3".
+
+    Arguments: score is the fit score (0-100).
+    """
     return f"{score:.{FIT_SCORE_DECIMALS}f}"
 
 
@@ -316,6 +353,9 @@ def group_size(conn, group: str, min_minutes: int) -> int:
     """Return how many players in the group have at least min_minutes: the pitch's "23 players".
 
     Same count as FitResult.eligible_players (src/fit.py), so the pitch and the pool caption agree.
+
+    Arguments: conn is an open connection to data/scouting.db; group is the position group;
+    min_minutes the minutes setting.
     """
     row = conn.execute(
         """
@@ -330,7 +370,10 @@ def group_size(conn, group: str, min_minutes: int) -> int:
 
 
 def pool_caption(fit_result: FitResult) -> str:
-    """Return the line above the shortlist, e.g. "15 strikers with at least 900 minutes · top 10 shown"."""
+    """Return the line above the shortlist, e.g. "15 strikers with at least 900 minutes · top 10 shown".
+
+    Arguments: fit_result is the shortlist from src.fit.fit_scores.
+    """
     eligible = fit_result.eligible_players
     shown = f"top {SHORTLIST_SIZE} shown" if eligible > SHORTLIST_SIZE else f"all {eligible} shown"
     return (
@@ -340,12 +383,20 @@ def pool_caption(fit_result: FitResult) -> str:
 
 
 def low_reliability_share(weights: dict[str, float], tiers: dict[str, str]) -> float:
-    """Return the share of the (normalized) weight on low-reliability metrics."""
+    """Return the share of the (normalized) weight on low-reliability metrics.
+
+    Arguments: weights maps each metric to its normalized weight, and tiers maps each metric to its
+    reliability tier ("high", "moderate" or "low").
+    """
     return sum(weight for metric, weight in weights.items() if tiers.get(metric) == "low")
 
 
 def low_reliability_note(weights: dict[str, float], tiers: dict[str, str]) -> str | None:
-    """Return the note shown above the shortlist when most weight is on low-reliability metrics."""
+    """Return the note shown above the shortlist when most weight is on low-reliability metrics.
+
+    Arguments: weights maps each metric to its normalized weight, and tiers maps each metric to its
+    reliability tier ("high", "moderate" or "low").
+    """
     share = low_reliability_share(weights, tiers)
     if share <= LOW_RELIABILITY_SHARE:
         return None
@@ -354,7 +405,10 @@ def low_reliability_note(weights: dict[str, float], tiers: dict[str, str]) -> st
 
 
 def shortlist_table(fit_result: FitResult) -> pd.DataFrame:
-    """Return the shortlist as display rows: rank, player, team, minutes, fit label and flag."""
+    """Return the shortlist as display rows: rank, player, team, minutes, fit label and flag.
+
+    Arguments: fit_result is the shortlist from src.fit.fit_scores.
+    """
     table = fit_result.table
     rows = [
         {
@@ -393,7 +447,11 @@ STAR_ON, STAR_OFF = "★", "☆"  # the same characters as the cards (the design
 
 def star_button_html(player_id: int, name: str, watched: bool) -> str:
     """Return a shortlist row's watchlist star: a real <button> (keyboard and screen readers),
-    ★ when she is watched, ☆ otherwise, with a matching tooltip and label."""
+    ★ when she is watched, ☆ otherwise, with a matching tooltip and label.
+
+    Arguments: player_id is the player the button toggles, name her name (for the label) and watched
+    whether she is on the watchlist now.
+    """
     from html import escape
 
     action = "Remove from your watchlist" if watched else "Add to your watchlist"
@@ -411,6 +469,9 @@ def shortlist_html(fit_result: FitResult, profile_href: str, watched: frozenset[
     profile, opening in a new tab), team, minutes, fit label (as a fit badge), fit score (bar and one
     decimal) and the limited-minutes flag. Each row carries data-player-id and each cell data-col, so
     checks can read the table back.
+
+    Arguments: fit_result is the shortlist from src.fit.fit_scores; profile_href is the link to the
+    Player profile page (the player id is added to it); watched are the ids of the watched players.
     """
     from html import escape
 
@@ -454,6 +515,8 @@ def breakdown_caption(weights: dict[str, float]) -> str:
     E.g. "A segment's maximum is the metric's weight: non-penalty shots has 31% of the weight, so it
     gives at most 31 points, reached by the best player in the group." The points use the same rounding
     as the percentage, so the two numbers always match.
+
+    Arguments: weights maps each weighted metric to its normalized weight.
     """
     metric, weight = next(iter(weights.items()))
     share = f"{weight:.0%}"
@@ -468,6 +531,9 @@ def breakdown(fit_result: FitResult, ranks: dict[int, dict[str, str]] | None = N
     weight x percentile (a player's contributions add up to her fit score)
     and her plain rank in the 600-minute pool, e.g. "#2 of 23 strikers",
     from ranks (src.report.rank_texts); without it the rank is left blank.
+
+    Arguments: fit_result is the shortlist from src.fit.fit_scores; ranks are each player's rank
+    texts per metric (from src.report.rank_texts), for the hover, or None.
     """
     ranks = ranks or {}
     rows = []
@@ -490,7 +556,10 @@ def breakdown(fit_result: FitResult, ranks: dict[int, dict[str, str]] | None = N
 
 
 def empty_shortlist_message(fit_result: FitResult) -> str | None:
-    """Return a helpful message when no player meets the minutes setting, else None."""
+    """Return a helpful message when no player meets the minutes setting, else None.
+
+    Arguments: fit_result is the shortlist from src.fit.fit_scores.
+    """
     if fit_result.eligible_players:
         return None
     return (
@@ -515,6 +584,11 @@ def write_report(
     says what the report is based on (see report_basis): for "edited" and
     "manual" (request_text is None), the note says the report is based on
     the position and weights rather than a written request.
+
+    Arguments: conn is an open connection to data/scouting.db; request_text is the scout's request
+    (None without one); fit_result is the shortlist from src.fit.fit_scores; player_id is the
+    shortlisted player to report on; has_key is True when an API key is configured; timeout is the
+    seconds allowed per model attempt.
     """
     if not has_key:
         fallback = offline_report(build_fact_sheet(conn, fit_result, player_id))
@@ -542,7 +616,10 @@ OFFLINE_SOURCE_LABEL = "Standard template (AI unavailable)"
 
 def report_source_label(report: ScoutingReport) -> tuple[str, str | None]:
     """Return the source pill's text and hover tooltip: "Written by AI" (provider and model in the
-    tooltip) or "Standard template (AI unavailable)"."""
+    tooltip) or "Standard template (AI unavailable)".
+
+    Arguments: report is the ScoutingReport to label.
+    """
     if report.source == "llm":
         return AI_SOURCE_LABEL, f"{report.provider} · {report.model}"
     return OFFLINE_SOURCE_LABEL, None
@@ -565,6 +642,8 @@ def key_numbers_html(fact_sheet: dict) -> str:
     Requested metrics in weight order, then her real weaknesses after a small "Weak spots" label.
     Each pill: the metric's group-colour dot, its short name, the value and the rank pill "#k / N".
     The only place a report shows exact values and ranks.
+
+    Arguments: fact_sheet is the report's fact sheet (src.report.build_fact_sheet).
     """
     from html import escape
 
@@ -589,7 +668,12 @@ def key_numbers_html(fact_sheet: dict) -> str:
 
 
 def link_compared_players(text: str, fact_sheet: dict, href: str) -> str:
-    """Return report text with each compared player's full name as a markdown link to her profile."""
+    """Return report text with each compared player's full name as a markdown link to her profile.
+
+    Arguments: text is the report text, fact_sheet the report's fact sheet (for the compared
+    players' names and ids) and href the link to the Player profile page (the player id is added to
+    it).
+    """
     for other in fact_sheet.get("comparison") or []:
         text = text.replace(other["name"], f"[{other['name']}]({href}{other['player_id']})")
     return text

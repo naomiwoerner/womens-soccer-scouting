@@ -22,7 +22,10 @@ MAX_WORKERS = 8
 
 
 def fetch_events(match_id: int) -> pd.DataFrame:
-    """Return all events for one match."""
+    """Return all events for one match.
+
+    Arguments: match_id is a StatsBomb match id. Returns a DataFrame with one row per event.
+    """
     return sb.events(match_id=match_id)
 
 
@@ -54,7 +57,10 @@ def fetch_lineups(match: pd.Series) -> pd.DataFrame:
 
 
 def download_all(force: bool = False) -> None:
-    """Download the whole season, skipping the work if the files already exist."""
+    """Download the whole season, skipping the work if the files already exist.
+
+    Arguments: force set to True downloads again even if the files exist. Returns nothing.
+    """
     paths = (MATCHES_PATH, EVENTS_PATH, LINEUPS_PATH)
     if not force and all(path.exists() for path in paths):
         print(f"Raw files already exist in {RAW_DIR}. Use --force to re-download.")

@@ -200,6 +200,9 @@ def call_llm(
     caller's other calls: each attempt gets min(timeout, time left), the 503
     retry is skipped when less than MIN_RETRY_SECONDS is left, and running
     out raises TimeBudgetError. Without a deadline nothing changes.
+
+    Arguments: system is the system prompt, user the user message and max_tokens the most tokens the
+    reply may use.
     """
     provider = get_provider()
     api_key = get_api_key(provider)

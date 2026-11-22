@@ -69,7 +69,10 @@ class PacedCaller:
 
 
 def top_metrics(weights: dict) -> list[str]:
-    """Return the metric(s) with the highest weight, sorted, so ties compare equal."""
+    """Return the metric(s) with the highest weight, sorted, so ties compare equal.
+
+    Arguments: weights maps each metric to its weight. Returns an empty list for no weights.
+    """
     if not weights:
         return []
     best = max(weights.values())
@@ -120,7 +123,11 @@ def _answer(record: dict) -> str:
 
 
 def summarize_parser(cases: list[dict], runs: list[dict]) -> dict:
-    """Summarise parser runs. Accuracy figures use model-answered runs only."""
+    """Summarise parser runs. Accuracy figures use model-answered runs only.
+
+    Arguments: cases are the parser test cases (evaluation/parser_cases.json) and runs the scored
+    parser runs. Returns a dict of counts, rates and the cases the model got wrong.
+    """
     by_id = {case["id"]: case for case in cases}
     model = [run for run in runs if run["source"] == "llm"]
     offline = [run for run in runs if run["source"] == "offline"]
@@ -230,7 +237,12 @@ def summarize_reports(runs: list[dict]) -> dict:
 
 
 def threshold_table(parser: dict | None, reports: dict | None, calls: int, unavailable: int) -> list[dict]:
-    """Return the PASS/FAIL rows; a measure with no data is "n/a"."""
+    """Return the PASS/FAIL rows; a measure with no data is "n/a".
+
+    Arguments: parser and reports are the summaries from summarize_parser and summarize_reports
+    (None when that part did not run), calls is the number of model calls made and unavailable how
+    many of them failed. Returns one dict per measure with its value, target and result.
+    """
 
     def row(name, value, limit, higher_is_better):
         if value is None:
@@ -258,7 +270,12 @@ def _seconds(value: float | None) -> str:
 
 
 def render_summary(meta: dict, parser: dict | None, reports: dict | None, thresholds: list[dict]) -> str:
-    """Return summary.md: plain-language results, the threshold table and every miss."""
+    """Return summary.md: plain-language results, the threshold table and every miss.
+
+    Arguments: meta holds the run details (provider, model, date, calls, unavailable), parser and
+    reports are the two summaries (None when that part did not run) and thresholds the rows from
+    threshold_table.
+    """
     lines = [
         f"# Evaluation: {meta['provider']} / {meta['model']}",
         "",

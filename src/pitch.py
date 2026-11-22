@@ -76,7 +76,10 @@ CORNER_RADIUS = 1.0
 
 
 def group_at(x: float, y: float) -> str | None:
-    """Return the position group whose zone contains the point, or None if off the pitch."""
+    """Return the position group whose zone contains the point, or None if off the pitch.
+
+    Arguments: x and y are a point in pitch coordinates (the same units as pitch_figure).
+    """
     for group, rectangles in ZONES.items():
         for x0, x1, y0, y1 in rectangles:
             if x0 <= x <= x1 and y0 <= y <= y1:
@@ -191,7 +194,10 @@ def _pitch_lines() -> list[dict]:
 
 
 def size_text(count: int) -> str:
-    """Return the group size shown under the selected zone's label, e.g. "23 players"."""
+    """Return the group size shown under the selected zone's label, e.g. "23 players".
+
+    Arguments: count is the number of players in the group.
+    """
     return f"{count} player{'' if count == 1 else 's'}"
 
 
@@ -274,7 +280,11 @@ def _svg_shape(shape: dict, dash: bool = False) -> str:
 def mini_pitch_svg(selected: str, height: int = 112) -> str:
     """Return a small, static version of the tactics board as inline SVG (the Overview's brief cards):
     the same stripes, dashed zone outlines and markings as pitch_figure, the selected group's zone in
-    teal, no labels. The pitch is drawn attacking upwards, as on the Fit finder."""
+    teal, no labels. The pitch is drawn attacking upwards, as on the Fit finder.
+
+    Arguments: selected is the position group whose zone is drawn in teal, and height the SVG's
+    height in pixels (the width follows the pitch's shape).
+    """
     zones = []
     for group, rectangles in ZONES.items():
         for x0, x1, y0, y1 in rectangles:
