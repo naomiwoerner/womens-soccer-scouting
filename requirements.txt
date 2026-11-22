@@ -1,7 +1,20 @@
-statsbombpy
-pandas
-pyarrow
-plotly
-anthropic
-google-genai
-streamlit>=1.67
+# Python 3.14
+# Direct dependencies, pinned to the versions the project was built and tested with.
+
+# Data download (StatsBomb open data) and handling
+statsbombpy==1.22.0
+pandas==3.1.1
+numpy==2.5.4
+pyarrow==26.0.1  # parquet engine for pandas (data/raw/*.parquet)
+
+# App and charts
+streamlit==1.67.0
+plotly==7.1.0
+
+# LLM clients
+google-genai==3.0.0
+anthropic==2.7.0
+httpx2==2.16.0  # HTTP client behind both LLM SDKs; imported directly for timeout and error handling
+
+# Tests
+pytest==9.2.0
