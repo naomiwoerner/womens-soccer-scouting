@@ -25,6 +25,7 @@ from app.shared import (
 )
 from src.explore import (
     ALL_POSITIONS,
+    BAR_THRESHOLDS,
     METRIC_ORDER,
     POOLED,
     SECTION_IDS,
@@ -111,7 +112,10 @@ def reliability() -> None:
                             key="explore_reliability_lines")
             st.caption("One line per metric in its group colour; deep teal is the mean of all 16.")
         with bars_column:
-            st.plotly_chart(reliability_bars_fig(data), width="stretch", config=CHART_CONFIG,
+            minutes = st.segmented_control("Minutes of data", BAR_THRESHOLDS, default=DEFAULT_MIN_MINUTES,
+                                           format_func=lambda t: f"{t:,}", required=True,
+                                           key="explore_reliability_minutes") or DEFAULT_MIN_MINUTES
+            st.plotly_chart(reliability_bars_fig(data, minutes), width="stretch", config=CHART_CONFIG,
                             key="explore_reliability_bars")
             st.caption("Whiskers: 10–90% of 200 random match draws. Tiers: high from 0.70, low below 0.55.")
         note(explore_takeaways()["why_600"])
