@@ -789,6 +789,24 @@ def check_time_budget() -> None:
                 check("edited note replaces 'No request text was given'",
                       any(n.startswith("The group or weights were edited") for n in report.notes)
                       and not any(n.startswith("No request text") for n in report.notes))
+                # The rewrite notes stay on the report (scripts/run_evaluation.py reads them) but the
+                # header shows only the fallback reason and the basis notes.
+                edited = next(n for n in report.notes if n.startswith("The group or weights were edited"))
+                check("header: the fact-check rewrite note is kept on the report but not shown; the basis note is",
+                      report.notes[0].startswith(report_module.FACT_REWRITE_PREFIX)
+                      and ff.header_notes(report) == [edited], str(ff.header_notes(report)))
+                style_notes = [
+                    f"{report_module.STYLE_REWRITE_PREFIX} (2 problem(s)) and was rewritten once.",
+                    report_module.STYLE_KEPT_NOTE.format(count=1),
+                ]
+                check("header: neither style-rule note is shown",
+                      all(ff.header_notes(replace(report, notes=[n, edited])) == [edited] for n in style_notes))
+                fallback = "Used the offline report template. Reason: The model's report failed the fact check twice"
+                check("header: the template-fallback note is still shown, before the basis note",
+                      ff.header_notes(replace(report, notes=[fallback, edited])) == [fallback, edited])
+                view = (PROJECT_ROOT / "app" / "views" / "fit_finder.py").read_text()
+                check("the report header renders header_notes, not every note",
+                      "for note in header_notes(report):" in view and "for note in report.notes:" not in view)
                 fake, calls = slow([(2, grounded)])
                 with mock.patch.object(report_module, "call_llm", fake):
                     report = ff.write_report(conn, None, result, player_id, has_key=True, basis=ff.BASIS_MANUAL)

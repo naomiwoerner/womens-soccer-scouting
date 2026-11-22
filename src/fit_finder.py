@@ -29,7 +29,14 @@ from src.fit import (
 from src.clubs import display_teams
 from src.llm import deadline_in
 from src.wording import LESS_DEPENDABLE_BADGE, LESS_DEPENDABLE_CAPTION, LOW_RELIABILITY_NOTE  # noqa: F401
-from src.report import ScoutingReport, build_fact_sheet, generate_report, offline_report
+from src.report import (
+    FACT_REWRITE_PREFIX,
+    STYLE_REWRITE_PREFIX,
+    ScoutingReport,
+    build_fact_sheet,
+    generate_report,
+    offline_report,
+)
 from src.requirement_parser import ParseResult, offline_parse, parse_requirement
 
 APP_TIMEOUT_SECONDS = 18.0
@@ -539,6 +546,17 @@ def report_source_label(report: ScoutingReport) -> tuple[str, str | None]:
     if report.source == "llm":
         return AI_SOURCE_LABEL, f"{report.provider} · {report.model}"
     return OFFLINE_SOURCE_LABEL, None
+
+
+REWRITE_NOTE_PREFIXES = (FACT_REWRITE_PREFIX, STYLE_REWRITE_PREFIX)
+
+
+def header_notes(report: ScoutingReport) -> list[str]:
+    """Return the notes shown under the report header: the template-fallback reason and the basis
+    notes (e.g. the model saw the weights). The rewrite notes ("The first draft failed the fact
+    check…", "The first draft broke the style rules…") stay on the report for the evaluation
+    (scripts/run_evaluation.py reads them) but are not shown to the scout."""
+    return [note for note in report.notes if not note.startswith(REWRITE_NOTE_PREFIXES)]
 
 
 def key_numbers_html(fact_sheet: dict) -> str:

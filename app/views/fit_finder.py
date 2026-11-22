@@ -53,6 +53,7 @@ from src.fit_finder import (
     format_teams,
     group_size,
     has_manual_profile,
+    header_notes,
     key_numbers_html,
     link_compared_players,
     pool_caption,
@@ -345,7 +346,7 @@ def report_section(conn, fit_result, group: str, sliders: dict[str, int], min_mi
             st.html(badges(status_badge(source, title=tooltip)))
         with score:
             st.html(score_html(row["fit_score"], fit_label(row["fit_score"]).removesuffix(" fit")))
-        for note in report.notes:
+        for note in header_notes(report):  # rewrite notes are kept for the evaluation only
             st.caption(note)
         if report.grounding and report.grounding.warnings:
             with st.expander(f"{len(report.grounding.warnings)} fact-check warning(s)"):
