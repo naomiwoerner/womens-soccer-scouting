@@ -27,10 +27,26 @@ NO_KEYS = {"GEMINI_API_KEY": "your-gemini-key-here", "ANTHROPIC_API_KEY": "your-
 SLOW = {"app", "grounding", "profile", "report"}
 QUICK = {"evaluation", "fit", "goals", "llm"}
 
+# The goals check recounts goals from the raw events, which are not in the repository
+# (data/raw/ is in .gitignore). It is skipped on a fresh clone until they are downloaded.
+RAW_EVENTS = PROJECT_ROOT / "data" / "raw" / "events.parquet"
+NEEDS_RAW_EVENTS = {"goals"}
+RAW_DATA_REASON = "needs the raw StatsBomb data: run python src/data_loader.py"
+
 
 def check_names() -> list[str]:
     """Return the name of every check script, e.g. "fit" for scripts/run_fit_check.py."""
     return sorted(path.name.removeprefix("run_").removesuffix("_check.py") for path in SCRIPTS.glob("run_*_check.py"))
+
+
+def check_param(name: str):
+    """Return the test parameter for a check, marked slow and/or skipped without the raw data."""
+    marks = []
+    if name in SLOW:
+        marks.append(pytest.mark.slow)
+    if name in NEEDS_RAW_EVENTS:
+        marks.append(pytest.mark.skipif(not RAW_EVENTS.exists(), reason=RAW_DATA_REASON))
+    return pytest.param(name, marks=marks)
 
 
 def test_every_check_script_is_listed():
@@ -39,9 +55,7 @@ def test_every_check_script_is_listed():
     assert not SLOW & QUICK
 
 
-@pytest.mark.parametrize(
-    "name", [pytest.param(name, marks=pytest.mark.slow) if name in SLOW else name for name in check_names()]
-)
+@pytest.mark.parametrize("name", [check_param(name) for name in check_names()])
 def test_check_script_passes(name):
     """Run scripts/run_<name>_check.py from the project root and require exit code 0."""
     env = {**os.environ, **NO_KEYS}
