@@ -1,0 +1,314 @@
+{
+  "meta": {
+    "provider": "gemini",
+    "model": "gemini-3.5-flash-lite",
+    "date": "2026-11-22",
+    "stopped": false,
+    "calls": 57,
+    "unavailable": 1
+  },
+  "parser": null,
+  "reports": {
+    "reports": 30,
+    "first_attempt": {
+      "failed": 21,
+      "verified": 9
+    },
+    "model_drafts": 30,
+    "first_attempt_without_failure": 0.3,
+    "final": {
+      "verified": 30
+    },
+    "regenerated": 20,
+    "offline": 8,
+    "model_calls": 57,
+    "latency": {
+      "median_s": 6.987,
+      "p90_s": 8.862,
+      "n": 30
+    },
+    "first_attempt_failures": [
+      {
+        "case_id": "R01",
+        "rank": 1,
+        "player": "Fenna Kalma",
+        "problems": [
+          "In verdict, \"Defensive output falls short of what an aggressive pressing scheme requires, meaning he...\" describes pressures with negative wording (\"falls short\"), but Fenna Kalma is in the middle third on pressures. Positive wording needs the top third, negative the bottom third, middling the middle third; superlatives need best in group.",
+          "In fit_for_profile, \"Ball recoveries land in the upper tier, adding further defensive value despite the limi...\" describes pressures with negative wording (\"limited\"), but Fenna Kalma is in the middle third on pressures. Positive wording needs the top third, negative the bottom third, middling the middle third; superlatives need best in group."
+        ]
+      },
+      {
+        "case_id": "R01",
+        "rank": 2,
+        "player": "Ramona Maier",
+        "problems": [
+          "In fit_for_profile, \"Regarding the attacking phase, she meets the need for non-penalty shots adequately thro...\" describes non-penalty shots with middling wording (\"adequately\"), but Ramona Maier is in the top third on non-penalty shots. Positive wording needs the top third, negative the bottom third, middling the middle third; superlatives need best in group.",
+          "In fit_for_profile, \"Regarding the attacking phase, she meets the need for non-penalty shots adequately thro...\" describes ball recoveries with middling wording (\"middling\"), but Ramona Maier is in the top third on ball recoveries. Positive wording needs the top third, negative the bottom third, middling the middle third; superlatives need best in group.",
+          "In weaknesses, \"Her defensive disruption metrics away from direct pressing also appear low in the data,...\" describes pressures with negative wording (\"low\"), but Ramona Maier is top three on pressures. Positive wording needs the top third, negative the bottom third, middling the middle third; superlatives need best in group."
+        ]
+      },
+      {
+        "case_id": "R01",
+        "rank": 3,
+        "player": "Lea Schüller",
+        "problems": [
+          "fit_for_profile does not name the weighted metric pressures.",
+          "fit_for_profile does not name the weighted metric ball recoveries."
+        ]
+      },
+      {
+        "case_id": "R02",
+        "rank": 1,
+        "player": "Alexandra Popp",
+        "problems": [
+          "In fit_for_profile, \"Non-penalty expected goals (npxG) fall into a less dominant tier, meaning her shot qual...\" describes non-penalty expected goals (npxG) with middling wording (\"less dominant\"), but Alexandra Popp is in the top third on non-penalty expected goals (npxG). Positive wording needs the top third, negative the bottom third, middling the middle third; superlatives need best in group."
+        ]
+      },
+      {
+        "case_id": "R02",
+        "rank": 2,
+        "player": "Lea Schüller",
+        "problems": [
+          "In fit_for_profile, \"she only partly satisfies the aerial duels won criterion with middling production.\" describes aerial duels won as only partly met, but its match is \"no match\".",
+          "In verdict, \"The main trade-off is her modest output in aerial duels won, falling short of tradition...\" describes aerial duels won with negative wording (\"modest\"), but Lea Schüller is in the middle third on aerial duels won. Positive wording needs the top third, negative the bottom third, middling the middle third; superlatives need best in group."
+        ]
+      },
+      {
+        "case_id": "R02",
+        "rank": 3,
+        "player": "Eileen Michelle Campbell",
+        "problems": [
+          "In player_type, \"Offensively, she contributes moderate scoring threat paired with decent volume in succe...\" describes successful dribbles with middling wording (\"moderate\"), but Eileen Michelle Campbell is in the top third on successful dribbles. Positive wording needs the top third, negative the bottom third, middling the middle third; superlatives need best in group."
+        ]
+      },
+      {
+        "case_id": "R03",
+        "rank": 1,
+        "player": "Glódís Perla Viggósdóttir",
+        "problems": [
+          "In player_type, \"Defensively she relies on positioning rather than high-volume tackling, while in posses...\" states \"positioning\" as a fact; the data does not measure it."
+        ]
+      },
+      {
+        "case_id": "R04",
+        "rank": 1,
+        "player": "Celina Degen",
+        "problems": [
+          "In player_type, \"Operating primarily as a right center back for the club, she excels at breaking up oppo...\" states \"physicality\" as a fact; the data does not measure it."
+        ]
+      },
+      {
+        "case_id": "R04",
+        "rank": 2,
+        "player": "Marina Hegering",
+        "problems": [
+          "In fit_for_profile, \"Tackles + interceptions only partially match the peak expectation, remaining merely sol...\" describes tackles + interceptions with middling wording (\"merely\"), but Marina Hegering is in the top third on tackles + interceptions. Positive wording needs the top third, negative the bottom third, middling the middle third; superlatives need best in group."
+        ]
+      },
+      {
+        "case_id": "R04",
+        "rank": 3,
+        "player": "Janina Minge",
+        "problems": [
+          "In systems, \"the club utilized her extensively for nearly every available minute, highlighting her d...\" states \"durability\" as a fact; the data does not measure it."
+        ]
+      },
+      {
+        "case_id": "R05",
+        "rank": 3,
+        "player": "Marie Müller",
+        "problems": [
+          "fit_for_profile does not name the weighted metric passes into the final third.",
+          "In fit_for_profile, \"Passing into the final third sits at a respectable level, while expected assists (xA) r...\" describes key passes with negative wording (\"modest\"), but Marie Müller is in the middle third on key passes. Positive wording needs the top third, negative the bottom third, middling the middle third; superlatives need best in group."
+        ]
+      },
+      {
+        "case_id": "R06",
+        "rank": 2,
+        "player": "Lena Ostermeier",
+        "problems": [
+          "fit_for_profile does not name the weighted metric tackles + interceptions.",
+          "In systems, \"Playing nearly every minute for the club proves her durability.\" states \"durability\" as a fact; the data does not measure it."
+        ]
+      },
+      {
+        "case_id": "R06",
+        "rank": 3,
+        "player": "Kara Bathmann",
+        "problems": [
+          "In fit_for_profile, \"Ball recoveries fall slightly short of that elite tier.\" describes ball recoveries with near the top wording (\"elite\"), but Kara Bathmann is in the top third on ball recoveries. Positive wording needs the top third, negative the bottom third, middling the middle third; superlatives need best in group."
+        ]
+      },
+      {
+        "case_id": "R07",
+        "rank": 1,
+        "player": "Georgia Stanway",
+        "problems": [
+          "In player_type, \"She avoids heavy pressing duties while relying on anticipation to intercept loose balls...\" describes pressures with positive wording (\"heavy\"), but Georgia Stanway is in the bottom third on pressures. Positive wording needs the top third, negative the bottom third, middling the middle third; superlatives need best in group."
+        ]
+      },
+      {
+        "case_id": "R07",
+        "rank": 2,
+        "player": "Sarah Zadrazil",
+        "problems": [
+          "In verdict, \"Her primary limitation lies in defensive disruption, where she struggles to collect loo...\" describes ball recoveries with positive wording (\"consistently\"), but Sarah Zadrazil is in the bottom third on ball recoveries. Positive wording needs the top third, negative the bottom third, middling the middle third; superlatives need best in group."
+        ]
+      },
+      {
+        "case_id": "R08",
+        "rank": 1,
+        "player": "Annalena Rieke",
+        "problems": [
+          "fit_for_profile does not name the weighted metric ball recoveries."
+        ]
+      },
+      {
+        "case_id": "R08",
+        "rank": 2,
+        "player": "Elisa Senß",
+        "problems": [
+          "In systems, \"Heavy involvement in club minutes points to a durable presence for demanding tactical s...\" states \"durable\" as a fact; the data does not measure it."
+        ]
+      },
+      {
+        "case_id": "R08",
+        "rank": 3,
+        "player": "Lisanne Gräwe",
+        "problems": [
+          "In verdict, \"Lisanne Gräwe anchors defensive midfield with exceptional ball-winning qualities that s...\" describes pressures with near the top wording (\"exceptional\"), but Lisanne Gräwe is in the middle third on pressures. Positive wording needs the top third, negative the bottom third, middling the middle third; superlatives need best in group."
+        ]
+      },
+      {
+        "case_id": "R09",
+        "rank": 1,
+        "player": "Natasha Kowalski",
+        "problems": [
+          "In fit_for_profile, \"Key passes and passes into the final third sit among the group's leading figures.\" describes passes into the final third with a superlative wording (\"leading\"), but Natasha Kowalski is top three on passes into the final third. Positive wording needs the top third, negative the bottom third, middling the middle third; superlatives need best in group.",
+          "In fit_for_profile, \"Key passes and passes into the final third sit among the group's leading figures.\" describes key passes with a superlative wording (\"leading\"), but Natasha Kowalski is top three on key passes. Positive wording needs the top third, negative the bottom third, middling the middle third; superlatives need best in group.",
+          "In weaknesses, \"These defensive and goal-scoring shortcomings matter little for a dedicated playmaker w...\" describes key passes with negative wording (\"shortcomings\"), but Natasha Kowalski is top three on key passes. Positive wording needs the top third, negative the bottom third, middling the middle third; superlatives need best in group."
+        ]
+      },
+      {
+        "case_id": "R09",
+        "rank": 2,
+        "player": "Pernille Mosegaard Harder",
+        "problems": [
+          "The number \"1\" in weaknesses is not in the fact sheet.",
+          "In fit_for_profile, \"Linda Dallmann trails her in expected assists (xA) but edges her out on key passes, whe...\" puts Linda Dallmann trails Pernille Mosegaard Harder on expected assists (xA), but on expected assists (xA) Linda Dallmann is higher."
+        ]
+      },
+      {
+        "case_id": "R09",
+        "rank": 3,
+        "player": "Linda Dallmann",
+        "problems": [
+          "In verdict, \"Linda Dallmann offers elite chance creation and strong passing proficiency for sides re...\" describes key passes with near the top wording (\"elite\"), but Linda Dallmann is in the top third on key passes. Positive wording needs the top third, negative the bottom third, middling the middle third; superlatives need best in group."
+        ]
+      }
+    ],
+    "offline_reports": [
+      {
+        "case_id": "R01",
+        "rank": 2,
+        "player": "Ramona Maier",
+        "notes": [
+          "Used the offline report template. Reason: The model's report failed the fact check twice; for example: In weaknesses, \"Her defensive disruption metrics away from direct pressing also appear low in the data,...\" describes pressures with negative wording (\"low\"), but Ramona Maier is top three on pressures. Positive wording needs the top third, negative the bottom third, middling the middle third; superlatives need best in group."
+        ]
+      },
+      {
+        "case_id": "R01",
+        "rank": 3,
+        "player": "Lea Schüller",
+        "notes": [
+          "Used the offline report template. Reason: The model's report failed the fact check twice; for example: fit_for_profile does not name the weighted metric pressures."
+        ]
+      },
+      {
+        "case_id": "R05",
+        "rank": 3,
+        "player": "Marie Müller",
+        "notes": [
+          "Used the offline report template. Reason: The model's report failed the fact check twice; for example: In weaknesses, \"Pressures register as a weakness in the data, though this metric varies over a season a...\" describes ball recoveries with near the top wording (\"excels\"), but Marie Müller is in the top third on ball recoveries. Positive wording needs the top third, negative the bottom third, middling the middle third; superlatives need best in group."
+        ]
+      },
+      {
+        "case_id": "R06",
+        "rank": 2,
+        "player": "Lena Ostermeier",
+        "notes": [
+          "Used the offline report template. Reason: The model's report failed the fact check twice; for example: fit_for_profile does not name the weighted metric tackles + interceptions."
+        ]
+      },
+      {
+        "case_id": "R07",
+        "rank": 2,
+        "player": "Sarah Zadrazil",
+        "notes": [
+          "Used the offline report template. Reason: The model gemini-3.5-flash-lite is temporarily unavailable (status 503). Try again later, or set GEMINI_MODEL to another model."
+        ]
+      },
+      {
+        "case_id": "R08",
+        "rank": 3,
+        "player": "Lisanne Gräwe",
+        "notes": [
+          "Used the offline report template. Reason: The model's report failed the fact check twice; for example: In verdict, \"Lisanne Gräwe anchors defensive midfield with strong ball-winning qualities that suit a...\" describes pressures with positive wording (\"strong\"), but Lisanne Gräwe is in the middle third on pressures. Positive wording needs the top third, negative the bottom third, middling the middle third; superlatives need best in group."
+        ]
+      },
+      {
+        "case_id": "R09",
+        "rank": 1,
+        "player": "Natasha Kowalski",
+        "notes": [
+          "Used the offline report template. Reason: The model's report failed the fact check twice; for example: In weaknesses, \"These defensive and goal-scoring shortcomings matter little for a dedicated playmaker w...\" describes key passes with negative wording (\"shortcomings\"), but Natasha Kowalski is top three on key passes. Positive wording needs the top third, negative the bottom third, middling the middle third; superlatives need best in group."
+        ]
+      },
+      {
+        "case_id": "R09",
+        "rank": 2,
+        "player": "Pernille Mosegaard Harder",
+        "notes": [
+          "Used the offline report template. Reason: The model's report failed the fact check twice; for example: The number \"1\" in weaknesses is not in the fact sheet."
+        ]
+      }
+    ],
+    "warnings": {},
+    "first_attempt_with_style_problems": 23,
+    "style_rewritten": 6,
+    "shown_with_style_problems": 3,
+    "style_problems": {
+      "The Weaknesses section does not name pressures, a clear weakness (bottom three of her group).": 1,
+      "aerial duels won is named 4 times; name each metric at most 2 times.": 1,
+      "non-penalty expected goals (npxG) is named 3 times; name each metric at most 2 times.": 1,
+      "player_type opens with an -ing phrase (\"Operating\"); open with her role.": 1,
+      "ball recoveries is named 3 times; name each metric at most 2 times.": 1
+    }
+  },
+  "thresholds": [
+    {
+      "measure": "Parser group accuracy",
+      "value": null,
+      "target": "≥ 90%",
+      "result": "n/a"
+    },
+    {
+      "measure": "Parser quality recall",
+      "value": null,
+      "target": "≥ 80%",
+      "result": "n/a"
+    },
+    {
+      "measure": "First-attempt reports without failure",
+      "value": 0.3,
+      "target": "≥ 90%",
+      "result": "FAIL"
+    },
+    {
+      "measure": "Unavailable model calls",
+      "value": 0.017543859649122806,
+      "target": "≤ 10%",
+      "result": "PASS"
+    }
+  ]
+}

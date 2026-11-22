@@ -1,0 +1,128 @@
+{
+  "meta": {
+    "provider": "gemini",
+    "model": "gemini-3.8-flash",
+    "date": "2026-11-22",
+    "stopped": true,
+    "calls": 8,
+    "unavailable": 8
+  },
+  "parser": null,
+  "reports": {
+    "reports": 8,
+    "first_attempt": {
+      "no model draft": 8
+    },
+    "model_drafts": 0,
+    "first_attempt_without_failure": null,
+    "final": {
+      "verified": 8
+    },
+    "regenerated": 0,
+    "offline": 8,
+    "model_calls": 8,
+    "latency": {
+      "median_s": 13.553999999999998,
+      "p90_s": 31.627,
+      "n": 8
+    },
+    "first_attempt_failures": [],
+    "offline_reports": [
+      {
+        "case_id": "R01",
+        "rank": 1,
+        "player": "Fenna Kalma",
+        "notes": [
+          "Used the offline report template. Reason: The model did not respond within 30 seconds."
+        ]
+      },
+      {
+        "case_id": "R01",
+        "rank": 2,
+        "player": "Ramona Maier",
+        "notes": [
+          "Used the offline report template. Reason: The model did not respond within 30 seconds."
+        ]
+      },
+      {
+        "case_id": "R01",
+        "rank": 3,
+        "player": "Lea Schüller",
+        "notes": [
+          "Used the offline report template. Reason: The model gemini-3.8-flash is temporarily unavailable (status 503). Try again later, or set GEMINI_MODEL to another model."
+        ]
+      },
+      {
+        "case_id": "R02",
+        "rank": 1,
+        "player": "Alexandra Popp",
+        "notes": [
+          "Used the offline report template. Reason: The model gemini-3.8-flash is temporarily unavailable (status 503). Try again later, or set GEMINI_MODEL to another model."
+        ]
+      },
+      {
+        "case_id": "R02",
+        "rank": 2,
+        "player": "Lea Schüller",
+        "notes": [
+          "Used the offline report template. Reason: The model gemini-3.8-flash is temporarily unavailable (status 503). Try again later, or set GEMINI_MODEL to another model."
+        ]
+      },
+      {
+        "case_id": "R02",
+        "rank": 3,
+        "player": "Eileen Michelle Campbell",
+        "notes": [
+          "Used the offline report template. Reason: The model gemini-3.8-flash is temporarily unavailable (status 503). Try again later, or set GEMINI_MODEL to another model."
+        ]
+      },
+      {
+        "case_id": "R03",
+        "rank": 1,
+        "player": "Glódís Perla Viggósdóttir",
+        "notes": [
+          "Used the offline report template. Reason: The model gemini-3.8-flash is temporarily unavailable (status 503). Try again later, or set GEMINI_MODEL to another model."
+        ]
+      },
+      {
+        "case_id": "R03",
+        "rank": 2,
+        "player": "Linda Brigitta Sembrant",
+        "notes": [
+          "Used the offline report template. Reason: The model gemini-3.8-flash is temporarily unavailable (status 503). Try again later, or set GEMINI_MODEL to another model."
+        ]
+      }
+    ],
+    "warnings": {},
+    "first_attempt_with_style_problems": 0,
+    "style_rewritten": 0,
+    "shown_with_style_problems": 0,
+    "style_problems": {}
+  },
+  "thresholds": [
+    {
+      "measure": "Parser group accuracy",
+      "value": null,
+      "target": "≥ 90%",
+      "result": "n/a"
+    },
+    {
+      "measure": "Parser quality recall",
+      "value": null,
+      "target": "≥ 80%",
+      "result": "n/a"
+    },
+    {
+      "measure": "First-attempt reports without failure",
+      "value": null,
+      "target": "≥ 90%",
+      "result": "n/a"
+    },
+    {
+      "measure": "Unavailable model calls",
+      "value": 1.0,
+      "target": "≤ 10%",
+      "result": "FAIL"
+    }
+  ]
+}
