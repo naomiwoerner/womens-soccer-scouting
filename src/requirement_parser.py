@@ -48,7 +48,7 @@ class ParseResult:
     requirement is validated, with weights normalized to sum to 1. source is
     "llm" or "offline". notes explain the interpretation and any fallback.
     raw_response is the model's last reply. provider and model name the model
-    that answered, such as "gemini" and "gemini-3.8-flash". All three are None
+    that answered, such as "gemini" and "gemini-3.5-flash-lite". All three are None
     when the offline parser produced the result, including after a fallback.
     """
 
