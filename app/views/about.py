@@ -125,10 +125,10 @@ def render() -> None:
     st.header("How the AI is used", anchor=False)
     st.markdown(
         "The language model does two things: it turns a scout's written request into a position group and "
-        "metric weights, and it writes the scouting report. Everything else is computed in code: the ranking, "
-        "the fit score, the ranks and levels, the strongest and weakest areas and the limitations. A fact "
-        "check compares every report with the computed facts, and a report that fails is rewritten once or "
-        "replaced by the offline template."
+        "metric weights, and it writes the scouting report's assessment. Everything else is computed in code: "
+        "the ranking, the fit score, the ranks and levels, the key numbers at the top of each report, the "
+        "patterns and comparisons it interprets, and the limitations. A fact check compares every report with "
+        "the computed facts, and a report that fails is rewritten once or replaced by the standard template."
     )
     st.markdown(model_line())
 

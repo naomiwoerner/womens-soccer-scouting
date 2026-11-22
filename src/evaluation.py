@@ -220,6 +220,12 @@ def summarize_reports(runs: list[dict]) -> dict:
             for run in runs if run["source"] == "offline"
         ],
         "warnings": dict(Counter(w for run in runs for w in run["final_warnings"])),
+        # Style rules (soft): reported apart from the fact check; older runs have no such fields.
+        "first_attempt_with_style_problems": sum(bool(run.get("first_style_problems")) for run in drafts),
+        "style_rewritten": sum(bool(run.get("style_rewrite")) for run in runs),
+        "shown_with_style_problems": sum(run["source"] == "llm" and bool(run.get("final_style_problems"))
+                                         for run in runs),
+        "style_problems": dict(Counter(p for run in runs for p in run.get("final_style_problems", []))),
     }
 
 

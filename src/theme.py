@@ -266,6 +266,17 @@ _CSS = f"""
 /* A metric's group-colour dot; a less dependable metric's name has a tooltip (title), shown by the cursor */
 .tf-dot {{ display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; vertical-align: 1px; }}
 .tf-metric-name[title] {{ cursor: help; }}
+/* Report key numbers: one compact row of pills (group-colour dot, name, value, rank pill) */
+.tf-keynums {{ display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin: 4px 0 8px; }}
+.tf-keynum {{
+    display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border-radius: 999px;
+    border: 1px solid {COLORS["border"]}; background: {COLORS["surface"]}; font-size: 0.82rem;
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+}}
+.tf-keynum .tf-dot {{ margin-right: 0; }}
+.tf-keynum-value {{ font-weight: 600; color: {COLORS["primary"]}; }}
+.tf-keynums-weak {{ display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }}
+.tf-keynums-label {{ font-size: 0.78rem; color: {COLORS["text_secondary"]}; margin-left: 4px; }}
 /* KPI row on the Player profile: the small line under a number ("0 penalties", a rank pill) */
 .tf-kpi-sub {{ margin-top: -6px; font-size: 0.8rem; color: {COLORS["text_secondary"]}; }}
 
@@ -547,10 +558,11 @@ def apply_theme() -> None:
 # Badges
 # ---------------------------------------------------------------------------
 
-def _badge_html(text: str, style: dict, prefix: str = "") -> str:
+def _badge_html(text: str, style: dict, prefix: str = "", title: str | None = None) -> str:
+    tooltip = f' title="{escape(title)}"' if title else ""
     return (
         f'<span class="tf-badge" style="background:{style["bg"]};color:{style["fg"]};'
-        f'border-color:{style["border"]}">{prefix}{escape(text)}</span>'
+        f'border-color:{style["border"]}"{tooltip}>{prefix}{escape(text)}</span>'
     )
 
 
@@ -571,10 +583,10 @@ def level_badge(level: str, text: str, icon: str | None = None) -> str:
     return _badge_html(text, LEVEL_STYLES.get(level, STATUS_STYLES["neutral"]), prefix)
 
 
-def status_badge(text: str, kind: str = "neutral") -> str:
-    """Badge for statuses: 'neutral', 'verified' (adds a check mark) or 'error'."""
+def status_badge(text: str, kind: str = "neutral", title: str | None = None) -> str:
+    """Badge for statuses: 'neutral', 'verified' (adds a check mark) or 'error'; title is a hover tooltip."""
     prefix = "✓ " if kind == "verified" else ""
-    return _badge_html(text, STATUS_STYLES.get(kind, STATUS_STYLES["neutral"]), prefix)
+    return _badge_html(text, STATUS_STYLES.get(kind, STATUS_STYLES["neutral"]), prefix, title)
 
 
 def note_html(text: str, panel: bool = False) -> str:

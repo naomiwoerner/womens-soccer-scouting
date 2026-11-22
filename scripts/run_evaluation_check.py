@@ -234,7 +234,16 @@ def check_harness() -> None:
         shortlist = fit_scores(conn, requirement, top_n=3)
         row = shortlist.table.iloc[0]
         sheet = report_module.build_fact_sheet(conn, shortlist, int(row.player_id))
-        grounded = json.dumps(report_module.offline_report(sheet).sections)
+        # A model-style draft for Fenna Kalma (R01's top player) that passes every rule for the
+        # model's text (the same draft as in run_report_check.py and run_grounding_check.py).
+        assert sheet["player"]["name"] == "Fenna Kalma", sheet["player"]["name"]
+        grounded = json.dumps({
+            'verdict': 'Fenna Kalma gets into good scoring positions and shoots more than anyone in her group. The trade-off is her ball-carrying and her defending in duels, both clear gaps for a striker.',
+            'player_type': 'Kalma is a penalty-box striker who finishes moves rather than building them. Her aerial duels won, among the very best in the group, give her side a target for longer balls.',
+            'fit_for_profile': 'Non-penalty shots and non-penalty expected goals (npxG) are where she clearly meets the request. On pressures and ball recoveries she meets it only partly. Compared with Ramona Maier, Kalma is ahead on shooting volume but behind on pressures.',
+            'systems': "She suits a side that plays into the box and keeps her close to goal, rather than one that needs its striker to drop deep. She played less than half of her club's league minutes, so her role was a smaller one.",
+            'weaknesses': 'Progressive carries, successful dribbles and tackles + interceptions are clear weaknesses, but they matter little for a penalty-box striker. The dribbling and tackling numbers also vary a lot over one season, so that judgement is less certain.',
+        })
         caller = ev.PacedCaller(mock.Mock(side_effect=[grounded]), 5.0, sleep=lambda s: None)
         with mock.patch.object(report_module, "call_llm", caller), \
                 mock.patch.object(report_module, "active_model", return_value=("gemini", "test")):

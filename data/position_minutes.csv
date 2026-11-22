@@ -1,0 +1,1547 @@
+player_id,team_id,position,minutes
+4633,1069,Center Back,5.33
+4633,1069,Left Back,47.38
+4633,1069,Left Center Back,1038.98
+4633,1069,Left Wing,0.28
+4633,1069,Right Center Back,0.83
+4643,1069,Center Attacking Midfield,16.78
+4643,1069,Center Defensive Midfield,24.45
+4643,1069,Left Center Forward,33.95
+4643,1069,Left Center Midfield,116.47
+4643,1069,Left Defensive Midfield,1620.55
+4643,1069,Right Defensive Midfield,158.53
+10108,1069,Center Attacking Midfield,493.32
+10108,1069,Center Forward,179.78
+10108,1069,Left Wing,32.28
+10108,1069,Right Center Forward,64.33
+10108,1069,Right Defensive Midfield,0.03
+10108,1069,Right Midfield,63.17
+10108,1069,Right Wing,347.4
+10119,1069,Center Back,34.13
+10119,1069,Right Center Back,2038.08
+10135,924,Center Back,63.03
+10135,924,Left Center Back,220.02
+10135,924,Right Back,15.78
+10135,924,Right Center Back,690.63
+10230,1069,Center Back,10.07
+10230,1069,Left Center Back,766.93
+10230,1069,Right Center Back,33.95
+10230,1069,Right Wing,5.33
+10233,3169,Center Attacking Midfield,240.47
+10233,3169,Center Forward,521.13
+10233,3169,Left Center Midfield,20.8
+10233,3169,Left Wing,38.6
+10233,3169,Right Center Forward,7.82
+10233,3169,Right Wing,1.25
+10236,1069,Center Defensive Midfield,63.4
+10236,1069,Left Defensive Midfield,154.57
+10236,1069,Right Defensive Midfield,1463.32
+10239,3170,Left Back,6.92
+10239,3170,Left Center Back,518.03
+10239,3170,Right Center Back,28.23
+10248,3170,Left Back,1621.47
+10248,3170,Left Center Midfield,0.77
+10248,3170,Left Midfield,2.65
+10258,1069,Center Attacking Midfield,243.32
+10258,1069,Left Center Midfield,58.4
+10258,1069,Left Midfield,10.05
+10258,1069,Left Wing,296.85
+10258,1069,Right Center Forward,4.13
+10258,1069,Right Wing,601.6
+10259,1069,Center Attacking Midfield,195.22
+10259,1069,Left Attacking Midfield,9.68
+10259,1069,Left Wing,164.03
+10259,1069,Right Defensive Midfield,15.43
+10259,1069,Right Wing,72.07
+10261,3170,Left Center Back,96.37
+10261,3170,Right Center Back,1777.92
+10264,929,Center Defensive Midfield,104.92
+10264,929,Left Center Midfield,20.57
+10264,929,Left Defensive Midfield,126.23
+10264,929,Right Defensive Midfield,28.63
+10374,929,Center Attacking Midfield,426.75
+10374,929,Left Center Midfield,7.72
+10374,929,Left Defensive Midfield,11.53
+10374,929,Left Wing,99.2
+10374,929,Right Center Midfield,724.93
+10374,929,Right Defensive Midfield,202.17
+10374,929,Right Wing,271.25
+10376,1069,Left Back,126.62
+10379,3165,Center Attacking Midfield,1489.77
+10379,3165,Center Forward,75.02
+10379,3165,Left Attacking Midfield,19.85
+10379,3165,Left Wing,20.1
+10379,3165,Right Center Forward,15.92
+10379,3165,Right Center Midfield,186.58
+10380,3169,Left Back,132.7
+10380,3169,Left Center Midfield,0.58
+10380,3169,Right Back,67.03
+10380,3169,Right Wing,0.03
+10399,929,Center Back,11.4
+10399,929,Left Center Back,10.47
+10399,929,Right Center Back,1545.75
+10419,3170,Left Center Forward,62.92
+10419,3170,Right Back,34.3
+10419,3170,Right Center Midfield,1475.03
+10419,3170,Right Defensive Midfield,20.08
+10419,3170,Right Midfield,24.18
+10419,3170,Right Wing,32.02
+10665,19107,Center Attacking Midfield,31.57
+10665,19107,Center Forward,224.83
+10665,19107,Left Center Forward,384.85
+10665,19107,Left Center Midfield,6.92
+10665,19107,Left Midfield,6.77
+10665,19107,Right Center Forward,189.75
+10665,19107,Right Midfield,16.12
+10665,19107,Right Wing,45.3
+10666,929,Left Back,338.55
+10666,929,Left Center Back,1225.2
+10666,929,Left Wing Back,10.47
+15178,929,Center Attacking Midfield,284.93
+15178,929,Center Forward,707.63
+15178,929,Left Center Forward,32.15
+15178,929,Left Center Midfield,143.52
+15178,929,Left Defensive Midfield,28.22
+15178,929,Left Wing,63.2
+15178,929,Right Center Midfield,106.6
+15178,929,Right Defensive Midfield,0.55
+15179,929,Center Defensive Midfield,0.18
+15179,929,Left Back,14.42
+15179,929,Left Center Back,26.6
+15179,929,Left Center Midfield,1.63
+15179,929,Right Back,862.95
+15214,929,Center Attacking Midfield,28.22
+15214,929,Center Forward,654.47
+15214,929,Left Midfield,96.25
+15214,929,Left Wing,720.47
+15214,929,Right Center Forward,32.15
+15250,3165,Left Center Back,12.98
+15443,929,Goalkeeper,1779.47
+24373,3166,Right Back,7.42
+24373,3166,Right Center Forward,66.45
+24373,3166,Right Midfield,317.97
+24373,3166,Right Wing,376.52
+24373,3166,Right Wing Back,626.95
+24396,1069,Center Attacking Midfield,666.4
+24396,1069,Center Forward,248.67
+24396,1069,Left Center Forward,24.45
+24396,1069,Left Center Midfield,7.4
+24396,1069,Left Wing,19.53
+24396,1069,Right Defensive Midfield,0.8
+24396,1069,Right Wing,0.57
+24695,3170,Right Back,1774.3
+24883,1069,Center Attacking Midfield,271.63
+24883,1069,Center Forward,1.27
+24883,1069,Left Defensive Midfield,60.45
+24883,1069,Left Midfield,84.27
+24883,1069,Left Wing,46.55
+24883,1069,Right Center Midfield,68.47
+24883,1069,Right Wing,395.3
+25476,1069,Center Forward,1488.72
+25476,1069,Left Center Forward,9.53
+25476,1069,Left Wing,36.37
+25476,1069,Right Wing,0.43
+25478,929,Center Defensive Midfield,746.48
+25478,929,Left Center Midfield,23.2
+25478,929,Left Defensive Midfield,202.95
+25478,929,Right Center Back,9.83
+25478,929,Right Center Midfield,113.82
+25478,929,Right Defensive Midfield,234.53
+25491,929,Center Back,8.8
+25491,929,Left Back,0.43
+25491,929,Left Center Back,778.73
+25491,929,Right Center Back,442.88
+25492,1069,Left Back,14.88
+25492,1069,Right Back,1547.82
+25492,1069,Right Wing Back,35.63
+25560,3170,Right Back,18.82
+25661,1069,Goalkeeper,12.83
+25729,1069,Center Attacking Midfield,80.72
+25729,1069,Center Forward,66.98
+25729,1069,Left Wing,1125.97
+25729,1069,Right Wing,91.45
+30968,929,Goalkeeper,345.0
+32081,1069,Center Attacking Midfield,33.95
+32081,1069,Center Defensive Midfield,4.25
+32081,1069,Center Forward,1.63
+32081,1069,Left Center Midfield,8.43
+32081,1069,Left Defensive Midfield,80.03
+32081,1069,Left Wing,19.27
+32081,1069,Right Center Midfield,23.63
+32081,1069,Right Defensive Midfield,368.57
+32087,19107,Center Attacking Midfield,7.07
+32087,19107,Center Forward,18.9
+32087,19107,Left Center Forward,141.5
+32087,19107,Left Center Midfield,0.27
+32087,19107,Left Defensive Midfield,0.68
+32087,19107,Left Midfield,80.88
+32087,19107,Left Wing,207.32
+32087,19107,Left Wing Back,4.48
+32087,19107,Right Center Forward,239.67
+32087,19107,Right Midfield,347.4
+32087,19107,Right Wing,280.63
+32087,19107,Right Wing Back,48.97
+32099,3168,Goalkeeper,1923.6
+32287,1069,Left Back,236.97
+32287,1069,Left Wing Back,9.68
+32287,1069,Right Back,0.22
+32287,1069,Right Wing,0.1
+32333,929,Center Defensive Midfield,46.37
+32333,929,Right Back,1187.63
+32333,929,Right Center Back,21.87
+32340,929,Center Attacking Midfield,0.95
+32340,929,Center Forward,661.38
+32340,929,Left Center Forward,21.87
+32340,929,Left Center Midfield,0.38
+32340,929,Left Defensive Midfield,0.32
+32340,929,Left Wing,1.63
+32341,3169,Center Attacking Midfield,0.27
+32341,3169,Center Forward,0.48
+32341,3169,Left Wing,1.1
+32341,3169,Right Center Forward,51.12
+32341,3169,Right Wing,537.07
+32355,929,Left Back,398.02
+32359,3166,Goalkeeper,2120.75
+32460,3166,Center Attacking Midfield,570.02
+32460,3166,Left Center Midfield,69.13
+32460,3166,Left Defensive Midfield,22.67
+32460,3166,Right Attacking Midfield,129.73
+32460,3166,Right Center Forward,418.3
+32460,3166,Right Center Midfield,80.07
+32460,3166,Right Defensive Midfield,29.47
+32460,3166,Right Midfield,9.82
+32460,3166,Right Wing,375.23
+32584,19106,Goalkeeper,1346.15
+32697,924,Left Center Back,10.02
+32697,924,Right Center Back,694.72
+32697,924,Right Wing,0.53
+32845,3169,Center Attacking Midfield,506.77
+32845,3169,Center Forward,0.25
+32845,3169,Left Center Midfield,388.3
+32845,3169,Left Wing,18.53
+32845,3169,Right Center Midfield,276.13
+32845,3169,Right Wing,68.75
+43039,1069,Left Back,1474.17
+43039,1069,Left Wing,21.07
+43039,1069,Left Wing Back,10.07
+43046,3170,Left Center Midfield,1905.45
+43046,3170,Left Midfield,34.12
+43046,3170,Left Wing,52.1
+45019,6602,Right Back,474.12
+45019,6602,Right Center Back,0.25
+45019,6602,Right Defensive Midfield,4.88
+45019,6602,Right Wing,220.15
+45020,1069,Goalkeeper,1999.77
+45374,3170,Center Defensive Midfield,1207.93
+45374,3170,Left Center Forward,3.68
+45374,3170,Left Defensive Midfield,2.65
+45374,3170,Right Back,12.05
+45374,3170,Right Center Midfield,336.22
+45374,3170,Right Defensive Midfield,59.87
+45375,3165,Goalkeeper,490.98
+46344,3168,Goalkeeper,193.42
+46536,3166,Left Back,306.98
+46536,3166,Left Wing,8.1
+46536,3166,Left Wing Back,187.9
+46536,3166,Right Back,207.68
+46536,3166,Right Midfield,51.03
+46536,3166,Right Wing,0.47
+46536,3166,Right Wing Back,136.87
+46545,3170,Center Attacking Midfield,24.02
+46545,3170,Left Center Forward,37.37
+46545,3170,Left Center Midfield,0.85
+46545,3170,Right Center Forward,39.2
+46545,3170,Right Center Midfield,0.05
+46545,3170,Right Defensive Midfield,6.27
+46545,3170,Right Wing,20.08
+46545,6602,Left Center Midfield,29.97
+46545,6602,Left Midfield,82.32
+46545,6602,Left Wing,35.42
+46545,6602,Right Defensive Midfield,19.1
+46545,6602,Right Midfield,267.95
+46545,6602,Right Wing,459.77
+46546,3166,Center Defensive Midfield,104.78
+46546,3166,Left Center Midfield,36.3
+46546,3166,Left Defensive Midfield,847.97
+46546,3166,Right Center Midfield,171.02
+46546,3166,Right Defensive Midfield,791.63
+46548,3170,Goalkeeper,1992.38
+46549,3170,Center Attacking Midfield,20.92
+46549,3170,Left Center Forward,278.63
+46549,3170,Right Center Forward,1134.47
+46550,3164,Left Back,1786.52
+46550,3164,Left Center Back,268.45
+46550,3164,Left Wing Back,14.48
+46553,6602,Center Defensive Midfield,18.77
+46553,6602,Left Defensive Midfield,309.75
+46553,6602,Right Defensive Midfield,242.87
+46555,3164,Center Back,14.48
+46555,3164,Right Center Back,2078.35
+46556,3169,Center Attacking Midfield,199.82
+46556,3169,Left Center Midfield,402.15
+46556,3169,Left Defensive Midfield,304.12
+46556,3169,Right Center Midfield,624.42
+46556,3169,Right Defensive Midfield,184.02
+46557,19107,Center Attacking Midfield,14.4
+46557,19107,Center Defensive Midfield,12.93
+46557,19107,Center Forward,175.3
+46557,19107,Left Center Forward,89.85
+46557,19107,Left Center Midfield,21.12
+46557,19107,Left Defensive Midfield,84.97
+46557,19107,Left Midfield,84.32
+46557,19107,Left Wing,0.1
+46557,19107,Right Center Forward,142.08
+46557,19107,Right Center Midfield,4.03
+46557,19107,Right Defensive Midfield,44.62
+46557,19107,Right Midfield,0.53
+46558,1069,Center Attacking Midfield,0.75
+46558,1069,Center Forward,8.38
+46558,1069,Left Wing,26.78
+46558,1069,Right Attacking Midfield,9.68
+46558,1069,Right Midfield,31.15
+46558,1069,Right Wing,314.87
+46559,19107,Center Back,93.47
+46559,19107,Center Defensive Midfield,1.0
+46559,19107,Center Forward,0.13
+46559,19107,Left Back,0.7
+46559,19107,Left Center Back,40.1
+46559,19107,Left Defensive Midfield,4.38
+46559,19107,Left Midfield,1.02
+46559,19107,Right Back,0.2
+46559,19107,Right Center Back,566.8
+46559,19107,Right Wing,0.68
+46560,3164,Center Attacking Midfield,0.05
+46560,3164,Goalkeeper,75.88
+46561,3164,Center Attacking Midfield,39.65
+46561,3164,Center Defensive Midfield,381.37
+46561,3164,Left Center Back,243.72
+46561,3164,Left Center Midfield,7.67
+46561,3164,Left Defensive Midfield,213.3
+46561,3164,Right Defensive Midfield,1066.67
+46872,19107,Center Attacking Midfield,218.53
+46872,19107,Center Defensive Midfield,7.07
+46872,19107,Center Forward,100.37
+46872,19107,Left Center Forward,132.35
+46872,19107,Left Center Midfield,94.25
+46872,19107,Left Defensive Midfield,427.48
+46872,19107,Left Midfield,56.6
+46872,19107,Right Center Forward,295.25
+46872,19107,Right Defensive Midfield,173.23
+46872,19107,Right Midfield,144.55
+46872,19107,Right Wing,22.12
+46873,3166,Left Defensive Midfield,23.52
+46873,3166,Left Wing Back,9.72
+46873,3166,Right Back,817.98
+46873,3166,Right Center Back,623.63
+46873,3166,Right Wing,15.28
+46873,3166,Right Wing Back,23.15
+46874,3166,Center Back,14.2
+46874,3166,Left Back,5.73
+46874,3166,Left Center Back,1780.6
+46877,3169,Center Attacking Midfield,17.88
+46877,3169,Left Center Forward,159.63
+46877,3169,Left Center Midfield,14.18
+46877,3169,Left Wing,1416.23
+46877,3169,Left Wing Back,14.77
+46877,3169,Right Wing,153.1
+46878,6602,Center Attacking Midfield,164.63
+46878,6602,Left Back,0.13
+46878,6602,Left Center Midfield,12.3
+46878,6602,Left Midfield,160.87
+46878,6602,Left Wing,700.23
+46878,6602,Right Center Midfield,57.78
+46878,6602,Right Defensive Midfield,17.75
+46878,6602,Right Midfield,107.77
+46878,6602,Right Wing,318.8
+46880,3165,Center Forward,43.38
+46880,3165,Left Back,1.33
+46880,3165,Left Center Midfield,26.45
+46880,3165,Left Midfield,22.38
+46880,3165,Left Wing,477.25
+46880,3165,Left Wing Back,8.53
+46880,3165,Right Back,5.53
+46880,3165,Right Center Midfield,0.48
+46880,3165,Right Midfield,43.3
+46880,3165,Right Wing,238.87
+46881,3165,Center Defensive Midfield,21.75
+46881,3165,Left Center Back,1185.93
+46881,3165,Left Defensive Midfield,799.65
+46881,3165,Right Center Back,50.1
+46881,3165,Right Center Forward,26.45
+46881,3165,Right Defensive Midfield,35.37
+46882,3168,Center Back,32.4
+46882,3168,Center Defensive Midfield,1120.67
+46882,3168,Left Defensive Midfield,338.62
+46882,3168,Right Center Midfield,49.25
+46882,3168,Right Defensive Midfield,268.0
+46884,3165,Left Back,559.63
+46884,3165,Right Back,869.42
+46884,3165,Right Center Back,41.4
+46884,3165,Right Wing Back,22.92
+46890,3165,Left Back,437.53
+46890,3165,Left Center Back,41.4
+46890,3165,Left Wing,83.35
+46890,3165,Right Back,315.82
+46890,3165,Right Midfield,7.88
+46890,3165,Right Wing,94.55
+46891,3165,Center Attacking Midfield,14.38
+46891,3165,Center Defensive Midfield,34.45
+46891,3165,Center Forward,12.25
+46891,3165,Left Defensive Midfield,71.22
+46891,3165,Right Attacking Midfield,19.85
+46891,3165,Right Center Back,908.48
+46891,3165,Right Center Forward,21.55
+46891,3165,Right Defensive Midfield,877.33
+46891,3165,Right Wing,18.7
+46893,19107,Center Attacking Midfield,17.77
+46893,19107,Center Forward,16.08
+46893,19107,Left Midfield,152.7
+46893,19107,Left Wing,188.9
+46893,19107,Right Center Forward,0.33
+46893,19107,Right Wing,31.6
+46894,3166,Center Attacking Midfield,36.3
+46894,3166,Left Attacking Midfield,130.78
+46894,3166,Left Center Forward,48.48
+46894,3166,Left Center Midfield,166.75
+46894,3166,Left Defensive Midfield,393.1
+46894,3166,Left Midfield,441.18
+46894,3166,Left Wing,453.4
+46894,3166,Left Wing Back,89.38
+46894,3166,Right Center Forward,11.62
+46894,3166,Right Defensive Midfield,85.65
+46896,19107,Goalkeeper,2140.05
+46901,1069,Goalkeeper,94.4
+46941,929,Center Forward,0.35
+46941,929,Left Center Midfield,0.98
+46941,929,Left Defensive Midfield,0.42
+46941,929,Right Back,50.57
+46941,929,Right Center Forward,10.47
+46941,929,Right Center Midfield,32.15
+46941,929,Right Midfield,37.05
+46941,929,Right Wing,1039.22
+46941,929,Right Wing Back,11.4
+46944,924,Center Back,214.15
+46944,924,Left Center Back,487.5
+46944,924,Right Back,551.87
+46944,924,Right Center Back,258.87
+46944,924,Right Center Midfield,33.17
+46944,924,Right Defensive Midfield,233.9
+46945,924,Center Defensive Midfield,340.18
+46945,924,Left Center Midfield,223.12
+46945,924,Left Defensive Midfield,556.82
+46945,924,Left Wing,90.03
+46945,924,Right Defensive Midfield,229.35
+46946,3164,Center Attacking Midfield,18.65
+46946,3164,Center Forward,8.27
+46946,3164,Left Defensive Midfield,22.32
+46946,3164,Left Midfield,0.72
+46946,3164,Left Wing,0.1
+46946,3164,Right Center Midfield,3.98
+46946,3164,Right Defensive Midfield,5.72
+46947,924,Center Attacking Midfield,64.13
+46947,924,Center Forward,1.4
+46947,924,Left Back,57.75
+46947,924,Left Defensive Midfield,111.07
+46947,924,Left Midfield,282.05
+46947,924,Left Wing,413.95
+46947,924,Right Back,100.22
+46947,924,Right Wing Back,95.55
+46948,924,Center Forward,0.4
+46948,924,Left Back,0.58
+46948,924,Left Midfield,67.18
+46948,924,Left Wing,71.65
+46951,3164,Center Defensive Midfield,0.07
+46951,3164,Left Defensive Midfield,0.5
+46951,3164,Left Midfield,221.87
+46951,3164,Left Wing,222.2
+46951,3164,Left Wing Back,14.98
+46951,3164,Right Wing,36.95
+46952,924,Center Attacking Midfield,198.13
+46952,924,Center Forward,73.28
+46952,924,Left Center Forward,23.23
+46952,924,Left Center Midfield,70.97
+46952,924,Left Defensive Midfield,99.5
+46952,924,Right Center Midfield,381.85
+46952,924,Right Defensive Midfield,133.88
+46952,924,Right Midfield,30.83
+46952,924,Right Wing,190.8
+46953,924,Center Forward,57.27
+46953,924,Left Midfield,202.17
+46953,924,Left Wing,115.37
+46953,924,Right Center Midfield,10.6
+46953,924,Right Midfield,351.03
+46953,924,Right Wing,754.17
+46953,924,Right Wing Back,48.93
+46980,19107,Center Defensive Midfield,12.47
+46980,19107,Left Center Midfield,73.8
+46980,19107,Left Defensive Midfield,124.0
+46980,19107,Right Back,2.6
+46980,19107,Right Center Back,71.02
+46980,19107,Right Center Forward,15.17
+46980,19107,Right Center Midfield,46.3
+46980,19107,Right Defensive Midfield,988.32
+46983,6602,Center Attacking Midfield,80.12
+46983,6602,Center Forward,142.42
+46983,6602,Left Center Forward,106.65
+46983,6602,Left Defensive Midfield,0.68
+46983,6602,Left Midfield,1.0
+46985,3169,Center Attacking Midfield,33.37
+46985,3169,Center Forward,700.33
+46985,3169,Right Center Midfield,18.88
+46986,929,Center Defensive Midfield,172.03
+46986,929,Center Forward,2.43
+46986,929,Left Center Midfield,102.33
+46986,929,Left Defensive Midfield,264.53
+46986,929,Right Center Back,14.25
+46986,929,Right Center Midfield,20.57
+46986,929,Right Defensive Midfield,337.03
+46987,929,Center Attacking Midfield,72.7
+46987,929,Center Forward,7.53
+46987,929,Left Center Midfield,122.73
+46987,929,Left Wing,930.98
+46987,929,Right Center Back,14.25
+46987,929,Right Center Midfield,23.35
+46987,929,Right Defensive Midfield,19.85
+46987,929,Right Wing,255.17
+46989,3169,Left Back,1.87
+46989,3169,Left Wing,92.57
+46989,3169,Right Back,1350.65
+46989,3169,Right Wing,36.38
+46989,3169,Right Wing Back,23.1
+46990,3169,Center Attacking Midfield,21.37
+46990,3169,Left Center Midfield,224.35
+46990,3169,Left Defensive Midfield,199.28
+46990,3169,Left Wing,0.95
+46990,3169,Right Center Midfield,180.82
+46990,3169,Right Defensive Midfield,328.65
+46991,3168,Center Attacking Midfield,143.15
+46991,3168,Center Forward,160.28
+46991,3168,Left Center Forward,326.47
+46991,3168,Left Center Midfield,66.13
+46991,3168,Left Wing,52.17
+46991,3168,Right Center Forward,1159.82
+46991,3168,Right Center Midfield,31.28
+46991,3168,Right Defensive Midfield,43.93
+46992,3169,Center Attacking Midfield,0.75
+46992,3169,Center Defensive Midfield,315.38
+46992,3169,Left Center Midfield,9.62
+46992,3169,Left Defensive Midfield,356.77
+46992,3169,Right Center Back,6.65
+46992,3169,Right Center Midfield,15.8
+46992,3169,Right Defensive Midfield,211.85
+46994,1069,Right Back,8.37
+46994,1069,Right Wing,13.8
+46996,6602,Center Defensive Midfield,12.3
+46996,6602,Left Center Back,97.15
+46996,6602,Left Defensive Midfield,253.45
+46996,6602,Right Center Back,943.47
+46996,6602,Right Defensive Midfield,322.53
+46999,929,Center Attacking Midfield,77.82
+46999,929,Center Defensive Midfield,89.8
+46999,929,Left Center Midfield,654.73
+46999,929,Left Defensive Midfield,313.02
+46999,929,Left Wing,0.42
+46999,929,Right Center Midfield,72.75
+46999,929,Right Defensive Midfield,111.88
+47001,3168,Center Attacking Midfield,100.45
+47001,3168,Center Back,429.98
+47001,3168,Center Defensive Midfield,119.95
+47001,3168,Left Center Back,20.52
+47001,3168,Left Center Midfield,81.68
+47001,3168,Left Defensive Midfield,97.18
+47001,3168,Right Center Back,3.22
+47001,3168,Right Center Midfield,97.6
+47001,3168,Right Defensive Midfield,119.13
+47005,3170,Center Attacking Midfield,303.43
+47005,3170,Center Forward,47.85
+47005,3170,Left Center Forward,1080.28
+47005,3170,Left Center Midfield,21.02
+47005,3170,Right Center Forward,409.3
+47005,3170,Right Center Midfield,7.08
+47006,3170,Left Center Back,1293.63
+47006,3170,Right Center Back,290.47
+47010,3168,Center Back,9.88
+47010,3168,Right Center Back,1995.42
+47011,3170,Center Defensive Midfield,799.82
+47011,3170,Left Defensive Midfield,86.22
+47013,3168,Center Attacking Midfield,35.68
+47013,3168,Center Forward,21.9
+47013,3168,Left Center Forward,44.5
+47013,3168,Left Center Midfield,8.82
+47013,3168,Left Defensive Midfield,2.07
+47013,3168,Right Center Forward,11.03
+47013,3168,Right Defensive Midfield,11.55
+47013,3168,Right Midfield,8.98
+47014,3168,Left Center Midfield,495.33
+47014,3168,Left Defensive Midfield,83.15
+47014,3168,Left Wing Back,16.9
+47014,3168,Right Center Midfield,425.18
+47014,3168,Right Defensive Midfield,309.02
+47015,3168,Left Back,702.35
+47015,3168,Left Midfield,69.17
+47015,3168,Left Wing,25.62
+47015,3168,Left Wing Back,999.28
+47017,3168,Center Attacking Midfield,39.1
+47017,3168,Left Center Midfield,497.1
+47017,3168,Right Center Midfield,510.72
+47017,3168,Right Defensive Midfield,34.85
+47018,6602,Left Center Back,876.3
+47018,6602,Right Back,11.9
+47018,6602,Right Center Back,791.65
+47019,3170,Center Attacking Midfield,4.27
+47019,3170,Left Center Forward,271.77
+47019,3170,Left Center Midfield,1.85
+47019,3170,Right Back,0.05
+47019,3170,Right Center Forward,261.1
+47022,3170,Center Attacking Midfield,1621.87
+47022,3170,Left Center Forward,118.3
+47022,3170,Left Center Midfield,15.42
+47022,3170,Right Center Midfield,43.27
+47024,3168,Center Attacking Midfield,93.18
+47024,3168,Left Center Midfield,7.1
+47024,3168,Left Midfield,29.05
+47024,3168,Right Center Forward,46.22
+47024,3168,Right Center Midfield,35.08
+47029,924,Center Attacking Midfield,18.05
+47029,924,Left Center Forward,0.02
+47029,924,Left Defensive Midfield,76.02
+47029,924,Left Wing,11.82
+47029,924,Right Center Forward,6.47
+47029,924,Right Center Midfield,43.97
+47029,924,Right Defensive Midfield,49.25
+47029,924,Right Wing,2.92
+47098,19107,Left Back,31.55
+47098,19107,Left Wing Back,7.07
+47098,19107,Right Back,42.78
+47098,19107,Right Center Back,5.82
+47098,19107,Right Wing Back,31.85
+47101,3165,Left Back,1.08
+47101,3165,Right Wing Back,8.53
+47104,3168,Center Back,521.4
+47104,3168,Left Back,25.62
+47104,3168,Left Center Back,480.58
+47104,3168,Left Defensive Midfield,65.47
+47104,3168,Right Back,144.72
+47104,3168,Right Center Back,78.45
+47106,19107,Left Back,987.77
+47106,19107,Left Center Back,122.58
+47106,19107,Left Wing Back,162.3
+47106,19107,Right Back,0.35
+47109,6602,Goalkeeper,1304.22
+48023,3166,Left Back,101.68
+48023,3166,Left Defensive Midfield,0.78
+48023,3166,Left Wing Back,4.05
+48023,3166,Right Back,201.5
+48023,3166,Right Center Back,223.78
+48023,3166,Right Wing,0.08
+48025,3165,Center Attacking Midfield,0.73
+48025,3165,Left Back,0.35
+48025,3165,Left Center Back,481.97
+48025,3165,Left Defensive Midfield,6.83
+48025,3165,Right Back,19.08
+48025,3165,Right Center Back,107.52
+48025,3165,Right Defensive Midfield,17.67
+48074,3165,Left Back,1058.83
+48074,3165,Left Defensive Midfield,17.33
+48074,3165,Left Wing,120.78
+48074,3165,Left Wing Back,6.55
+48074,3165,Right Back,135.95
+48074,3165,Right Defensive Midfield,63.37
+48074,3165,Right Wing,66.57
+48074,3165,Right Wing Back,19.85
+48075,3169,Goalkeeper,189.7
+49044,929,Left Center Back,30.08
+49044,929,Right Center Back,19.9
+49044,6602,Left Center Back,955.03
+49044,6602,Right Wing,0.25
+49045,19107,Center Back,264.6
+49045,19107,Left Center Back,623.93
+49045,19107,Right Back,124.02
+49045,19107,Right Center Back,942.43
+49278,3166,Center Back,119.9
+49278,3166,Left Center Back,173.6
+49278,3166,Right Center Back,191.67
+49278,3166,Right Defensive Midfield,19.95
+49807,3168,Center Attacking Midfield,10.48
+49807,3168,Center Forward,66.37
+49807,3168,Left Center Forward,76.7
+49807,3168,Left Center Midfield,35.08
+49807,3168,Left Midfield,121.53
+49807,3168,Left Wing,76.45
+49807,3168,Left Wing Back,151.97
+49807,3168,Right Center Forward,88.72
+49807,3168,Right Midfield,96.05
+49807,3168,Right Wing,127.23
+49807,3168,Right Wing Back,183.62
+49865,924,Goalkeeper,2096.43
+49873,3166,Left Back,7.5
+49873,3166,Right Center Back,45.3
+49873,19107,Left Back,359.6
+49873,19107,Left Midfield,1.05
+49873,19107,Right Back,74.3
+49922,19106,Right Center Back,2000.8
+49923,929,Center Back,1.67
+49923,929,Left Center Back,28.7
+49923,929,Right Center Back,86.87
+49923,929,Right Center Forward,11.4
+49924,3170,Goalkeeper,104.23
+50159,3169,Center Back,8.92
+50159,3169,Center Defensive Midfield,6.65
+50159,3169,Left Center Midfield,14.77
+50159,3169,Left Wing,0.25
+50159,3169,Right Back,0.58
+50159,3169,Right Center Back,1486.42
+50362,929,Left Back,1311.93
+50362,929,Left Center Back,4.58
+50362,929,Right Center Back,0.37
+50711,3164,Center Attacking Midfield,30.2
+50711,3164,Center Forward,39.52
+50711,3164,Left Center Midfield,5.6
+50711,3164,Left Defensive Midfield,1.4
+50711,3164,Right Wing,1.02
+50981,3166,Center Attacking Midfield,0.37
+50981,3166,Center Forward,176.75
+50981,3166,Left Attacking Midfield,17.33
+50981,3166,Left Center Forward,153.6
+50981,3166,Left Midfield,54.85
+50981,3166,Right Center Forward,58.37
+50981,3166,Right Defensive Midfield,0.57
+53145,3164,Center Attacking Midfield,7.38
+53145,3164,Left Back,12.87
+53145,3164,Right Back,1747.25
+53145,3164,Right Center Back,20.08
+53145,3164,Right Defensive Midfield,5.27
+53145,3164,Right Wing,17.35
+53145,3164,Right Wing Back,217.38
+54997,3164,Goalkeeper,1930.2
+62958,3166,Left Back,807.27
+62958,3166,Left Center Back,14.7
+62958,3166,Left Wing Back,510.97
+63077,3166,Center Forward,0.18
+63077,3166,Left Center Forward,18.75
+63077,3166,Left Center Midfield,17.25
+63077,3166,Left Wing,112.17
+63077,3166,Right Center Forward,0.57
+63077,3166,Right Center Midfield,14.45
+63077,3166,Right Defensive Midfield,0.97
+63077,3166,Right Midfield,11.45
+63077,3166,Right Wing,45.3
+63077,19106,Center Attacking Midfield,293.38
+63077,19106,Center Forward,25.22
+63077,19106,Left Center Midfield,92.58
+63077,19106,Right Center Midfield,118.02
+63424,3166,Center Forward,857.28
+63424,3166,Left Center Forward,373.77
+63424,3166,Right Center Forward,125.7
+63438,19106,Center Attacking Midfield,81.7
+63438,19106,Center Back,0.02
+63438,19106,Center Defensive Midfield,0.08
+63438,19106,Left Center Forward,0.38
+63438,19106,Left Center Midfield,61.77
+63438,19106,Left Defensive Midfield,88.82
+63438,19106,Right Center Midfield,83.48
+63438,19106,Right Defensive Midfield,90.65
+63785,3169,Center Back,14.77
+63785,3169,Center Forward,0.43
+63785,3169,Left Center Back,1371.83
+64483,19107,Left Center Back,92.65
+64483,19107,Left Center Forward,0.02
+64483,19107,Right Back,729.43
+64483,19107,Right Center Back,484.87
+67902,3166,Center Attacking Midfield,105.98
+67902,3166,Center Defensive Midfield,192.03
+67902,3166,Center Forward,9.92
+67902,3166,Left Defensive Midfield,362.63
+67902,3166,Right Defensive Midfield,808.82
+84730,6602,Center Defensive Midfield,9.48
+84730,6602,Left Back,687.22
+84730,6602,Left Defensive Midfield,39.72
+84730,6602,Right Back,1195.83
+84730,6602,Right Center Midfield,3.92
+84730,6602,Right Defensive Midfield,19.95
+84731,19106,Center Back,1721.4
+84731,19106,Center Defensive Midfield,1.22
+84731,19106,Right Center Back,7.47
+85501,3169,Goalkeeper,1839.88
+85502,3169,Center Back,14.18
+85502,3169,Left Center Back,738.37
+85502,3169,Right Center Back,633.33
+85504,924,Center Attacking Midfield,139.47
+85504,924,Center Forward,187.33
+85504,924,Left Center Forward,37.73
+85504,924,Left Defensive Midfield,0.07
+85504,924,Left Wing,117.77
+85504,924,Right Center Forward,127.85
+85504,924,Right Center Midfield,49.03
+85504,924,Right Midfield,72.98
+85504,924,Right Wing,0.73
+85504,3168,Left Center Forward,102.08
+85504,3168,Left Center Midfield,1.48
+85504,3168,Right Center Forward,29.33
+85504,3168,Right Center Midfield,1.15
+85504,3168,Right Wing,38.38
+95784,3165,Center Attacking Midfield,0.75
+95784,3165,Center Forward,370.02
+95784,3165,Left Center Forward,29.8
+95784,3165,Left Midfield,94.48
+95784,3165,Left Wing,530.27
+95784,3165,Right Midfield,0.43
+95784,3165,Right Wing,189.73
+96222,924,Center Defensive Midfield,278.08
+96222,924,Left Back,1.0
+96222,924,Left Center Midfield,0.23
+96222,924,Left Defensive Midfield,165.18
+96222,924,Right Center Back,89.9
+96222,924,Right Center Forward,23.23
+96222,924,Right Center Midfield,94.65
+96222,924,Right Defensive Midfield,670.92
+98042,6602,Center Attacking Midfield,149.87
+98042,6602,Center Defensive Midfield,27.23
+98042,6602,Left Defensive Midfield,220.5
+98042,6602,Right Back,18.28
+98042,6602,Right Center Midfield,34.68
+98042,6602,Right Defensive Midfield,188.98
+98043,3164,Center Forward,17.78
+98043,3164,Left Center Forward,196.47
+98043,3164,Left Center Midfield,11.65
+98043,3164,Left Midfield,310.97
+98043,3164,Left Wing,936.9
+98043,3164,Right Midfield,12.93
+98043,3164,Right Wing,41.25
+123697,3168,Center Attacking Midfield,12.77
+123697,3168,Center Back,0.42
+123697,3168,Center Defensive Midfield,67.63
+123697,3168,Left Center Midfield,51.8
+123697,3168,Left Defensive Midfield,125.82
+123697,3168,Left Midfield,65.15
+123697,3168,Right Center Midfield,101.75
+123697,3168,Right Midfield,63.2
+123697,3168,Right Wing,64.78
+123697,3168,Right Wing Back,133.33
+123782,3164,Center Back,242.3
+123782,3164,Left Center Back,1523.37
+123782,3164,Right Center Back,10.15
+123782,3164,Right Defensive Midfield,0.13
+135221,3165,Goalkeeper,302.38
+135256,6602,Center Attacking Midfield,1100.13
+135256,6602,Center Forward,128.8
+135256,6602,Left Center Forward,96.78
+135256,6602,Left Center Midfield,44.07
+135256,6602,Left Defensive Midfield,11.53
+135256,6602,Right Center Forward,29.62
+135262,3164,Center Attacking Midfield,24.15
+135262,3164,Center Defensive Midfield,103.83
+135262,3164,Left Center Midfield,13.92
+135262,3164,Left Defensive Midfield,215.43
+135262,3164,Right Center Midfield,8.82
+135262,3164,Right Defensive Midfield,272.97
+135263,3165,Left Midfield,7.88
+135263,3165,Left Wing,0.1
+135263,3165,Right Back,701.3
+135263,3165,Right Midfield,153.15
+135263,3165,Right Wing,562.27
+135263,3165,Right Wing Back,21.55
+135324,3165,Center Forward,410.93
+135324,3165,Left Center Forward,7.67
+135324,3165,Left Wing,0.8
+135324,3165,Right Back,0.25
+135325,929,Center Attacking Midfield,65.83
+135325,929,Center Forward,29.33
+135325,929,Left Center Midfield,82.68
+135325,929,Left Defensive Midfield,0.58
+135325,929,Right Center Midfield,18.73
+135325,929,Right Defensive Midfield,29.33
+135325,929,Right Wing,52.75
+135326,3169,Left Back,1345.32
+135326,3169,Left Wing Back,23.1
+135326,3169,Right Back,653.77
+135327,3165,Goalkeeper,1339.6
+135622,3168,Center Back,331.63
+135622,3168,Center Defensive Midfield,0.02
+135622,3168,Left Center Back,95.1
+135622,3168,Left Center Midfield,15.67
+135622,3168,Left Wing Back,45.37
+135622,3168,Right Back,259.18
+135622,3168,Right Center Back,19.13
+135622,3168,Right Wing,0.38
+135622,3168,Right Wing Back,17.28
+135623,3168,Left Back,69.98
+135623,3168,Left Midfield,0.38
+135623,3168,Left Wing,16.38
+135623,3168,Left Wing Back,108.92
+135623,3168,Right Back,361.72
+135623,3168,Right Wing Back,33.08
+135624,3168,Center Attacking Midfield,0.02
+135624,3168,Center Forward,56.3
+135624,3168,Left Center Forward,980.28
+135624,3168,Left Defensive Midfield,0.9
+135624,3168,Left Midfield,152.33
+135624,3168,Left Wing,71.58
+135624,3168,Right Center Forward,201.45
+135625,3168,Center Attacking Midfield,0.02
+135625,3168,Center Defensive Midfield,0.02
+135625,3168,Center Forward,29.98
+135625,3168,Left Center Forward,141.28
+135625,3168,Left Center Midfield,12.23
+135625,3168,Right Center Forward,96.93
+135625,3168,Right Center Midfield,0.12
+135625,3168,Right Defensive Midfield,0.28
+135875,3169,Center Forward,49.62
+135875,3169,Left Center Forward,27.6
+135875,3169,Left Center Midfield,0.42
+135875,3169,Left Wing,57.52
+135875,3169,Right Center Forward,6.95
+135875,3169,Right Wing,15.68
+135876,3169,Goalkeeper,96.82
+136945,6602,Center Attacking Midfield,24.23
+136945,6602,Left Center Back,38.18
+136945,6602,Left Center Midfield,64.72
+136945,6602,Left Defensive Midfield,14.12
+136945,6602,Right Defensive Midfield,523.08
+142949,19106,Center Attacking Midfield,129.12
+142949,19106,Center Defensive Midfield,367.25
+142949,19106,Left Center Midfield,90.68
+142949,19106,Left Defensive Midfield,159.93
+142949,19106,Right Center Midfield,47.35
+142949,19106,Right Defensive Midfield,244.02
+143046,6602,Center Attacking Midfield,21.42
+143046,6602,Center Defensive Midfield,0.78
+143046,6602,Center Forward,98.58
+143046,6602,Left Back,0.57
+143046,6602,Left Center Forward,18.18
+143046,6602,Left Center Midfield,23.32
+143046,6602,Left Defensive Midfield,0.43
+143046,6602,Left Midfield,134.63
+143046,6602,Left Wing,302.2
+143046,6602,Right Back,13.4
+143046,6602,Right Center Forward,26.05
+143046,6602,Right Midfield,80.53
+143046,6602,Right Wing,262.27
+143491,3164,Center Forward,12.53
+143491,3164,Left Attacking Midfield,14.48
+143491,3164,Left Center Forward,33.88
+143491,3164,Left Center Midfield,3.53
+143491,3164,Left Defensive Midfield,0.05
+143491,3164,Left Midfield,15.78
+143491,3164,Left Wing,52.2
+143491,3164,Left Wing Back,16.78
+143491,3164,Right Center Back,1.3
+143491,3164,Right Center Forward,5.6
+143491,3164,Right Center Midfield,0.03
+143491,3164,Right Midfield,29.58
+143491,3164,Right Wing,60.72
+168726,3165,Center Attacking Midfield,0.03
+168726,3165,Center Forward,14.75
+168726,3165,Left Midfield,63.65
+168726,3165,Left Wing,125.53
+168726,3165,Left Wing Back,41.4
+168726,3165,Right Back,13.8
+168726,3165,Right Midfield,82.38
+168726,3165,Right Wing,472.32
+186341,1069,Center Attacking Midfield,0.85
+186341,1069,Left Center Back,271.3
+186341,1069,Left Wing,9.52
+186341,1069,Right Center Back,34.13
+190348,929,Center Forward,17.47
+190348,929,Left Wing,158.3
+190348,929,Left Wing Back,11.4
+190348,929,Right Midfield,59.2
+190348,929,Right Wing,403.02
+190348,929,Right Wing Back,10.47
+193269,19107,Center Defensive Midfield,153.48
+193269,19107,Left Center Back,1240.9
+193269,19107,Left Center Midfield,4.03
+193269,19107,Left Defensive Midfield,114.62
+193269,19107,Right Center Forward,12.47
+193269,19107,Right Defensive Midfield,86.8
+200253,3170,Center Attacking Midfield,0.93
+200253,3170,Left Back,37.02
+200253,3170,Right Back,97.15
+212927,3169,Left Back,457.25
+212927,3169,Right Back,0.68
+214581,6602,Center Attacking Midfield,31.65
+214581,6602,Center Forward,371.03
+214581,6602,Left Center Forward,110.13
+214581,6602,Left Center Midfield,29.97
+214581,6602,Left Wing,0.12
+214581,6602,Right Center Forward,34.85
+214581,6602,Right Defensive Midfield,3.42
+214581,6602,Right Wing,0.32
+216487,3164,Center Attacking Midfield,0.1
+216487,3164,Left Back,11.67
+216487,3164,Left Center Midfield,2.28
+216487,3164,Left Midfield,3.98
+216487,3164,Left Wing,5.58
+216487,3164,Right Back,105.77
+216487,3164,Right Center Back,0.03
+216487,3164,Right Center Midfield,0.7
+216487,3164,Right Defensive Midfield,0.75
+216487,3164,Right Midfield,0.03
+216487,3164,Right Wing,10.77
+216487,3164,Right Wing Back,33.8
+218610,1069,Center Attacking Midfield,2.4
+218610,1069,Left Wing,181.53
+218610,1069,Left Wing Back,24.45
+218610,1069,Right Wing,87.58
+218937,3169,Center Defensive Midfield,806.62
+218937,3169,Left Defensive Midfield,113.17
+218937,3169,Right Defensive Midfield,282.63
+218937,3169,Right Wing,0.58
+219422,6602,Center Attacking Midfield,23.32
+219422,6602,Center Forward,977.23
+219422,6602,Left Center Forward,11.78
+219422,6602,Left Midfield,90.13
+219422,6602,Left Wing,66.62
+219422,6602,Right Center Forward,95.37
+219422,6602,Right Midfield,30.67
+219422,6602,Right Wing,52.05
+224380,6602,Left Back,18.57
+224380,6602,Left Midfield,5.52
+224380,6602,Left Wing,27.82
+224380,6602,Right Back,0.18
+224380,6602,Right Midfield,4.75
+224380,6602,Right Wing,49.57
+227468,3169,Left Center Midfield,4.37
+227468,3169,Right Back,0.12
+227468,3169,Right Defensive Midfield,9.52
+227469,3169,Center Attacking Midfield,191.0
+227469,3169,Center Forward,52.48
+227469,3169,Left Center Midfield,48.07
+227469,3169,Left Wing,239.45
+227469,3169,Right Center Forward,60.27
+227469,3169,Right Center Midfield,12.35
+227469,3169,Right Wing,645.73
+227469,3169,Right Wing Back,14.77
+241080,3170,Center Attacking Midfield,0.12
+241080,3170,Left Back,165.05
+241080,3170,Left Center Midfield,30.88
+241080,3170,Right Back,59.37
+241080,3170,Right Midfield,2.65
+276255,3165,Center Attacking Midfield,112.93
+276255,3165,Left Center Midfield,209.88
+276255,3165,Left Defensive Midfield,852.12
+276255,3165,Left Wing Back,16.07
+276255,3165,Right Center Back,50.1
+276255,3165,Right Center Midfield,42.45
+276255,3165,Right Defensive Midfield,717.4
+276288,1069,Left Back,147.72
+276288,1069,Left Center Back,32.1
+276288,1069,Left Wing Back,5.33
+276288,1069,Right Back,499.4
+276288,1069,Right Wing Back,13.9
+276579,3170,Left Back,266.17
+276579,3170,Right Back,112.52
+321538,3164,Center Attacking Midfield,1285.82
+321538,3164,Left Center Forward,58.42
+321538,3164,Left Center Midfield,209.0
+321538,3164,Left Defensive Midfield,2.98
+321538,3164,Right Center Midfield,294.08
+321538,3164,Right Defensive Midfield,85.43
+321540,3164,Center Attacking Midfield,14.38
+321540,3164,Center Defensive Midfield,14.03
+321540,3164,Left Center Midfield,254.15
+321540,3164,Left Defensive Midfield,1130.45
+321540,3164,Right Center Midfield,200.37
+321540,3164,Right Defensive Midfield,165.07
+321541,3164,Center Forward,1664.78
+321541,3164,Left Center Forward,5.6
+321541,3164,Right Center Forward,305.43
+321541,3164,Right Midfield,6.47
+321541,3164,Right Wing,24.08
+323561,3166,Center Back,736.78
+323561,3166,Left Center Back,142.68
+323561,3166,Left Center Forward,14.7
+323561,3166,Right Center Back,1035.78
+323561,3166,Right Center Forward,21.27
+324158,6602,Left Back,1392.65
+324158,6602,Left Center Midfield,19.1
+324158,6602,Left Midfield,23.43
+324158,6602,Left Wing,331.73
+324158,6602,Right Wing,77.43
+324159,3168,Center Forward,0.7
+324159,3168,Left Center Back,1523.75
+324159,3168,Right Center Back,28.52
+324159,3168,Right Center Midfield,1.1
+324165,924,Goalkeeper,8.8
+324751,924,Left Back,482.33
+324751,924,Left Midfield,60.88
+324751,924,Left Wing,81.35
+324751,924,Left Wing Back,158.32
+324751,924,Right Back,337.93
+324751,924,Right Defensive Midfield,27.23
+324751,924,Right Midfield,67.5
+324751,924,Right Wing Back,239.82
+324964,6602,Center Attacking Midfield,104.28
+324964,6602,Center Forward,40.53
+324964,6602,Left Center Forward,19.55
+324964,6602,Left Defensive Midfield,0.23
+324964,6602,Left Midfield,17.67
+324964,6602,Left Wing,42.17
+324964,6602,Right Center Back,0.77
+324964,6602,Right Center Forward,135.95
+324964,6602,Right Center Midfield,69.37
+324964,6602,Right Midfield,13.4
+324964,6602,Right Wing,47.25
+324965,6602,Center Defensive Midfield,124.9
+324965,6602,Left Defensive Midfield,1087.73
+324965,6602,Right Defensive Midfield,612.72
+324966,6602,Center Attacking Midfield,0.53
+324966,6602,Left Center Forward,11.53
+324966,6602,Right Back,8.53
+324966,6602,Right Center Midfield,9.05
+324966,6602,Right Midfield,0.87
+324966,6602,Right Wing,86.52
+325073,924,Left Back,193.12
+325073,924,Left Defensive Midfield,35.72
+325073,924,Left Wing,77.55
+325073,924,Left Wing Back,205.65
+325074,924,Center Attacking Midfield,42.42
+325074,924,Center Back,168.45
+325074,924,Center Defensive Midfield,141.28
+325074,924,Center Forward,369.68
+325074,924,Left Center Back,6.8
+325074,924,Left Center Forward,39.38
+325074,924,Left Center Midfield,153.0
+325074,924,Left Defensive Midfield,286.0
+325074,924,Right Center Midfield,88.85
+325074,924,Right Defensive Midfield,48.93
+325074,924,Right Wing,10.6
+325076,924,Center Attacking Midfield,11.38
+325076,924,Left Defensive Midfield,25.93
+325076,924,Left Midfield,0.02
+325076,924,Right Center Back,0.62
+325076,924,Right Defensive Midfield,6.8
+325077,924,Left Back,838.27
+325077,924,Left Center Back,799.17
+325077,924,Left Center Midfield,76.27
+325077,924,Left Wing Back,112.33
+325078,924,Center Forward,3.05
+325078,924,Left Midfield,31.62
+325078,924,Right Back,621.15
+325078,924,Right Center Back,0.5
+325078,924,Right Midfield,148.97
+325078,924,Right Wing,218.73
+325078,924,Right Wing Back,63.03
+338839,3165,Center Forward,35.45
+338839,3165,Left Wing,33.68
+338839,3165,Right Midfield,22.38
+338839,3165,Right Wing,59.63
+341265,3165,Center Attacking Midfield,175.93
+341265,3165,Center Defensive Midfield,14.38
+341265,3165,Center Forward,0.02
+341265,3165,Left Center Midfield,28.28
+341265,3165,Left Defensive Midfield,70.7
+341265,3165,Left Midfield,91.35
+341265,3165,Left Wing,285.57
+341265,3165,Right Center Midfield,22.45
+341265,3165,Right Defensive Midfield,28.82
+341265,3165,Right Wing,53.27
+345404,3168,Center Back,15.97
+345404,3168,Center Defensive Midfield,14.23
+345404,3168,Left Defensive Midfield,32.68
+346132,3168,Goalkeeper,8.03
+350490,3170,Right Center Midfield,7.22
+351082,3164,Left Back,36.43
+351082,3164,Left Center Back,1.62
+354907,3170,Center Attacking Midfield,68.27
+354907,3170,Center Forward,4.25
+354907,3170,Left Center Forward,0.57
+354907,3170,Left Center Midfield,31.52
+354907,3170,Right Center Forward,12.37
+354907,3170,Right Center Midfield,120.68
+354907,3170,Right Defensive Midfield,2.65
+369848,3165,Center Attacking Midfield,29.6
+369848,3165,Center Forward,99.77
+369848,3165,Left Center Forward,34.98
+369848,3165,Left Midfield,29.78
+369848,3165,Left Wing,42.3
+369848,3165,Left Wing Back,0.3
+369848,3165,Right Back,1.45
+369848,3165,Right Center Midfield,12.28
+369848,3165,Right Defensive Midfield,0.18
+372201,3166,Center Defensive Midfield,10.18
+372201,3166,Left Center Midfield,14.45
+372201,3166,Left Defensive Midfield,82.47
+372201,3166,Right Center Midfield,10.75
+372201,3166,Right Defensive Midfield,0.23
+372201,3166,Right Wing,22.95
+372202,3168,Center Attacking Midfield,44.98
+372202,3168,Center Defensive Midfield,21.35
+372202,3168,Center Forward,1.1
+372202,3168,Left Center Forward,76.65
+372202,3168,Left Center Midfield,75.6
+372202,3168,Left Defensive Midfield,19.17
+372202,3168,Right Back,20.27
+372202,3168,Right Center Forward,81.1
+372202,3168,Right Center Midfield,51.07
+372202,3168,Right Midfield,301.77
+372202,3168,Right Wing Back,854.93
+386208,3168,Left Center Back,5.1
+386208,3168,Left Center Midfield,0.18
+386208,3168,Left Defensive Midfield,21.7
+389568,924,Center Forward,398.2
+389568,924,Left Center Forward,274.98
+389568,924,Left Midfield,0.02
+389568,924,Left Wing,19.12
+389568,924,Right Center Forward,102.4
+392277,19106,Right Center Back,0.72
+392277,19106,Right Center Midfield,10.63
+392277,19106,Right Wing Back,34.65
+393574,3165,Center Back,41.4
+393574,3165,Center Forward,0.62
+393574,3165,Left Center Back,382.8
+393574,3165,Left Defensive Midfield,0.18
+393574,3165,Right Back,3.05
+393574,3165,Right Center Back,362.87
+393574,3165,Right Defensive Midfield,0.3
+393574,3165,Right Wing,0.15
+401933,3170,Center Attacking Midfield,42.58
+401933,3170,Center Forward,2.65
+401933,3170,Left Center Forward,182.17
+401933,3170,Right Back,0.12
+401933,3170,Right Center Forward,138.03
+401933,3170,Right Center Midfield,1.2
+402272,3170,Center Attacking Midfield,5.48
+402272,3170,Left Center Forward,3.87
+402272,3170,Right Center Forward,17.27
+402272,3170,Right Midfield,9.93
+402273,1069,Center Attacking Midfield,24.35
+402273,1069,Center Forward,0.17
+402273,1069,Left Defensive Midfield,8.35
+402274,3168,Center Attacking Midfield,17.35
+402275,3166,Center Attacking Midfield,59.32
+402275,3166,Center Forward,33.55
+402275,3166,Left Center Forward,4.22
+402275,3166,Left Midfield,11.12
+402275,3166,Left Wing,140.18
+402275,3166,Left Wing Back,14.7
+402275,3166,Right Attacking Midfield,19.15
+402275,3166,Right Defensive Midfield,48.02
+402275,3166,Right Wing Back,1.3
+402278,3169,Left Back,150.77
+402278,3169,Left Center Back,14.77
+402278,3169,Right Back,12.8
+402278,3169,Right Wing,8.1
+402291,3170,Left Center Back,188.58
+408223,3165,Center Back,31.45
+408223,3165,Center Defensive Midfield,194.03
+408223,3165,Left Center Back,26.45
+408223,3165,Right Center Back,662.6
+408223,3165,Right Defensive Midfield,127.92
+408705,3164,Left Back,4.95
+408705,3164,Left Center Back,70.58
+408705,3164,Right Back,0.75
+408706,3164,Goalkeeper,101.73
+408707,3164,Left Midfield,12.93
+408707,3164,Left Wing,11.47
+408707,3164,Left Wing Back,210.53
+408707,3164,Right Midfield,542.25
+408707,3164,Right Wing,1042.13
+408707,3164,Right Wing Back,5.6
+408708,3166,Center Forward,0.18
+408708,3166,Left Wing,42.02
+408708,3166,Right Back,13.85
+408708,3166,Right Center Forward,106.33
+408708,3166,Right Midfield,10.37
+408708,3166,Right Wing,53.65
+408708,3166,Right Wing Back,64.62
+408709,3166,Center Defensive Midfield,0.75
+408709,3166,Center Forward,171.65
+408709,3166,Left Back,19.55
+408709,3166,Left Center Back,5.73
+408709,3166,Left Center Forward,248.45
+408709,3166,Left Center Midfield,9.02
+408709,3166,Left Midfield,32.4
+408709,3166,Left Wing,57.52
+408709,3166,Left Wing Back,47.83
+408709,3166,Right Wing,9.4
+408962,19106,Center Forward,0.13
+408962,19106,Left Center Forward,141.33
+408962,19106,Left Defensive Midfield,0.42
+408962,19106,Right Center Forward,1420.98
+408963,19106,Goalkeeper,25.12
+408964,19106,Center Back,343.42
+408964,19106,Center Defensive Midfield,411.58
+408964,19106,Left Center Midfield,47.35
+408964,19106,Left Defensive Midfield,292.23
+408964,19106,Right Center Back,109.52
+408964,19106,Right Defensive Midfield,118.85
+408965,19106,Center Defensive Midfield,46.6
+408965,19106,Left Wing Back,818.7
+408965,19106,Right Back,52.7
+408965,19106,Right Defensive Midfield,20.6
+408965,19106,Right Wing Back,847.65
+408966,19106,Left Center Back,2135.7
+408967,19106,Center Attacking Midfield,43.37
+408967,19106,Center Defensive Midfield,88.03
+408967,19106,Left Center Midfield,271.92
+408967,19106,Left Defensive Midfield,236.32
+408967,19106,Left Wing,9.42
+408967,19106,Left Wing Back,15.13
+408967,19106,Right Center Back,10.63
+408967,19106,Right Center Midfield,47.78
+408967,19106,Right Defensive Midfield,101.2
+408967,19106,Right Wing Back,29.72
+408968,19106,Center Attacking Midfield,47.02
+408968,19106,Center Forward,77.75
+408968,19106,Left Center Forward,157.38
+408968,19106,Left Center Midfield,28.37
+408968,19106,Left Defensive Midfield,35.15
+408968,19106,Right Center Forward,15.63
+408968,19106,Right Center Midfield,15.03
+408969,19106,Left Center Midfield,48.27
+408969,19106,Left Defensive Midfield,48.8
+408969,19106,Left Wing Back,452.03
+408969,19106,Right Center Midfield,445.0
+408969,19106,Right Defensive Midfield,296.42
+408969,19106,Right Wing,28.65
+408969,19106,Right Wing Back,565.37
+408970,19106,Center Forward,7.93
+408970,19106,Left Center Forward,1041.87
+408970,19106,Left Wing,25.22
+408970,19106,Left Wing Back,72.85
+408970,19106,Right Center Forward,75.43
+408970,19106,Right Center Midfield,0.27
+408971,19106,Center Attacking Midfield,32.92
+408971,19106,Left Center Midfield,53.68
+408971,19106,Left Defensive Midfield,154.98
+408971,19106,Right Center Forward,0.08
+408971,19106,Right Center Midfield,128.8
+408971,19106,Right Defensive Midfield,192.28
+408972,19106,Center Attacking Midfield,288.5
+408972,19106,Left Center Midfield,167.1
+408972,19106,Left Defensive Midfield,47.02
+408972,19106,Right Defensive Midfield,103.22
+408972,19106,Right Wing Back,0.1
+408973,19106,Center Back,0.2
+408973,19106,Left Back,8.63
+408973,19106,Left Wing Back,115.75
+408973,19106,Right Defensive Midfield,0.15
+408973,19106,Right Wing Back,511.65
+408974,19106,Center Attacking Midfield,0.27
+408974,19106,Center Defensive Midfield,0.07
+408974,19106,Left Center Forward,88.78
+408974,19106,Left Wing,30.08
+408974,19106,Right Attacking Midfield,15.25
+408974,19106,Right Center Back,1.03
+408974,19106,Right Center Forward,58.72
+408974,19106,Right Wing,56.9
+408974,19106,Right Wing Back,0.98
+408975,19106,Center Attacking Midfield,71.97
+408975,19106,Left Attacking Midfield,15.25
+408975,19106,Left Center Forward,80.37
+408975,19106,Left Center Midfield,59.58
+408975,19106,Left Defensive Midfield,10.8
+408975,19106,Left Wing,14.72
+408975,19106,Left Wing Back,0.32
+408975,19106,Right Center Back,0.02
+408975,19106,Right Center Forward,280.45
+408975,19106,Right Center Midfield,0.93
+408975,19106,Right Defensive Midfield,22.27
+408976,19106,Center Attacking Midfield,17.47
+408976,19106,Left Back,53.02
+408976,19106,Left Center Forward,27.53
+408976,19106,Left Defensive Midfield,19.18
+408976,19106,Left Midfield,8.63
+408976,19106,Left Wing,28.23
+408976,19106,Left Wing Back,216.1
+408976,19106,Right Center Midfield,26.02
+408976,19106,Right Wing,20.98
+408977,19106,Center Attacking Midfield,15.13
+408977,19106,Center Forward,25.72
+408977,19106,Left Center Forward,371.37
+408977,19106,Left Center Midfield,0.02
+408977,19106,Left Defensive Midfield,2.92
+408977,19106,Left Wing,47.07
+408977,19106,Left Wing Back,47.1
+408977,19106,Right Back,7.47
+408977,19106,Right Center Forward,180.38
+408977,19106,Right Center Midfield,0.67
+408977,19106,Right Wing Back,32.45
+408978,3168,Left Center Forward,40.45
+408978,3168,Left Center Midfield,0.02
+408978,3168,Left Defensive Midfield,0.02
+408978,3168,Left Wing,0.23
+408978,3168,Left Wing Back,15.83
+408978,3168,Right Back,12.77
+408978,3168,Right Center Forward,56.02
+408978,3168,Right Center Midfield,15.92
+408978,3168,Right Wing,11.28
+408978,3168,Right Wing Back,74.88
+408979,3168,Right Center Forward,15.43
+408979,3168,Right Wing Back,29.27
+408984,924,Center Forward,200.27
+408984,924,Left Center Forward,33.27
+408984,924,Left Center Midfield,186.93
+408984,924,Left Defensive Midfield,21.95
+408984,924,Left Midfield,65.8
+408984,924,Left Wing,96.98
+408984,924,Right Center Forward,131.37
+408984,924,Right Center Midfield,54.85
+408984,924,Right Wing,27.23
+408984,924,Right Wing Back,31.88
+408986,924,Goalkeeper,4.47
+408987,924,Center Forward,123.98
+408987,924,Left Back,4.42
+408987,924,Left Center Forward,30.42
+408987,924,Left Defensive Midfield,0.73
+408987,924,Left Midfield,66.15
+408987,924,Left Wing,175.5
+408987,924,Right Center Forward,18.67
+408987,924,Right Wing,40.0
+408988,924,Center Forward,262.75
+408988,924,Left Center Forward,6.8
+408988,924,Left Defensive Midfield,6.88
+408988,924,Right Center Forward,27.52
+408988,924,Right Center Midfield,0.63
+408988,924,Right Defensive Midfield,1.9
+408989,924,Left Back,14.43
+408989,924,Left Midfield,6.8
+408989,924,Left Wing Back,0.58
+408989,924,Right Back,50.12
+408989,924,Right Defensive Midfield,0.68
+408989,924,Right Midfield,15.27
+408989,924,Right Wing,103.7
+408990,3169,Center Forward,571.53
+408990,3169,Left Center Forward,32.65
+408990,3169,Left Wing,74.9
+408990,3169,Right Center Forward,93.73
+408990,3169,Right Center Midfield,0.35
+408990,3169,Right Wing,366.0
+409145,19107,Center Forward,0.05
+409145,19107,Left Back,391.55
+409145,19107,Left Wing Back,162.55
+409145,19107,Right Back,22.65
+409145,19107,Right Defensive Midfield,21.72
+409145,19107,Right Midfield,0.1
+409145,19107,Right Wing,0.07
+409146,19107,Center Back,7.07
+409146,19107,Left Center Back,15.0
+409146,19107,Left Center Midfield,36.95
+409146,19107,Left Defensive Midfield,0.22
+409146,19107,Right Center Back,29.27
+409146,19107,Right Defensive Midfield,1.42
+409147,6602,Goalkeeper,829.97
+409148,6602,Left Back,28.03
+409148,6602,Right Back,277.07
+409148,6602,Right Center Forward,0.27
+409148,6602,Right Wing,31.07
+409149,6602,Left Back,5.52
+409149,6602,Left Center Back,165.82
+409149,6602,Right Back,134.87
+409149,6602,Right Center Back,397.55
+409149,6602,Right Center Forward,0.28
+409149,6602,Right Defensive Midfield,0.03
+409151,19107,Left Wing,46.5
+409151,19107,Right Back,272.97
+409151,19107,Right Center Back,0.28
+409151,19107,Right Midfield,3.95
+409151,19107,Right Wing,21.03
+409151,19107,Right Wing Back,151.42
+409152,19107,Center Attacking Midfield,37.32
+409152,19107,Center Defensive Midfield,47.55
+409152,19107,Center Forward,0.42
+409152,19107,Left Center Midfield,46.3
+409152,19107,Left Defensive Midfield,900.13
+409152,19107,Left Midfield,60.42
+409152,19107,Right Center Midfield,135.72
+409152,19107,Right Defensive Midfield,422.33
+409152,19107,Right Midfield,57.58
+409152,19107,Right Wing,0.53
+409153,19107,Center Attacking Midfield,46.5
+409153,19107,Center Defensive Midfield,10.33
+409153,19107,Left Center Forward,9.6
+409153,19107,Left Center Midfield,0.15
+409153,19107,Left Defensive Midfield,191.67
+409153,19107,Left Wing,18.27
+409153,19107,Right Center Forward,4.57
+409153,19107,Right Defensive Midfield,153.12
+409154,19107,Center Attacking Midfield,0.33
+409154,19107,Center Forward,27.77
+409154,19107,Left Center Forward,137.77
+409154,19107,Left Wing,21.75
+409154,19107,Left Wing Back,0.3
+409154,19107,Right Center Forward,39.25
+409154,19107,Right Midfield,8.47
+409154,19107,Right Wing,26.05
+409155,19107,Left Center Forward,279.1
+409155,19107,Left Midfield,513.67
+409155,19107,Left Wing,140.33
+409155,19107,Left Wing Back,7.98
+409155,19107,Right Back,503.03
+409155,19107,Right Center Forward,46.45
+409155,19107,Right Midfield,166.97
+409155,19107,Right Wing,59.78
+409155,19107,Right Wing Back,121.7
+409156,19107,Center Attacking Midfield,400.58
+409156,19107,Center Forward,125.87
+409156,19107,Left Center Forward,264.8
+409156,19107,Left Defensive Midfield,41.58
+409156,19107,Left Midfield,177.28
+409156,19107,Left Wing,40.73
+409156,19107,Right Center Forward,444.75
+409156,19107,Right Center Midfield,60.92
+409156,19107,Right Defensive Midfield,7.07
+409156,19107,Right Midfield,322.4
+409156,19107,Right Wing,134.55
+415551,19107,Center Forward,15.55
+415551,19107,Right Midfield,36.42
+415551,19107,Right Wing,53.28
+415551,19107,Right Wing Back,12.47
+419439,19106,Center Attacking Midfield,36.68
+419439,19106,Center Defensive Midfield,14.63
+419439,19106,Left Back,7.47
+419439,19106,Left Center Forward,42.72
+419439,19106,Left Center Midfield,12.68
+419439,19106,Left Wing,0.83
+419439,19106,Left Wing Back,279.23
+419439,19106,Right Back,8.63
+419439,19106,Right Center Midfield,20.1
+419439,19106,Right Wing Back,77.7
+420423,3166,Center Attacking Midfield,66.85
+420423,3166,Center Forward,15.98
+420423,3166,Left Center Forward,37.82
+420423,3166,Left Wing,169.98
+420423,3166,Right Center Forward,52.72
+420423,3166,Right Defensive Midfield,0.75
+420423,3166,Right Midfield,187.9
+420423,3166,Right Wing,92.6
+420423,3166,Right Wing Back,19.15
+423587,3166,Center Defensive Midfield,14.85
+423587,3166,Left Back,9.73
+423587,3166,Left Defensive Midfield,62.38
+423587,3166,Right Center Forward,2.3
+423587,3166,Right Defensive Midfield,67.4
+423620,924,Center Back,31.52
+423620,924,Left Back,10.47
+423620,924,Left Center Back,559.95
+423620,924,Right Center Back,365.35
+423724,3164,Center Attacking Midfield,15.28
+423724,3164,Center Forward,56.63
+423724,3164,Left Center Forward,16.67
+423724,3164,Left Defensive Midfield,0.45
+423724,3164,Left Midfield,23.62
+423724,3164,Left Wing,34.05
+423724,3164,Right Attacking Midfield,14.48
+423724,3164,Right Wing,26.75
+423725,3164,Center Defensive Midfield,8.82
+423725,3164,Left Defensive Midfield,14.52
+423725,3164,Right Center Midfield,0.13
+423726,929,Left Back,15.0
+423765,3165,Center Forward,963.43
+423765,3165,Left Wing,33.63
+423765,3165,Right Center Forward,8.53
+423765,3165,Right Wing,11.02
+425160,3170,Right Center Midfield,4.42
+425320,19106,Goalkeeper,765.2
+425321,3166,Center Forward,0.72
+425321,3166,Left Wing Back,7.48
+427708,19106,Center Attacking Midfield,6.5
+427708,19106,Center Defensive Midfield,41.8
+427708,19106,Left Center Midfield,11.23
+427708,19106,Left Defensive Midfield,82.38
+427708,19106,Left Wing Back,25.22
+427708,19106,Right Center Midfield,0.22
+427708,19106,Right Midfield,8.63
+429139,929,Left Back,19.97
+432595,3165,Center Attacking Midfield,11.4

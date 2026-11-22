@@ -529,21 +529,52 @@ def capitalise(text: str) -> str:
     return text[:1].upper() + text[1:]
 
 
-def report_source_label(report: ScoutingReport) -> str:
-    """Return "AI model (provider, model)" or "Offline template"."""
+AI_SOURCE_LABEL = "Written by AI"
+OFFLINE_SOURCE_LABEL = "Standard template (AI unavailable)"
+
+
+def report_source_label(report: ScoutingReport) -> tuple[str, str | None]:
+    """Return the source pill's text and hover tooltip: "Written by AI" (provider and model in the
+    tooltip) or "Standard template (AI unavailable)"."""
     if report.source == "llm":
-        return f"AI model ({report.provider}, {report.model})"
-    return "Offline template"
+        return AI_SOURCE_LABEL, f"{report.provider} · {report.model}"
+    return OFFLINE_SOURCE_LABEL, None
 
 
-def grounding_badge(report: ScoutingReport) -> tuple[str, str]:
-    """Return (label, colour) for the fact-check badge: green verified, orange warnings, red failed."""
-    status = report.grounding.status if report.grounding else "not checked"
-    return {
-        "verified": ("Fact check: verified", "green"),
-        "warnings": ("Fact check: warnings", "orange"),
-        "failed": ("Fact check: failed", "red"),
-    }.get(status, ("Fact check: not run", "gray"))
+def key_numbers_html(fact_sheet: dict) -> str:
+    """Return the report's key numbers as one row of pills (styles: .tf-keynums in src/theme.py).
+
+    Requested metrics in weight order, then her real weaknesses after a small "Weak spots" label.
+    Each pill: the metric's group-colour dot, its short name, the value and the rank pill "#k / N".
+    The only place a report shows exact values and ranks.
+    """
+    from html import escape
+
+    from src.theme import METRIC_GROUP_COLORS, rank_pill
+
+    category = {metric: name for name, metrics in METRIC_CATEGORIES.items() for metric in metrics}
+
+    def pill(item: dict) -> str:
+        color = METRIC_GROUP_COLORS[category[item["metric"]]]["color"]
+        value = item["value"] if item["value"].endswith("%") else f"{item['value']} per 90"
+        return (f'<span class="tf-keynum"><span class="tf-dot" style="background:{color}"></span>'
+                f'{escape(SHORT_METRIC_NAMES[item["metric"]])} <span class="tf-keynum-value">{escape(value)}</span>'
+                f'{rank_pill(item["rank_pill"])}</span>')
+
+    items = fact_sheet["key_numbers"]
+    requested = [pill(item) for item in items if item["kind"] == "requested"]
+    weak = [pill(item) for item in items if item["kind"] == "weakness"]
+    # The label and its pills wrap together, so "Weak spots" never ends a row on its own.
+    weak_group = (f'<span class="tf-keynums-weak"><span class="tf-keynums-label">Weak spots</span>{"".join(weak)}</span>'
+                  if weak else "")
+    return f'<div class="tf-keynums">{"".join(requested)}{weak_group}</div>'
+
+
+def link_compared_players(text: str, fact_sheet: dict, href: str) -> str:
+    """Return report text with each compared player's full name as a markdown link to her profile."""
+    for other in fact_sheet.get("comparison") or []:
+        text = text.replace(other["name"], f"[{other['name']}]({href}{other['player_id']})")
+    return text
 
 
 MINUTES_RANGE = (DEFAULT_MIN_MINUTES, MAX_MIN_MINUTES)

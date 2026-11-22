@@ -37,6 +37,17 @@ def check(label: str, condition: bool, detail: str = "") -> None:
         failures.append(label)
 
 
+# A model-style draft for Lea Schüller (top striker for pressures 5, npxG 4) that passes every rule
+# for the model's text, so the report cases below test the app's handling, not the wording.
+SCHULLER_DRAFT = {
+    'verdict': 'Lea Schüller gets on the end of chances like no other striker in the group. The trade-off is that she rarely wins the ball back after pressing.',
+    'player_type': 'Schüller is a penalty-box finisher who also works to close down defenders.',
+    'fit_for_profile': 'Non-penalty expected goals (npxG) is where she clearly meets the request, and on pressures she meets it only partly. Compared with Vanessa Haim, Schüller is ahead on chance quality but behind on pressures.',
+    'systems': 'She fits a possession side that keeps her near the box, and a high press suits her work rate off the ball.',
+    'weaknesses': "Ball recoveries and successful dribbles are clear weaknesses, and key passes are a lesser one. None of them is central to a finisher's job, and all three vary a lot over one season.",
+}
+
+
 def badge_html(at) -> str:
     """Return the HTML of every st.html element (the theme's status badges) as one string."""
     return " ".join(element.proto.body for element in at.get("html"))
@@ -298,15 +309,25 @@ def check_reports(conn) -> None:
         report = ff.write_report(conn, None, result, player_id, has_key=False)
     check("no key: offline template with a clear note, fact-checked",
           report.source == "offline" and report.notes == [ff.OFFLINE_REPORT_NOTE] and report.grounding.status == "verified")
-    check("badge and source label", ff.grounding_badge(report) == ("Fact check: verified", "green")
-          and ff.report_source_label(report) == "Offline template")
-    grounded = json.dumps(report.sections)
+    check("no fact-check badge helper; one source pill: the standard template, no tooltip",
+          not hasattr(ff, "grounding_badge")
+          and ff.report_source_label(report) == ("Standard template (AI unavailable)", None))
+    check("the key numbers block: requested metrics with dot, value and rank pill, then weak spots",
+          ff.key_numbers_html(report.fact_sheet).count('class="tf-keynum"') == len(report.fact_sheet["key_numbers"])
+          and 'class="tf-pill">#' in ff.key_numbers_html(report.fact_sheet)
+          and "tf-dot" in ff.key_numbers_html(report.fact_sheet))
+    grounded = json.dumps(SCHULLER_DRAFT)
     with mock.patch.object(report_module, "call_llm", side_effect=[grounded]) as call, \
             mock.patch.object(report_module, "active_model", return_value=("gemini", "test-model")):
         report = ff.write_report(conn, "pressing striker", result, player_id, has_key=True, timeout=18)
     check("with a key: model report, timeout passed", report.source == "llm"
           and call.call_args.kwargs.get("timeout") == 18
-          and ff.report_source_label(report) == "AI model (gemini, test-model)")
+          and report.grounding.status == "verified"
+          and ff.report_source_label(report) == ("Written by AI", "gemini · test-model"))
+    linked = ff.link_compared_players(report.sections["fit_for_profile"], report.fact_sheet, "player_profile?player=")
+    other = report.fact_sheet["comparison"][0]
+    check("the compared player's name links to her profile",
+          f"[{other['name']}](player_profile?player={other['player_id']})" in linked, linked)
     with mock.patch.object(report_module, "call_llm", side_effect=[llm.LLMError("The model did not respond within 18 seconds.")]):
         report = ff.write_report(conn, "pressing striker", result, player_id, has_key=True)
     check("timeout: offline template with the reason in the notes", report.source == "offline"
@@ -470,13 +491,22 @@ def check_page() -> None:
         report_button.click().run()
         clean("offline report")
         titles = [s.value for s in at.subheader]
-        check("report: six sections shown, renamed", all(t in titles for t in (
-            "Summary", "Strongest areas", "Weakest areas", "Playing style", "Fit for the profile", "Limitations")), str(titles))
-        check("no 'Caveats' heading is shown", "Caveats" not in titles)
-        check("report: offline template and verified badge",
-              "Offline template" in badge_html(at)
-              and "✓ Fact check: verified" in badge_html(at))
-        sheet = at.session_state["report"]["report"].fact_sheet
+        shown_report = at.session_state["report"]["report"]
+        expected_titles = [report_module.SECTION_TITLES[k] for k in report_module.SECTIONS if shown_report.sections[k]]
+        check("report: the new sections shown in order (Limitations only when something applies)",
+              [t for t in titles if t in report_module.SECTION_TITLES.values()] == expected_titles
+              and expected_titles[:5] == ["Verdict", "Player type and style", "Fit to the request",
+                                          "Systems and adaptability", "Weaknesses"],
+              str(titles))
+        check("no 'Caveats' or old section headings are shown", not {"Caveats", "Summary", "Strongest areas",
+                                                                   "Playing style", "Role and style",
+                                                                   "What to check"} & set(titles))
+        check("report: one source pill, no fact-check badge (the check still ran)",
+              "Standard template (AI unavailable)" in badge_html(at)
+              and "Fact check:" not in badge_html(at) and shown_report.grounding.status == "verified")
+        check("report: the key numbers block is shown once, above the text",
+              badge_html(at).count('class="tf-keynums"') == 1)
+        sheet = shown_report.fact_sheet
         report_id = at.session_state["report"]["key"][0]
         headers = [h.value for h in at.header]
         check("report header: her name links to her profile (correct id)",
@@ -490,10 +520,12 @@ def check_page() -> None:
               and '<span class="tf-score-max">/ 100</span>' in html and f">{label} fit</span>" in html
               and html.count(sheet["fit"]["score"]) == 1)
         bullets = [line[2:] for m in at.markdown for line in m.value.splitlines() if line.startswith("- ")]
-        check("report bullets start with a capital letter", bullets and all(b[:1].isupper() or not b[:1].isalpha()
-                                                                            for b in bullets), str(bullets[:3]))
-        check("report uses 'per 90 minutes'", any("per 90 minutes" in b for b in bullets)
-              and not any("per 90," in b or b.endswith("per 90") for b in bullets))
+        check("report points start with a capital letter", bullets and all(b[:1].isupper() or not b[:1].isalpha()
+                                                                           for b in bullets), str(bullets[:3]))
+        keynums = re.search(r'<div class="tf-keynums">.*?</div>', badge_html(at), flags=re.S).group()
+        check("key numbers use 'per 90' with a rank pill; the text has no values or ranks",
+              " per 90</span>" in keynums and 'class="tf-pill">#' in keynums
+              and not any(re.search(r"#\d| per 90 minutes", b) for b in bullets))
 
         at.multiselect(key=f"metrics_{pid}").set_value([]).run()
         clean("no metrics")
@@ -593,8 +625,8 @@ def check_manual_start() -> None:
                   for c in at.caption), str([c.value for c in at.caption if c.value.startswith("A segment")]))
         [b for b in at.button if b.label == "Write scouting report"][0].click().run()
         clean("manual report")
-        check("manual profile: offline report written", "Offline template" in badge_html(at)
-              and "Strongest areas" in [s.value for s in at.subheader])
+        check("manual profile: offline report written", "Standard template (AI unavailable)" in badge_html(at)
+              and "Verdict" in [s.value for s in at.subheader])
 
         at.button[1].click().run()  # an example search
         clean("search after a manual profile")
@@ -733,9 +765,9 @@ def check_time_budget() -> None:
             requirement = {"position_group": "Striker", "weights": {"pressures": 5, "npxg": 4}, "min_minutes": 600}
             result = fit_scores(conn, requirement, top_n=1)
             player_id = int(result.table["player_id"].iloc[0])
-            good = report_module.offline_report(report_module.build_fact_sheet(conn, result, player_id)).sections
+            good = SCHULLER_DRAFT
             grounded = json.dumps(good)
-            wrong = json.dumps({**good, "summary": good["summary"] + " She scored 99 goals."})
+            wrong = json.dumps({**good, "verdict": good["verdict"] + " She scored 99 goals."})
             with mock.patch.object(report_module, "active_model", return_value=("gemini", "test")):
                 fake, calls = slow([(24, wrong), (1, grounded)])
                 with mock.patch.object(report_module, "call_llm", fake):

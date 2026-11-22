@@ -74,15 +74,7 @@ LOW_RELIABILITY_NOTE = (
     "{share:.0%} of the weight is on less dependable statistics ({names}). These vary a lot from "
     "one set of matches to another, so treat close scores as ties."
 )
-# Reports: the Limitations bullet, built as PREFIX + names [+ SHARE] [+ ", plus ..."] + SUFFIX.
-LESS_DEPENDABLE_PREFIX = "Less dependable statistics: "
-LESS_DEPENDABLE_SUFFIX = (
-    ". Over a single season these numbers swing a lot from one set of matches to another, so treat them "
-    "as rough indications. This applies to every player in the data, not just her."
-)
-LESS_DEPENDABLE_SHARE = ", which make up {share} of the fit score"
-# Reports: the tag after a low-reliability bullet in the offline template.
-LESS_DEPENDABLE_TAG = " (less dependable statistic)"
+# Reports: the Limitations wording ("varies a lot over one season") lives in src/report.py.
 # Player Profile: the pizza caption.
 PROFILE_LESS_DEPENDABLE_CAPTION = (
     "Lighter slices are less dependable statistics: they swing a lot over a single season, for every player."

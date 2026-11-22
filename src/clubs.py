@@ -1,8 +1,9 @@
 """Clean display names for the 12 clubs, and alphabetical sorting for names.
 
 StatsBomb's team names are inconsistent ("VfL Wolfsburg WFC", "Köln",
-"Duisburg WFC"). The app shows these display names instead; the database
-and the reports keep the StatsBomb names.
+"Duisburg WFC"). The app and the scouting reports (their fact sheets and
+text) show these display names instead; only the database keeps the
+StatsBomb names.
 """
 
 import unicodedata

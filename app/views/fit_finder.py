@@ -52,8 +52,9 @@ from src.fit_finder import (
     empty_shortlist_message,
     format_teams,
     group_size,
-    grounding_badge,
     has_manual_profile,
+    key_numbers_html,
+    link_compared_players,
     pool_caption,
     profile_hint,
     report_basis,
@@ -93,8 +94,6 @@ def profile_link(name: str, player_id: int) -> str:
     return f"[{name}]({PROFILE_HREF}{player_id})"
 
 
-# grounding_badge's colours mapped to the design system's status kinds.
-STATUS_KINDS = {"green": "verified", "red": "error"}
 state = st.session_state
 state.setdefault("parse_id", 0)  # profile 0 is the empty, hand-built one
 state.setdefault("profile_source", BASIS_MANUAL)
@@ -333,7 +332,6 @@ def report_section(conn, fit_result, group: str, sliders: dict[str, int], min_mi
             st.caption(BASIS_CAPTIONS[basis])
         return
     report = saved["report"]
-    label, color = grounding_badge(report)
     row = table[table["player_id"] == player_id].iloc[0]
     with st.container(border=True, key="panel_report"):
         heading, score = st.container(key="report_head").columns([4, 1], vertical_alignment="top")
@@ -343,8 +341,8 @@ def report_section(conn, fit_result, group: str, sliders: dict[str, int], min_mi
             st.header(profile_link(row["player"], player_id), anchor=False)
             st.caption(f"{format_teams(row['team'])} · {int(round(row['minutes']))} minutes · "
                        f"{report.fact_sheet['shortlist']['rank_text']}")
-            st.html(badges(status_badge(label, STATUS_KINDS.get(color, "neutral")),
-                           status_badge(report_source_label(report))))
+            source, tooltip = report_source_label(report)
+            st.html(badges(status_badge(source, title=tooltip)))
         with score:
             st.html(score_html(row["fit_score"], fit_label(row["fit_score"]).removesuffix(" fit")))
         for note in report.notes:
@@ -353,28 +351,30 @@ def report_section(conn, fit_result, group: str, sliders: dict[str, int], min_mi
             with st.expander(f"{len(report.grounding.warnings)} fact-check warning(s)"):
                 for warning in report.grounding.warnings:
                     st.markdown(f"- {warning}")
-        names = list(SECTION_TITLES)
-        paired = {"strengths", "weaknesses"} <= set(names)
-        for name in names:
-            if paired and name == "weaknesses":
-                continue
-            if paired and name == "strengths":
-                # Side by side when each gets about 320 px, stacked otherwise (CSS in src/theme.py).
-                left, right = st.container(key="report_pair").columns(2, gap="large")
-                for column, key in ((left, "strengths"), (right, "weaknesses")):
-                    with column.container(key=f"report_{key}"):
-                        report_section_body(key, SECTION_TITLES[key], report.sections[key])
-                continue
-            report_section_body(name, SECTION_TITLES[name], report.sections[name])
+        # Key numbers (built in code, the same for both sources), then the written sections.
+        st.html(key_numbers_html(report.fact_sheet))
+        for name in SECTION_TITLES:
+            value = report.sections.get(name)
+            if not value:
+                continue  # Limitations only when something applies
+            report_section_body(name, SECTION_TITLES[name], value, report.fact_sheet)
 
 
-def report_section_body(name: str, title: str, value) -> None:
-    """One report section: its heading, then bullets (lists) or a paragraph (text)."""
+def report_section_body(name: str, title: str, value, fact_sheet: dict | None = None) -> None:
+    """One report section: its heading, then points (lists) or a paragraph (text).
+
+    A compared player's name links to her profile.
+    """
     st.subheader(title, anchor=False)
-    if isinstance(value, list):
-        st.markdown("\n".join(f"- {capitalise(item)}" for item in value))
+
+    def shown(text: str) -> str:
+        text = capitalise(text)
+        return link_compared_players(text, fact_sheet, PROFILE_HREF) if fact_sheet else text
+
+    if isinstance(value, list) and len(value) > 1:
+        st.markdown("\n".join(f"- {shown(item)}" for item in value))
     else:
-        st.markdown(capitalise(value))
+        st.markdown(shown(value[0] if isinstance(value, list) else value))
 
 
 def results_section(conn, group: str | None, sliders: dict[str, int], min_minutes: int) -> None:

@@ -48,7 +48,8 @@ REPORT_PLAYERS = 3
 # the JSON retry and one fact-check regeneration).
 PARSER_CALLS, REPORT_CALLS = (1, 2), (1, 3)
 OFFLINE_REASON_PREFIX = "Used the offline keyword parser. Reason: "
-REGENERATED_PREFIX = "The first draft failed the fact check"
+REGENERATED_PREFIX = report_module.FACT_REWRITE_PREFIX
+STYLE_REWRITE_PREFIX = report_module.STYLE_REWRITE_PREFIX
 FAILED_TWICE = "failed the fact check twice"
 
 
@@ -143,6 +144,10 @@ def run_report(conn, case: dict, run: int, shortlist, row, caller: PacedCaller) 
         "final_problems": final.problems,
         "final_warnings": final.warnings,
         "numbers_checked": final.numbers_checked,
+        # Style rules (soft), kept apart from the fact check.
+        "first_style_problems": first.style_problems if first else [],
+        "final_style_problems": final.style_problems,
+        "style_rewrite": any(note.startswith(STYLE_REWRITE_PREFIX) for note in report.notes),
         # A regeneration ran if it succeeded, or if the report failed the fact check twice.
         "regenerated": any(note.startswith(REGENERATED_PREFIX) or FAILED_TWICE in note for note in report.notes),
         "notes": report.notes,
