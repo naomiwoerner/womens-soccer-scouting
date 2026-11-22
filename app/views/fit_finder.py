@@ -346,12 +346,9 @@ def report_section(conn, fit_result, group: str, sliders: dict[str, int], min_mi
             st.html(badges(status_badge(source, title=tooltip)))
         with score:
             st.html(score_html(row["fit_score"], fit_label(row["fit_score"]).removesuffix(" fit")))
-        for note in header_notes(report):  # rewrite notes are kept for the evaluation only
+        # Rewrite notes and fact-check warnings stay on the report for the evaluation only.
+        for note in header_notes(report):
             st.caption(note)
-        if report.grounding and report.grounding.warnings:
-            with st.expander(f"{len(report.grounding.warnings)} fact-check warning(s)"):
-                for warning in report.grounding.warnings:
-                    st.markdown(f"- {warning}")
         # Key numbers (built in code, the same for both sources), then the written sections.
         st.html(key_numbers_html(report.fact_sheet))
         for name in SECTION_TITLES:

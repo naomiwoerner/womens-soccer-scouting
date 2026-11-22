@@ -54,6 +54,10 @@ FINDING_SECTIONS = {
 # Reliability: the slider's steps are thresholds src/eda.py already computes (STABILITY_THRESHOLDS).
 RELIABILITY_STEPS = (300, 400, 600, 900, 1200)
 assert set(RELIABILITY_STEPS) <= set(eda.STABILITY_THRESHOLDS), "every slider step must be computed by src/eda.py"
+# The bar chart's minutes choice: the app's minimum and the two computed thresholds above it (1,200 is the most
+# the fixed stability pool guarantees, 600 minutes per half).
+BAR_THRESHOLDS = (DEFAULT_MIN_MINUTES, 900, 1200)
+assert set(BAR_THRESHOLDS) <= set(eda.STABILITY_THRESHOLDS), "every bar choice must be computed by src/eda.py"
 # The rule set in advance (docs/eda_findings.md, section 2): keep 600 if mean reliability at 600 is at
 # least 0.70 and the gain from 600 to 900 is below 0.05.
 RULE_MIN_RELIABILITY = eda.HIGH_RELIABILITY
@@ -354,11 +358,13 @@ def reliability_lines_fig(data: dict[str, pd.DataFrame]) -> go.Figure:
     return _finish(fig, 440, {"l": 8, "r": 96, "t": 32, "b": 8})
 
 
-def reliability_bars_fig(data: dict[str, pd.DataFrame]) -> go.Figure:
-    """Return every metric's reliability at the 600 threshold (the app's minimum) as bars, best on top, in its
-    group colour (xG and shots grey, "not used in the app"), the 10-90% range of draws as whiskers and the three
-    tiers marked."""
-    rows = data["metrics"][data["metrics"]["threshold"] == DEFAULT_MIN_MINUTES].sort_values("r_full")
+def reliability_bars_fig(data: dict[str, pd.DataFrame], threshold: int = DEFAULT_MIN_MINUTES) -> go.Figure:
+    """Return every metric's reliability at one computed threshold (BAR_THRESHOLDS; 600, the app's minimum, by
+    default) as bars, best on top, in its group colour (xG and shots grey, "not used in the app"), the 10-90%
+    range of draws as whiskers and the three tiers marked. Values, whiskers and tiers all come from data."""
+    if threshold not in BAR_THRESHOLDS:
+        raise ValueError(f"threshold must be one of {BAR_THRESHOLDS}")
+    rows = data["metrics"][data["metrics"]["threshold"] == threshold].sort_values("r_full")
     labels = [f"{metric_label(m)} · not used in the app" if m in NOT_IN_APP else metric_label(m)
               for m in rows["metric"]]
     colors = [metric_color(m) for m in rows["metric"]]
@@ -377,7 +383,7 @@ def reliability_bars_fig(data: dict[str, pd.DataFrame]) -> go.Figure:
                     ((eda.HIGH_RELIABILITY + 1) / 2, "High")):
         fig.add_annotation(x=x, y=1, yref="paper", yanchor="bottom", text=text, showarrow=False,
                            font={"size": 11, "color": CHART["axis_text"]})
-    fig.update_layout(showlegend=False, xaxis_title=f"Reliability at {DEFAULT_MIN_MINUTES} minutes", bargap=0.3,
+    fig.update_layout(showlegend=False, xaxis_title=f"Reliability at {threshold:,} minutes", bargap=0.3,
                       dragmode=False)
     fig.update_xaxes(range=[0, 1], dtick=0.2, showgrid=True)
     fig.update_yaxes(showgrid=False, automargin=True)

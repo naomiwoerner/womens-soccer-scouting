@@ -527,6 +527,21 @@ def check_page() -> None:
               " per 90</span>" in keynums and 'class="tf-pill">#' in keynums
               and not any(re.search(r"#\d| per 90 minutes", b) for b in bullets))
 
+        # Fact-check warnings stay on the report (the evaluation reads them) but are not shown.
+        warning_text = "Verdict calls pressures a weakness, but it is above the middle."
+        warned = replace(shown_report, grounding=replace(shown_report.grounding, status="warnings",
+                                                         warnings=[warning_text]))
+        at.session_state["report"] = {**at.session_state["report"], "report": warned}
+        at.run()
+        clean("report with a fact-check warning")
+        page_text = " ".join([m.value for m in at.markdown] + [c.value for c in at.caption] + [badge_html(at)])
+        check("report: fact-check warnings are kept on the report but no warnings expander or text is shown",
+              at.session_state["report"]["report"].grounding.warnings == [warning_text]
+              and not any("fact-check warning" in e.label for e in at.expander)
+              and warning_text not in page_text and any(h.value.startswith("[") for h in at.header))
+        at.session_state["report"] = {**at.session_state["report"], "report": shown_report}
+        at.run()
+
         at.multiselect(key=f"metrics_{pid}").set_value([]).run()
         clean("no metrics")
         check("no metrics: hint instead of a shortlist", not shortlist_rows(at)
@@ -1078,6 +1093,7 @@ def check_profile_page() -> None:
 # Snapshot values from docs/eda_findings.md: the page's numbers must equal these (and the src/eda.py functions).
 EDA_DOC = {
     "reliability_600": "0.53", "reliability_900": "0.63", "rule_600": "0.577", "rule_gain": "0.067",
+    "mean_900": "0.644", "mean_1200": "0.694",  # mean r_full at T = 900 and 1,200 (section 2's table)
     "sampled": {300: 380, 400: 538, 600: 721, 900: 965, 1200: 1293},
     "tiers_600": {"high": 4, "moderate": 3, "low": 9},
     "drop_900": ("32 of 168", "8 of 23"),
@@ -1199,7 +1215,7 @@ def check_explore_sections(at) -> None:
         bar_figure = ex.reliability_bars_fig(data)
         bars = bar_figure.data[0]
         labelled = {label.split(" · ")[0]: value for label, value in zip(bars.y, bars.x)}
-        check("reliability bars: fixed at 600, titled 'Reliability at 600 minutes', values = metric_reliability(600)",
+        check("reliability bars: by default at 600, titled 'Reliability at 600 minutes', values = metric_reliability(600)",
               bar_figure.layout.xaxis.title.text == "Reliability at 600 minutes" and len(bars.x) == 16
               and all(np.isclose(labelled[ex.metric_label(m)], reference.loc[m, "r_full"]) for m in reference.index))
         grey_bars = [label for label, colour in zip(bars.y, bars.marker.color) if colour == CHART["muted"]]
@@ -1212,6 +1228,55 @@ def check_explore_sections(at) -> None:
         check("reliability bars: hovers are the metric and 'Reliability 0.72 · high', nothing else",
               bar_ok and all(text.count("<br>") == 3 for text in bars.text)  # edge, name, reliability, edge
               and not any(re.search(r"minutes|Threshold|draws", text) for text in bars.text))
+        # The minutes control above the bars: 600 / 900 / 1,200 (computed thresholds only), 600 by default; the
+        # rendered chart's bars, whiskers, tiers and axis title follow it, all from src/eda.py.
+        minutes_control = at.button_group(key="explore_reliability_minutes")
+
+        def typed_arrays(value):
+            """Decode the spec's typed arrays ({"dtype", "bdata"}, base64) back into lists."""
+            import base64
+
+            if isinstance(value, dict) and "bdata" in value:
+                return np.frombuffer(base64.b64decode(value["bdata"]), dtype=value["dtype"]).tolist()
+            if isinstance(value, dict):
+                return {k: typed_arrays(v) for k, v in value.items()}
+            if isinstance(value, list):
+                return [typed_arrays(v) for v in value]
+            return value
+
+        def rendered_bars():
+            """The bar chart as the page sent it."""
+            import plotly.graph_objects as go
+
+            figures = [go.Figure(typed_arrays(json.loads(c.proto.spec))) for c in at.get("plotly_chart")]
+            return next(f for f in figures if (f.layout.xaxis.title.text or "").startswith("Reliability at "))
+
+        check("reliability bars: a 600 / 900 / 1,200 minutes control, 600 by default and on the page",
+              list(minutes_control.options) == ["600", "900", "1,200"] and minutes_control.value == 600
+              and ex.BAR_THRESHOLDS == (600, 900, 1200) and set(ex.BAR_THRESHOLDS) <= set(eda.STABILITY_THRESHOLDS)
+              and rendered_bars().layout.xaxis.title.text == "Reliability at 600 minutes",
+              str(list(minutes_control.options)))
+        for minutes, doc_mean in ((900, EDA_DOC["mean_900"]), (1200, EDA_DOC["mean_1200"])):
+            at.button_group(key="explore_reliability_minutes").set_value(minutes).run()
+            check(f"explore with the bars at {minutes:,}: no exception", not at.exception, str(at.exception))
+            spec = rendered_bars().data[0]
+            ref = eda.metric_reliability(conn, minutes).set_index("metric")
+            by_label = {ex.metric_label(m): m for m in ref.index}
+            order = [by_label[y.split(" · ")[0]] for y in spec.y]
+            check(f"reliability bars at {minutes:,}: 'Reliability at {minutes:,} minutes', values, whiskers and "
+                  f"tiers = metric_reliability({minutes}), mean {doc_mean} as in the findings",
+                  rendered_bars().layout.xaxis.title.text == f"Reliability at {minutes:,} minutes"
+                  and len(order) == 16 and order == list(ref["r_full"].sort_values().index)
+                  and np.allclose(spec.x, ref.loc[order, "r_full"])
+                  and np.allclose(np.asarray(spec.x) + np.asarray(spec.error_x.array), ref.loc[order, "p90"])
+                  and np.allclose(np.asarray(spec.x) - np.asarray(spec.error_x.arrayminus), ref.loc[order, "p10"])
+                  and all(f"Reliability {ref.loc[m, 'r_full']:.2f} · {ref.loc[m, 'tier']}" in text
+                          for m, text in zip(order, spec.text))
+                  and f"{ref['r_full'].mean():.3f}" == doc_mean)
+        at.button_group(key="explore_reliability_minutes").set_value(600).run()
+        check("reliability bars: back at 600 the chart is the default one again",
+              np.allclose(rendered_bars().data[0].x, bar_figure.data[0].x))
+
         values = [f"{eda.reliability_at_minutes(conn, m)['mean_r_full'].iloc[0]:.2f}" for m in (600, 900)]
         overview = finding(conn, "threshold")
         check("reliability takeaway: 0.53 and 0.63 (reliability_at_minutes), the same as the Overview's finding",
