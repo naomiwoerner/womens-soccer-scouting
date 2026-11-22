@@ -7,12 +7,15 @@
 2. fit_label at and around each cutoff.
 3. build_fact_sheet for every player in the reference pool, under a
    requirement for her group: formatted numbers, shortlist rank, strengths,
-   weaknesses and caveats, each recomputed independently.
-4. offline_report for every fact sheet: six well-formed sections, every
-   caveat quoted, no percentiles.
+   weaknesses and caveats, standings, key numbers, flagged patterns, the two
+   compared players, team context and display club names, each recomputed
+   independently; and the model's view of the sheet (no phrases, ranks,
+   percentiles, verdict or weight percentages).
+4. offline_report for every fact sheet: the five sections well formed, every
+   caveat quoted, no values, ranks or percentiles in the written text.
 5. generate_report with simulated model replies: valid, fenced, one retry
    with the problem fed back, offline fallback, and the request description
-   built from the weights when no text is given.
+   built from the weights when no text is given; the system prompt.
 
 Run from the project root with: python scripts/run_report_check.py
 """
@@ -249,7 +252,7 @@ def check_fact_sheets(conn: sqlite3.Connection) -> list[dict]:
             }
             present = {
                 "minutes": "Based on limited playing time" in caveats,
-                "reliability": "which make up" in caveats and "of the fit score" in caveats,
+                "reliability": "Most of the fit score (" in caveats and "rests on statistics that vary a lot over one season" in caveats,
                 "pool": "Small comparison group" in caveats,
                 "transfer": "mid-season move" in caveats,
             }
@@ -268,11 +271,13 @@ def check_fact_sheets(conn: sqlite3.Connection) -> list[dict]:
                 fail(f"{where}: verdict should start with the clearly met metrics")
             if not verdict_clear and "clearly meets the request" in sheet["verdict"]:
                 fail(f"{where}: verdict claims a clear match that no metric has")
-            if offline_report(sheet).sections["fit_for_profile"][-1:] != [sheet["verdict"]] and not str(
-                    offline_report(sheet).sections["fit_for_profile"]).endswith(sheet["verdict"]):
-                fail(f"{where}: the offline report should end fit_for_profile with the verdict")
-            if not any(expected.values()) and sheet["caveats"] != [report.NO_CAVEATS]:
-                fail(f"{where}: no caveat applies, so the caveats should be the fixed sentence")
+            if not str(offline_report(sheet).sections["fit_for_profile"]).startswith(sheet["verdict"]):
+                fail(f"{where}: the offline report should open Fit to the request with the verdict")
+            if not any(expected.values()) and sheet["caveats"] != []:
+                fail(f"{where}: no caveat applies, so the caveats should be empty (no fixed sentence)")
+            if any("No limitations were flagged" in c or "applies to every player" in c for c in sheet["caveats"]):
+                fail(f"{where}: retired limitation wording")
+            check_new_fields(conn, sheet, result, s, season, pctl, group_rows, tiers, n, label, weights, entry_counts)
             if any(expected.values()) and len(sheet["caveats"]) != sum(expected.values()):
                 fail(f"{where}: {len(sheet['caveats'])} caveats")
     print(f"  {sheets} fact sheets checked; caveats raised: {caveat_counts}")
@@ -282,9 +287,190 @@ def check_fact_sheets(conn: sqlite3.Connection) -> list[dict]:
     levels = {k[7:]: v for k, v in entry_counts.items() if k.startswith('level')}
     print(f"  strongest/weakest area levels confirmed from raw counts: {levels}")
     print(f"  weighted-metric match labels confirmed from raw counts: {matches}")
+    print(f"  standings confirmed from raw counts (and inside their level's third): "
+          f"{ {k[9:]: v for k, v in entry_counts.items() if k.startswith('standing:')} }")
+    print(f"  {entry_counts.get('patterns', 0)} flagged patterns, {entry_counts.get('comparisons', 0)} compared players, "
+          f"{entry_counts.get('teams', 0)} team contexts, {entry_counts.get('movers', 0)} movers without team context, "
+          f"{entry_counts.get('weak pills', 0)} weak-spot pills: all recomputed")
+    for key in ("patterns", "comparisons", "teams", "movers", "weak pills"):
+        if not entry_counts.get(key):
+            fail(f"no fact sheet exercised {key}")
     if not entry_counts["tied"]:
         fail("no fact sheet exercised the 'tied #k of N' wording")
     return all_sheets
+
+
+POSITIVE = {"best in group", "top three", "top third"}
+NEGATIVE = {"bottom third", "bottom three"}
+THIRD = {"above the group": "top third", "around the middle of the group": "middle third",
+         "below the group": "bottom third"}
+PER_GROUP_PATTERNS = {"np_shots_defender": ("Center Back", "Full Back/Wing Back"),
+                      "attack": ("Striker", "Attacking Midfield/Winger")}
+
+
+def expected_standing(values, value, level_text) -> str:
+    """The standing rule, written out again from raw values."""
+    better, below = int((values > value).sum()), int((values < value).sum())
+    tied = int((values == value).sum()) > 1
+    if better == 0 and not tied:
+        return "best in group"
+    if level_text == "above the group" and better < 3:
+        return "top three"
+    if level_text == "below the group" and below < 3:
+        return "bottom three"
+    return THIRD[level_text]
+
+
+def check_new_fields(conn, sheet, result, s, season, pctl, group_rows, tiers, n, label, weights, counts) -> None:
+    """Standings, metrics list, key numbers, patterns, comparison, team context, club names, model view."""
+    from src.clubs import CLUB_NAMES, club_name
+
+    where = sheet["player"]["name"]
+    if [e["metric"] for e in sheet["metrics"]] != list(fit.ALLOWED_METRICS):
+        fail(f"{where}: metrics list is not all 14 in order")
+    standings = {}
+    for entry in sheet["metrics"]:
+        column = fit.SEASON_COLUMNS[entry["metric"]]
+        values = group_rows[column].to_numpy()
+        below, _ = raw_counts(values, s[column])
+        level_text = ("below the group" if 3 * below < n - 1 else "above the group" if 3 * below > 2 * (n - 1)
+                      else "around the middle of the group")
+        expected = expected_standing(values, s[column], level_text)
+        standings[entry["metric"]] = expected
+        if entry["standing"] != expected or entry["level"] != level_text:
+            fail(f"{where} {entry['metric']}: standing {entry['standing']!r} != {expected!r}")
+        if THIRD[level_text] != {"best in group": "top third", "top three": "top third",
+                                 "bottom three": "bottom third"}.get(entry["standing"], entry["standing"]):
+            fail(f"{where} {entry['metric']}: standing outside its level's third")
+        if entry["rank_pill"] != entry["rank"].replace(" of ", " / ").split(f" {label}")[0]:
+            fail(f"{where} {entry['metric']}: rank pill {entry['rank_pill']!r}")
+        counts["standing:" + expected] = counts.get("standing:" + expected, 0) + 1
+        mark = "clear weakness" if expected == "bottom three" else "weakness" if expected == "bottom third" else None
+        if entry["weakness"] != mark:
+            fail(f"{where} {entry['metric']}: weakness mark {entry['weakness']!r} != {mark!r}")
+    for entry in sheet["weighted_metrics"]:
+        if entry["standing"] != standings[entry["metric"]]:
+            fail(f"{where} {entry['metric']}: weighted standing differs")
+    # Weight order in words.
+    top, low = max(weights.values()), min(weights.values())
+    for entry in sheet["weighted_metrics"]:
+        w = weights[entry["metric"]]
+        word = ("equal weight" if top == low else "most weight" if w == top else "least weight" if w == low
+                else "middle weight")
+        if word not in entry["weight_order"]:
+            fail(f"{where} {entry['metric']}: weight order {entry['weight_order']!r}, expected {word}")
+    # Key numbers: requested metrics by weight, then bottom-third weakest areas not requested.
+    by_weight = sorted(weights, key=lambda m: -weights[m])
+    asked = set(weights)
+    lowest = [e["metric"] for e in sheet["weaknesses"]]
+    weak = [m for m in lowest if standings[m] in NEGATIVE and m not in asked]
+    got = [(k["metric"], k["kind"]) for k in sheet["key_numbers"]]
+    if got != [(m, "requested") for m in by_weight] + [(m, "weakness") for m in weak]:
+        fail(f"{where}: key numbers {got}")
+    counts["weak pills"] = counts.get("weak pills", 0) + len(weak)
+    # Patterns, recomputed from the standings.
+    rules = [
+        (("ball_recoveries", POSITIVE), ("pressures", NEGATIVE), None),
+        (("pressures", POSITIVE), ("ball_recoveries", NEGATIVE), None),
+        (("tackles_interceptions", POSITIVE), ("pressures", NEGATIVE), None),
+        (("np_shots", POSITIVE), None, PER_GROUP_PATTERNS["np_shots_defender"]),
+        (("passes_completed", POSITIVE), ("pass_completion_pct", NEGATIVE | {"middle third"}), None),
+        (("pass_completion_pct", POSITIVE), ("progressive_passes", NEGATIVE), None),
+        (("progressive_passes", POSITIVE), ("pass_completion_pct", NEGATIVE), None),
+        (("progressive_carries", POSITIVE), ("successful_dribbles", POSITIVE), None),
+        (("aerial_duels_won", POSITIVE), ("tackles_interceptions", NEGATIVE), None),
+        (("npxg", POSITIVE), ("np_shots", NEGATIVE | {"middle third"}), PER_GROUP_PATTERNS["attack"]),
+        (("np_shots", POSITIVE), ("npxg", NEGATIVE | {"middle third"}), PER_GROUP_PATTERNS["attack"]),
+        (("key_passes", POSITIVE), ("xa", NEGATIVE | {"middle third"}), None),
+        (("xa", POSITIVE), ("key_passes", NEGATIVE | {"middle third"}), None),
+    ]
+    expected_patterns = []
+    group = sheet["player"]["position_group"]
+    for first, second, groups in rules:
+        pair = [first] + ([second] if second else [])
+        metrics = [m for m, _ in pair]
+        if groups and group not in groups:
+            continue
+        if any(m in used for used in expected_patterns for m in metrics):
+            continue
+        if all(standings[m] in allowed for m, allowed in pair):
+            expected_patterns.append(metrics)
+    if [p["metrics"] for p in sheet["patterns"]] != expected_patterns[:3]:
+        fail(f"{where}: patterns {[p['metrics'] for p in sheet['patterns']]} != {expected_patterns[:3]}")
+    counts["patterns"] = counts.get("patterns", 0) + len(sheet["patterns"])
+    # Comparison: the players directly above and below on the shortlist (first: next two; last: two above).
+    order = [int(p) for p in result.table["player_id"]]
+    pid = order[int(sheet["shortlist"]["rank"]) - 1]
+    i = order.index(pid)
+    expected_ids = ([order[1], order[2]] if i == 0 else [order[i - 1], order[i - 2]] if i == len(order) - 1
+                    else [order[i - 1], order[i + 1]])
+    if [c["player_id"] for c in sheet["comparison"]] != expected_ids:
+        fail(f"{where}: comparison {[c['player_id'] for c in sheet['comparison']]} != {expected_ids}")
+    for other in sheet["comparison"]:
+        o = season.loc[other["player_id"]]
+        if other["name"] != o["player_name"] or other["clubs"] != [club_name(t) for t in o["teams"].split(",")]:
+            fail(f"{where}: comparison name or clubs for {other['name']}")
+        for item in other["requested_metrics"]:
+            column = fit.SEASON_COLUMNS[item["metric"]]
+            relation = "higher" if o[column] > s[column] else "lower" if o[column] < s[column] else "level"
+            if item["compared_with_her"] != relation:
+                fail(f"{where}: {other['name']} {item['metric']} {item['compared_with_her']} != {relation}")
+        counts["comparisons"] = counts.get("comparisons", 0) + 1
+    # Club names: display names only; team context only for one club.
+    teams = s["teams"].split(",")
+    if sheet["player"]["teams"] != [club_name(t) for t in teams]:
+        fail(f"{where}: club names {sheet['player']['teams']}")
+    raw_names = {k for k, v in CLUB_NAMES.items() if k != v}
+    text = json.dumps(sheet, ensure_ascii=False)
+    if any(f'"{name}"' in text for name in raw_names) or "Wolfsburg WFC" in text:
+        fail(f"{where}: a StatsBomb club name in the fact sheet")
+    if len(teams) > 1:
+        counts["movers"] = counts.get("movers", 0) + 1
+        if sheet["team"] is not None or "share_of_club_minutes" in sheet["player"]:
+            fail(f"{where}: a mid-season mover should have no team context")
+    else:
+        counts["teams"] = counts.get("teams", 0) + 1
+        per_match = dict(conn.execute(
+            "SELECT t.team_name, SUM(pm.passes_completed) * 1.0 / COUNT(DISTINCT pm.match_id) FROM player_match pm "
+            "JOIN teams t ON t.team_id = pm.team_id GROUP BY t.team_name").fetchall())
+        mine = per_match[teams[0]]
+        better = sum(v > mine for v in per_match.values())
+        below = sum(v < mine for v in per_match.values())
+        others = len(per_match) - 1
+        third = "bottom" if 3 * below < others else "top" if 3 * below > 2 * others else "middle"
+        expected = ("most in the league" if better == 0 else f"top three in the league" if third == "top" and better < 3
+                    else "bottom three in the league" if third == "bottom" and below < 3
+                    else f"{third} third of the league")
+        if sheet["team"] != {"club": club_name(teams[0]), "completed_passes_per_match": expected}:
+            fail(f"{where}: team context {sheet['team']} != {expected}")
+        if "availability" in sheet["player"].get("share_of_club_minutes", "availability"):
+            fail(f"{where}: minutes share phrase missing or says 'availability'")
+    # The model's view: no phrases, ranks, percentiles, verdict, fit score or weight percentages.
+    view = report.model_fact_sheet(sheet)
+    view_text = json.dumps(view, ensure_ascii=False)
+    banned_keys = ("phrase", "percentile", "rank", "rank_text", "rank_pill", "verdict", "level", "fit", "shortlist",
+                   "key_numbers", "caveats", "player_id", "metric")
+    found = [k for k in banned_keys if f'"{k}":' in view_text]
+    weights_text = [e["weight"] for e in sheet["weighted_metrics"]]
+    if found or "#" in view_text or any(f'"{w}"' in view_text for w in weights_text) or sheet["verdict"] in view_text:
+        fail(f"{where}: the model's view leaks {found or 'a rank, weight or the verdict'}")
+    if [m["name"] for m in view["requested_metrics"]] != [fit.METRIC_NAMES[m] for m in by_weight]:
+        fail(f"{where}: the model's requested metrics are not in weight order")
+    if {m["standing"] for m in view["requested_metrics"] + view["other_metrics"]} - set(standings.values()):
+        fail(f"{where}: the model's view has an unknown standing")
+    expected_weak = sorted(((fit.METRIC_NAMES[m], "clear weakness" if st == "bottom three" else "weakness",
+                             m in asked, tiers[m]) for m, st in standings.items() if st in NEGATIVE),
+                           key=lambda w: (w[1] != "clear weakness", list(fit.METRIC_NAMES.values()).index(w[0])))
+    got_weak = sorted(((w["name"], w["weakness"], w["requested"], w["reliability"]) for w in view["weaknesses"]),
+                      key=lambda w: (w[1] != "clear weakness", list(fit.METRIC_NAMES.values()).index(w[0])))
+    if got_weak != expected_weak:
+        fail(f"{where}: the model's weaknesses {got_weak} != {expected_weak}")
+    if [w["weakness"] for w in view["weaknesses"]] != sorted((w["weakness"] for w in view["weaknesses"]),
+                                                            key=lambda w: w != "clear weakness"):
+        fail(f"{where}: clear weaknesses should come first")
+    if (len(teams) > 1) != bool(view["player"].get("moved_clubs_mid_season")):
+        fail(f"{where}: the mid-season move flag is wrong")
+    counts["weak marks"] = counts.get("weak marks", 0) + len(view["weaknesses"])
 
 
 ORDINAL = re.compile(r"\b\d+(?:st|nd|rd|th)\b")
@@ -314,15 +500,16 @@ def check_offline_reports(sheets: list[dict]) -> None:
         if tuple(sections) != report.SECTIONS:
             fail(f"{name}: offline sections {tuple(sections)}")
         for section, value in sections.items():
-            if isinstance(value, list):
-                ok = report.MIN_BULLETS <= len(value) <= report.MAX_BULLETS and all(v.strip() for v in value)
+            if section == "caveats":
+                ok = isinstance(value, list) and all(isinstance(v, str) and v.strip() for v in value)
             else:
                 ok = isinstance(value, str) and bool(value.strip())
             if not ok:
                 fail(f"{name}: offline section {section} is malformed")
         text = json.dumps(sections, ensure_ascii=False)
         caveat_text = json.dumps(sections["caveats"], ensure_ascii=False)
-        mentioned = sheet["weighted_metrics"] + sheet["strengths"] + sheet["weaknesses"]
+        written = json.dumps({k: v for k, v in sections.items() if k != "caveats"}, ensure_ascii=False)
+        mentioned = [e for e in sheet["metrics"] if e["name"] in written]
         unflagged = {
             e["name"] for e in mentioned if e["reliability"] == "low" and e["name"] not in " ".join(sheet["caveats"])
         }
@@ -331,17 +518,29 @@ def check_offline_reports(sheets: list[dict]) -> None:
             if json.dumps(caveat, ensure_ascii=False)[1:-1] not in caveat_text:
                 fail(f"{name}: caveat missing from offline report")
         for metric_name in unflagged:
-            if metric_name.lower() not in caveat_text.lower() or "less dependable statistics" not in caveat_text.lower():
+            if metric_name.lower() not in caveat_text.lower() or "vary a lot over one season" not in caveat_text.lower() \
+                    and "varies a lot over one season" not in caveat_text.lower():
                 fail(f"{name}: low-reliability {metric_name} not named in the caveats")
+        if "less dependable" in text.lower() or "No limitations were flagged" in text:
+            fail(f"{name}: retired wording in the offline report")
         if "fact sheet" in text.lower():
             fail(f"{name}: offline report mentions the fact sheet")
         # Caveats may mention percentiles as a concept; the template's own wording may not.
         own_text = json.dumps({k: v for k, v in sections.items() if k != "caveats"}, ensure_ascii=False)
         if "percentile" in own_text:
             fail(f"{name}: offline report mentions percentiles outside the caveats")
+        # Exact values, ranks and weights are in the key numbers only; every weighted metric is named.
+        for entry in sheet["metrics"]:
+            if entry["value"] in own_text or entry["rank"] in own_text:
+                fail(f"{name}: offline text repeats {entry['metric']}'s value or rank")
         for entry in sheet["weighted_metrics"]:
-            if entry["weight"] not in text or entry["value"] not in text:
-                fail(f"{name}: offline report lacks {entry['metric']} weight or value")
+            if entry["weight"] in own_text or entry["name"] not in json.dumps(sections["fit_for_profile"]):
+                fail(f"{name}: offline text gives {entry['metric']}'s weight or leaves it out of the fit")
+        plain = own_text.replace("2023/24", "")
+        for club in sheet["player"]["teams"] + [c for o in sheet["comparison"] for c in o["clubs"]]:
+            plain = plain.replace(club, "the club")  # "1. FC Köln" is a name, not a number
+        if re.search(r"\d", plain):
+            fail(f"{name}: offline written text contains a number")
         if ORDINAL.search(text):
             fail(f"{name}: offline report uses an ordinal")
         fit_text = json.dumps(sections["fit_for_profile"], ensure_ascii=False)
@@ -352,29 +551,59 @@ def check_offline_reports(sheets: list[dict]) -> None:
             verdicts[key].append(entry["name"])
             verdict_counts[key] += 1
         clauses = {
-            "clear": "clearly meets the request on {}, where she is better than at least three quarters",
+            "clear": "clearly meets the request on {}",
             "partly": "only partly on {}",
-            "not": "on {}, where she is in the lower half" if (verdicts["clear"] or verdicts["partly"])
-            else "in the lower half of the other {group} on {}",
+            "not": "not on {}" if (verdicts["clear"] or verdicts["partly"]) else "does not meet the request on {}",
         }
+        if "three quarters" in fit_text or "lower half" in fit_text or "better than" in fit_text:
+            fail(f"{name}: the fit sentence still uses rank or percentile wording")
         group = fit.GROUP_LABELS[sheet["player"]["position_group"]]
         for key, names in verdicts.items():
             if names and clauses[key].format(join_names(names), group=group) not in fit_text:
                 fail(f"{name}: fit_for_profile does not say {key} for {names}")
         if not verdicts["clear"] and "does not" not in fit_text:
             fail(f"{name}: fit_for_profile should say no quality is clearly met")
-    print(f"  {len(sheets)} offline reports: six well-formed sections, every caveat quoted, no percentiles")
-    print(f"  closing fit sentence matches rank phrases; verdicts per weighted metric: {verdict_counts}")
+    print(f"  {len(sheets)} offline reports: five well-formed sections, every caveat quoted, no numbers, values, "
+          "ranks, weights or percentiles in the written text")
+    print(f"  fit sentence matches the match labels without rank wording; verdicts per weighted metric: "
+          f"{verdict_counts}")
+    check_offline_weaknesses(sheets)
 
 
-VALID_REPORT = {
-    "summary": "Summary.",
-    "strengths": ["One.", "Two."],
-    "weaknesses": ["One.", "Two."],
-    "playing_style": "Her numbers suggest a pressing forward.",
-    "fit_for_profile": ["One.", "Two."],
-    "caveats": ["One.", "Two."],
+def check_offline_weaknesses(sheets: list[dict]) -> None:
+    """Offline Weaknesses: every bottom-three metric named; no weakness wording without a weakness."""
+    none, with_weak = 0, 0
+    for sheet in sheets:
+        name = sheet["player"]["name"]
+        text = offline_report(sheet).sections["weaknesses"]
+        weak = [e for e in sheet["metrics"] if e["weakness"]]
+        for entry in weak:
+            if entry["standing"] == "bottom three" and entry["name"] not in text:
+                fail(f"{name}: offline Weaknesses leaves out the clear weakness {entry['name']}")
+        if weak:
+            with_weak += 1
+            continue
+        none += 1
+        if not text.startswith("The data shows no real weakness.") or re.search(r"weakness(?!\.)|weak spot|problem|concern",
+                                                                                text.split(".", 1)[1]):
+            fail(f"{name}: offline Weaknesses with no bottom-third metric: {text!r}")
+    print(f"  offline Weaknesses: {with_weak} name every clear weakness; {none} with no bottom-third metric say so "
+          "and call nothing a weakness")
+    if not none:
+        fail("no fact sheet without a bottom-third metric was checked")
+
+
+# A grounded model-style draft for Fenna Kalma (the top striker below), written to pass every
+# rule for the model's text, so these cases test only the JSON handling. Grounding paths are
+# covered in run_grounding_check.py.
+CLEAN_DRAFT = {
+    'verdict': 'Fenna Kalma gets into good scoring positions and shoots more than anyone in her group. The trade-off is her ball-carrying and her defending in duels, both clear gaps for a striker.',
+    'player_type': 'Kalma is a penalty-box striker who finishes moves rather than building them. Her aerial duels won, among the very best in the group, give her side a target for longer balls.',
+    'fit_for_profile': 'Non-penalty shots and non-penalty expected goals (npxG) are where she clearly meets the request. On pressures and ball recoveries she meets it only partly. Compared with Ramona Maier, Kalma is ahead on shooting volume but behind on pressures.',
+    'systems': "She suits a side that plays into the box and keeps her close to goal, rather than one that needs its striker to drop deep. She played less than half of her club's league minutes, so her role was a smaller one.",
+    'weaknesses': 'Progressive carries, successful dribbles and tackles + interceptions are clear weaknesses, but they matter little for a penalty-box striker. The dribbling and tackling numbers also vary a lot over one season, so that judgement is less certain.',
 }
+VALID_REPORT: dict = {}
 
 
 def run_generator(conn, result, player_id, replies, request_text=REQUEST_TEXT):
@@ -392,16 +621,19 @@ def check_generator(conn: sqlite3.Connection) -> None:
     requirement = {"position_group": "Striker", "weights": REQUIREMENTS["Striker"], "min_minutes": 600}
     result = fit.fit_scores(conn, requirement, top_n=1)
     player_id = int(result.table["player_id"].iloc[0])
-    # A grounded reply (the offline template's sections), so the fact check passes
-    # and these cases test only the JSON handling. Grounding paths are covered in
-    # run_grounding_check.py.
+    sheet = build_fact_sheet(conn, result, player_id)
+    if sheet["player"]["name"] != "Fenna Kalma":
+        fail(f"the clean draft is written for Fenna Kalma, not {sheet['player']['name']}")
     VALID_REPORT.clear()
-    VALID_REPORT.update(offline_report(build_fact_sheet(conn, result, player_id)).sections)
-    valid = json.dumps(VALID_REPORT)
-    bad_json, missing = "not json", json.dumps({k: v for k, v in VALID_REPORT.items() if k != "summary"})
-    empty_list = json.dumps({**VALID_REPORT, "strengths": []})
-    extra_key = json.dumps({**VALID_REPORT, "rating": "A"})
-    non_string = json.dumps({**VALID_REPORT, "weaknesses": ["One.", 2]})
+    VALID_REPORT.update(report.with_limitations(CLEAN_DRAFT, sheet))
+    valid = json.dumps(CLEAN_DRAFT)
+    bad_json, missing = "not json", json.dumps({k: v for k, v in CLEAN_DRAFT.items() if k != "verdict"})
+    empty_list = json.dumps({**CLEAN_DRAFT, "weaknesses": ""})
+    extra_key = json.dumps({**CLEAN_DRAFT, "rating": "A"})
+    non_string = json.dumps({**CLEAN_DRAFT, "weaknesses": ["One.", 2]})
+    bullets_as_prose = json.dumps({**CLEAN_DRAFT, "player_type": ["One.", "Two."]})
+    old_section = json.dumps({**{k: v for k, v in CLEAN_DRAFT.items() if k != "systems"},
+                              "what_to_check": ["One.", "Two."]})
 
     def expect(label, replies, source, calls, check_extra=None, request_text=REQUEST_TEXT):
         produced, call = run_generator(conn, result, player_id, replies, request_text)
@@ -421,8 +653,10 @@ def check_generator(conn: sqlite3.Connection) -> None:
 
     def sends_request_and_sheet(produced, call):
         system, message = call.call_args_list[0].args
-        sheet = json.dumps(produced.fact_sheet, indent=2, ensure_ascii=False)
-        return system == report.SYSTEM_PROMPT and REQUEST_TEXT in message and sheet in message
+        sheet = json.dumps(report.model_fact_sheet(produced.fact_sheet), indent=2, ensure_ascii=False)
+        full = json.dumps(produced.fact_sheet, indent=2, ensure_ascii=False)
+        return (system == report.SYSTEM_PROMPT and REQUEST_TEXT in message and sheet in message
+                and full not in message and '"phrase"' not in message and '"percentile"' not in message)
 
     def retry_explains(problem):
         def check(produced, call):
@@ -438,9 +672,14 @@ def check_generator(conn: sqlite3.Connection) -> None:
     expect("valid reply", [valid], "llm", 1, sends_request_and_sheet)
     expect("fenced reply", [f"```json\n{valid}\n```"], "llm", 1)
     expect("invalid JSON, then valid", [bad_json, valid], "llm", 2, retry_explains("not valid JSON"))
-    expect("missing section, then valid", [missing, valid], "llm", 2, retry_explains("Missing section(s): summary"))
+    expect("missing section, then valid", [missing, valid], "llm", 2, retry_explains("Missing section(s): verdict"))
     expect("unexpected key, then valid", [extra_key, valid], "llm", 2, retry_explains("Unexpected key(s): rating"))
-    expect("non-string bullet, then valid", [non_string, valid], "llm", 2, retry_explains('"weaknesses" must be'))
+    expect("a list with a non-string, then valid", [non_string, valid], "llm", 2,
+           retry_explains('"weaknesses" must be a non-empty string'))
+    expect("prose section as a list, then valid", [bullets_as_prose, valid], "llm", 2,
+           retry_explains('"player_type" must be a non-empty string'))
+    expect("the dropped 'What to check' section instead of systems, then valid", [old_section, valid], "llm", 2,
+           retry_explains("Missing section(s): systems"))
     expect(
         "empty section twice: offline",
         [empty_list, empty_list],
@@ -470,25 +709,94 @@ def check_generator(conn: sqlite3.Connection) -> None:
 
     expect("no request text: description from weights", [valid], "llm", 1, uses_description, request_text=None)
     expect("blank request text: description from weights", [valid], "llm", 1, uses_description, request_text="  ")
-    prompt_ok = all(f'"{name}"' in report.SYSTEM_PROMPT for name in report.MODEL_SECTIONS) and (
-        '"caveats": ...' not in report.SYSTEM_PROMPT
-        and "Do not write a limitations or caveats section" in report.SYSTEM_PROMPT
-        and "Her numbers suggest a striker who gets into good scoring positions:" in report.SYSTEM_PROMPT
-        and "per 90 minutes" in report.SYSTEM_PROMPT
-    ) and (
-        'Do not quote the "percentile" fields' in report.SYSTEM_PROMPT
-    ) and "Never use ordinals" in report.SYSTEM_PROMPT and "\"match\" field" in report.SYSTEM_PROMPT and (
-        'Call an item a weakness only if its level is "below the group"' in report.SYSTEM_PROMPT
-        and 'Call an item a strength only if its level is "above the group"' in report.SYSTEM_PROMPT
-        and "Do not mention the fact sheet" in report.SYSTEM_PROMPT
-        and 'copy that entry\'s "phrase" word for word' in report.SYSTEM_PROMPT
-        and "One metric per bullet" in report.SYSTEM_PROMPT
-        and "If the fact sheet lists no caveats" not in report.SYSTEM_PROMPT
-        and 'copy the fact sheet\'s "verdict" sentence word for word' in report.SYSTEM_PROMPT
+    prompt = report.SYSTEM_PROMPT
+    from src.grounding import BANNED_PHRASES
+    prompt_ok = all(f'"{name}"' in prompt for name in report.MODEL_SECTIONS) and (
+        '"caveats"' not in prompt
+        and "do not write them" in prompt
+        and all(standing in prompt for standing in report.STANDINGS)
+        and "facts to interpret, not words to quote" in prompt
+        and "Name every requested metric at least once" in prompt
+        and "at most three numbers" in prompt
+        and "at most twice" in prompt
+        and "never write ranks, rank numbers, percentiles or weights as numbers" in prompt
+        and "Do not mention the fact sheet" in prompt
+        and "No two sentences may start with the same two words" in prompt
+        and "Translate standings into plain football language" in prompt
+        and "hedge only genuine inferences, at most once per section" in prompt
+        and "No questions and no to-do points" in prompt
+        and "never formation numbers" in prompt
+        and "Never invent a weakness" in prompt
+        and "pace, stamina, positioning or leadership" in prompt
+        and "at most say that something varies a lot over one season" in prompt
+        # Banned wording is enforced in code, not listed in the prompt.
+        and 'Do not start the second sentence with "However"' in prompt
+        and "not with a word ending in -ing" in prompt
+        and not re.search(r"\b(?:verify|assess|examine)\b", prompt, re.IGNORECASE)
+        # The one line naming what to avoid (the rest of the banned wording stays in code only).
+        and all(word in prompt for word in ('"reliability"', '"stability"', '"availability"', '"durability"',
+                                            "a word ending in -ing", "best in group, top three, top third, "
+                                            "middle third, bottom third, bottom three"))
+        # No prescribed wording: no example sentences, phrases to copy or banned phrases listed.
+        and "For example:" not in prompt and '"phrase"' not in prompt and "word for word" not in prompt
+        and not any(p in prompt.lower() for p in BANNED_PHRASES if p.startswith(("her ", "the numbers", "the data")))
+        and not any(text in prompt for text in report.STANDING_TEXT.values())
     )
-    print(f"  [{'ok' if prompt_ok else 'FAIL'}] system prompt names the five model sections (Limitations built in code), copies phrases and the verdict, bans percentiles and ordinals")
+    print(f"  [{'ok' if prompt_ok else 'FAIL'}] system prompt names the five model sections (Limitations and key "
+          "numbers built in code), explains standings and weaknesses as data, gives no phrases or example sentences "
+          "to copy, bans values, ranks, percentiles and weights, and states the tone, number, naming and opener rules")
     if not prompt_ok:
         fail("system prompt")
+
+
+def check_position_minutes(conn: sqlite3.Connection, sheets: list[dict]) -> None:
+    print("6. Positions played (data/position_minutes.csv)")
+    import csv
+    path = PROJECT_ROOT / "data" / "position_minutes.csv"
+    if not path.exists():
+        fail("data/position_minutes.csv is missing (run scripts/build_position_minutes.py)")
+        return
+    totals: dict[int, float] = {}
+    with path.open(encoding="utf-8") as rows:
+        for row in csv.DictReader(rows):
+            totals[int(row["player_id"])] = totals.get(int(row["player_id"]), 0.0) + float(row["minutes"])
+    season = dict(conn.execute("SELECT player_id, minutes FROM player_season_p90").fetchall())
+    missing = [pid for pid in season if pid not in totals]
+    diffs = {pid: abs(totals[pid] - minutes) for pid, minutes in season.items() if pid in totals}
+    worst = max(diffs, key=diffs.get)
+    print(f"  {len(diffs)} players: position minutes vs database minutes, max difference "
+          f"{diffs[worst]:.2f} min (player {worst})")
+    if missing or diffs[worst] > 3:
+        fail(f"position minutes: {len(missing)} players missing, max difference {diffs[worst]:.2f} > 3 minutes")
+    spans = movers = 0
+    for sheet in sheets:
+        name = sheet["player"]["name"]
+        clubs = sheet["player"]["positions"]
+        if [c["club"] for c in clubs] != sheet["player"]["teams"]:
+            fail(f"{name}: positions not split by her clubs in season order")
+        movers += len(clubs) > 1
+        for club in clubs:
+            shares = [int(item["share"].rstrip("%")) for item in club["positions"]]
+            if not club["positions"] or any(sh < 10 for sh in shares) or shares != sorted(shares, reverse=True):
+                fail(f"{name}: positions at {club['club']} {club['positions']}")
+            for item in club["positions"]:
+                word = "mainly" if int(item["share"].rstrip("%")) >= 60 else "regularly" if int(
+                    item["share"].rstrip("%")) >= 25 else "occasionally"
+                # Rounding: a share just under a bound may print as the bound.
+                if item["frequency"] != word and abs(int(item["share"].rstrip("%")) - {"mainly": 60, "regularly": 25,
+                                                                                        "occasionally": 10}[word]) > 1:
+                    fail(f"{name}: {item['position']} {item['share']} is {item['frequency']!r}, expected {word!r}")
+        view = report.model_fact_sheet(sheet)["player"]
+        groups = {item["group"] for club in clubs for item in club["positions"]}
+        if bool(view.get("positions_span_groups")) != (len(groups) > 1):
+            fail(f"{name}: positions_span_groups is wrong")
+        spans += len(groups) > 1
+        if "%" in json.dumps(view["positions_played"]):
+            fail(f"{name}: the model's positions should be words, not shares")
+    print(f"  {len(sheets)} fact sheets: positions with at least 10% of her minutes, whole-percentage shares, the "
+          f"model's words (mainly / regularly / occasionally); {spans} span two position groups, {movers} split by club")
+    if not spans or not movers:
+        fail("no fact sheet exercised spanning position groups or a club split")
 
 
 def main() -> None:
@@ -498,6 +806,7 @@ def main() -> None:
         sheets = check_fact_sheets(conn)
         check_offline_reports(sheets)
         check_generator(conn)
+        check_position_minutes(conn, sheets)
     conn.close()
     print()
     if failures:

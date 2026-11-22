@@ -764,6 +764,49 @@ def check_dossier(conn: sqlite3.Connection, tiers: dict[str, str]) -> None:
           and "@media (max-width: 900px) {\n    .st-key-profile_headers { flex-direction: column; }" in css)
 
 
+def check_report_agreement(conn: sqlite3.Connection, tiers: dict[str, str]) -> None:
+    """The report's fact sheet uses the profile's levels, ranks, rank pills and club names, and its
+    weak spots follow the profile's rule (a weakness is in the bottom third, "below")."""
+    print("10. Reports agree with the profile")
+    from src.fit import fit_scores
+    from src.report import build_fact_sheet, real_weaknesses
+
+    thirds = {"above the group": {"best in group", "top three", "top third"},
+              "around the middle of the group": {"middle third"},
+              "below the group": {"bottom third", "bottom three"}}
+    problems, weak_spots, sheets = [], 0, 0
+    for group in OUTFIELD_GROUPS:
+        result = fit_scores(conn, {"position_group": group, "weights": {"aerial_duels_won": 1}}, top_n=500)
+        for player_id in result.table["player_id"]:
+            player_id = int(player_id)
+            sheet = build_fact_sheet(conn, result, player_id)
+            profile = pp.load_profile(conn, player_id, tiers)
+            sheets += 1
+            by_metric = {row["metric"]: row for row in profile["metrics"]}
+            rows = {row["metric"]: row for row in pp.metric_rows(profile)}
+            for entry in sheet["metrics"]:
+                row = by_metric[entry["metric"]]
+                if entry["level"] != row["level"] or entry["rank"] != row["rank"]:
+                    problems.append(f"{player_id} {entry['metric']}: level or rank differs from the profile")
+                if entry["standing"] not in thirds[row["level"]]:
+                    problems.append(f"{player_id} {entry['metric']}: standing {entry['standing']} outside {row['level']}")
+                if entry["rank_pill"] != rows[entry["metric"]]["Rank"]:
+                    problems.append(f"{player_id} {entry['metric']}: rank pill {entry['rank_pill']} != "
+                                    f"{rows[entry['metric']]['Rank']}")
+            weak = [e["metric"] for e in real_weaknesses(sheet)]
+            expected = [e["metric"] for e in sheet["weaknesses"] if by_metric[e["metric"]]["level"] == "below the group"]
+            if weak != expected:
+                problems.append(f"{player_id}: weak spots {weak} != the profile's below-the-group weakest areas {expected}")
+            weak_spots += len(weak)
+            if sheet["player"]["teams"] != list(profile["clubs"]):
+                problems.append(f"{player_id}: report clubs {sheet['player']['teams']} != profile {profile['clubs']}")
+    for problem in problems[:5]:
+        print(f"    {problem}")
+    check(f"{sheets} fact sheets: levels, ranks, rank pills and club names match the profile; standings sit "
+          f"inside the profile's thirds; {weak_spots} weak spots are exactly her bottom-third weakest areas",
+          not problems, f"{len(problems)} problem(s)")
+
+
 def main() -> None:
     check_order()
     with sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True) as conn:
@@ -776,6 +819,7 @@ def main() -> None:
         check_season_metrics(conn, tiers)
         check_transfer_window(conn)
         check_dossier(conn, tiers)
+        check_report_agreement(conn, tiers)
     conn.close()
     print()
     if failures:
