@@ -17,7 +17,10 @@ CSV_COLUMNS = ("name", "club", "position group", "nationality", "minutes", "matc
 
 
 def load_watchlist(path: Path | None = None) -> list[int]:
-    """Return the watched player ids (empty if the file is missing or unreadable)."""
+    """Return the watched player ids (empty if the file is missing or unreadable).
+
+    Arguments: path is the watchlist file (default data/watchlist.json).
+    """
     path = path or WATCHLIST_PATH
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -34,7 +37,11 @@ def load_watchlist(path: Path | None = None) -> list[int]:
 
 
 def save_watchlist(ids: list[int], path: Path | None = None) -> None:
-    """Write the watchlist (via a temporary file, so a crash never leaves half a file)."""
+    """Write the watchlist (via a temporary file, so a crash never leaves half a file).
+
+    Arguments: ids are the watched player ids; path is the watchlist file (default
+    data/watchlist.json). Returns nothing.
+    """
     path = path or WATCHLIST_PATH
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".tmp")
@@ -43,7 +50,11 @@ def save_watchlist(ids: list[int], path: Path | None = None) -> None:
 
 
 def toggle_watch(player_id: int, path: Path | None = None) -> bool:
-    """Add or remove a player; return True if she is on the watchlist afterwards."""
+    """Add or remove a player; return True if she is on the watchlist afterwards.
+
+    Arguments: player_id is the player to add or remove; path is the watchlist file (default
+    data/watchlist.json).
+    """
     ids = load_watchlist(path)
     if player_id in ids:
         ids.remove(player_id)
@@ -54,7 +65,11 @@ def toggle_watch(player_id: int, path: Path | None = None) -> bool:
 
 
 def remove_watch(player_id: int, path: Path | None = None) -> None:
-    """Remove a player from the watchlist (no change if she is not on it)."""
+    """Remove a player from the watchlist (no change if she is not on it).
+
+    Arguments: player_id is the player to remove; path is the watchlist file (default
+    data/watchlist.json). Returns nothing.
+    """
     ids = load_watchlist(path)
     if player_id in ids:
         ids.remove(player_id)
@@ -62,7 +77,10 @@ def remove_watch(player_id: int, path: Path | None = None) -> None:
 
 
 def watchlist_csv(rows: list[dict]) -> str:
-    """Return the watchlist as CSV text, one row per player, with CSV_COLUMNS as the header."""
+    """Return the watchlist as CSV text, one row per player, with CSV_COLUMNS as the header.
+
+    Arguments: rows is one dict per player with the CSV_COLUMNS keys.
+    """
     buffer = io.StringIO()
     writer = csv.DictWriter(buffer, fieldnames=list(CSV_COLUMNS))
     writer.writeheader()

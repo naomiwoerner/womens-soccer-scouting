@@ -47,7 +47,11 @@ POSITION_GROUPS = {
 
 
 def position_minutes(lineups: pd.DataFrame, events: pd.DataFrame) -> pd.DataFrame:
-    """Return minutes per player, team and position across the season."""
+    """Return minutes per player, team and position across the season.
+
+    Arguments: lineups and events are the season's raw StatsBomb lineups and events. Returns a
+    DataFrame with player_id, team_id, position and minutes.
+    """
     lengths_by_match = period_lengths(events)
     subbed_off_times = substitution_times(events, lengths_by_match)
     rows = []
@@ -84,7 +88,11 @@ def _most_minutes(frame: pd.DataFrame, keys: list[str], column: str) -> pd.DataF
 
 
 def primary_positions(by_position: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
-    """Return each key's position group and most-played position within that group."""
+    """Return each key's position group and most-played position within that group.
+
+    Arguments: by_position is the table from position_minutes (or one with the same columns), and
+    keys the columns that identify a row, such as ["player_id"] or ["player_id", "team_id"].
+    """
     with_groups = by_position.assign(
         group=by_position["position"].map(POSITION_GROUPS.__getitem__)
     )

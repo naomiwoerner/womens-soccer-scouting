@@ -119,27 +119,42 @@ PLAIN_CHECK = {
 
 # --- Small formatting helpers ----------------------------------------------------------------
 def signed(value: float, decimals: int = 2) -> str:
-    """Return a number with a real minus sign ("−0.49")."""
+    """Return a number with a real minus sign ("−0.49").
+
+    Arguments: value is the number and decimals how many decimals to show.
+    """
     return f"{value:.{decimals}f}".replace("-", "−")
 
 
 def metric_label(metric: str) -> str:
-    """Return a metric's short name, also for the two the app does not use."""
+    """Return a metric's short name, also for the two the app does not use.
+
+    Arguments: metric is a metric name, such as "progressive_passes".
+    """
     return SHORT_METRIC_NAMES.get(metric) or NOT_IN_APP_LABELS[metric]
 
 
 def metric_color(metric: str) -> str:
-    """Return a metric's group colour; xG and shots (not in the app) are muted grey."""
+    """Return a metric's group colour; xG and shots (not in the app) are muted grey.
+
+    Arguments: metric is a metric name. Returns a hex colour.
+    """
     return CHART["muted"] if metric in NOT_IN_APP else METRIC_GROUP_COLORS[CATEGORY_OF[metric]]["color"]
 
 
 def axis_title(metric: str) -> str:
-    """Return a chart axis title: "Progressive passes per 90", "Pass accuracy (%)"."""
+    """Return a chart axis title: "Progressive passes per 90", "Pass accuracy (%)".
+
+    Arguments: metric is a metric name.
+    """
     return SHORT_METRIC_NAMES[metric] if metric == "pass_completion_pct" else f"{SHORT_METRIC_NAMES[metric]} per 90"
 
 
 def value_text(metric: str, value: float) -> str:
-    """Return a metric value for a hover: "91.3%" or "0.25 per 90"."""
+    """Return a metric value for a hover: "91.3%" or "0.25 per 90".
+
+    Arguments: metric is a metric name and value her value for it.
+    """
     return f"{value:.1f}%" if metric == "pass_completion_pct" else f"{value:.2f} per 90"
 
 
@@ -171,7 +186,10 @@ def _finish(fig: go.Figure, height: int, margin: dict | None = None) -> go.Figur
 # --- Players: any two metrics ---------------------------------------------------------------
 def player_points(conn: sqlite3.Connection) -> pd.DataFrame:
     """Return every player in the pool (player_season_p90, at least 600 minutes) with her club, her
-    group, the 14 metrics and her rank in her group on each ("#3 of 23 strikers", rank_<metric>)."""
+    group, the 14 metrics and her rank in her group on each ("#3 of 23 strikers", rank_<metric>).
+
+    Arguments: conn is an open connection to data/scouting.db.
+    """
     columns = ", ".join(SEASON_COLUMNS[metric] for metric in METRIC_ORDER)
     season = pd.read_sql_query(
         f"SELECT player_id, player_name, position_group, teams, minutes, {columns} FROM player_season_p90 "
@@ -186,7 +204,11 @@ def player_points(conn: sqlite3.Connection) -> pd.DataFrame:
 
 
 def clicked_player_id(customdata) -> int | None:
-    """Return the player id from a clicked point's customdata (Streamlit may send [id], {"0": id} or id)."""
+    """Return the player id from a clicked point's customdata (Streamlit may send [id], {"0": id} or id).
+
+    Arguments: customdata is the clicked point's customdata, in any of those forms. Returns None if
+    no id can be read.
+    """
     if isinstance(customdata, dict):
         customdata = list(customdata.values())
     if isinstance(customdata, (list, tuple)):
@@ -207,7 +229,11 @@ def _player_hover(row: pd.Series, metrics: list[str], value_columns: dict[str, s
 
 def players_scatter_fig(points: pd.DataFrame, x_metric: str, y_metric: str, group: str) -> go.Figure:
     """Return the scatter of two metrics: the chosen group's players in teal, everyone else muted grey
-    (with "All positions", everyone in teal). customdata[0] is the player id, for a click to her profile."""
+    (with "All positions", everyone in teal). customdata[0] is the player id, for a click to her profile.
+
+    Arguments: points is the table from player_points, x_metric and y_metric the metrics on the two
+    axes, and group the chosen position group (or "All positions").
+    """
     if x_metric == y_metric:
         raise ValueError("choose two different metrics")
     columns = {metric: SEASON_COLUMNS[metric] for metric in (x_metric, y_metric)}
@@ -235,7 +261,11 @@ def players_scatter_fig(points: pd.DataFrame, x_metric: str, y_metric: str, grou
 # --- Metric distributions -------------------------------------------------------------------
 def distribution_fig(conn: sqlite3.Connection, metric: str, group: str, points: pd.DataFrame) -> go.Figure:
     """Return src/eda.metric_distribution_fig for one metric (a box and every player per group), with the
-    chosen group in teal and the others muted grey, and hover boxes with her rank in her group."""
+    chosen group in teal and the others muted grey, and hover boxes with her rank in her group.
+
+    Arguments: conn is an open connection to data/scouting.db; metric is the metric to plot, group
+    the chosen position group and points the table from player_points (for the ranks).
+    """
     fig = eda.metric_distribution_fig(conn, metric)
     column = SEASON_COLUMNS[metric]
     rates = eda._season_rates(conn, DEFAULT_MIN_MINUTES)  # the same rows the figure was drawn from
@@ -266,7 +296,10 @@ def distribution_fig(conn: sqlite3.Connection, metric: str, group: str, points: 
 def reliability_data(conn: sqlite3.Connection) -> dict[str, pd.DataFrame]:
     """Return the reliability results at every computed threshold (src/eda.py, 200 draws):
     "metrics" (threshold, metric, r_full, r_full_p10, r_full_p90, tier), "means" (threshold,
-    mean_r_full, p10, p90) and "sampled" (threshold, sampled_minutes = 2 x the median actual minutes per half)."""
+    mean_r_full, p10, p90) and "sampled" (threshold, sampled_minutes = 2 x the median actual minutes per half).
+
+    Arguments: conn is an open connection to data/scouting.db.
+    """
     metrics = eda.stability_by_threshold(conn)
     metrics["tier"] = metrics["r_full"].map(eda._reliability_tier)
     sampled = eda.median_minutes_per_half(conn)
@@ -276,7 +309,10 @@ def reliability_data(conn: sqlite3.Connection) -> dict[str, pd.DataFrame]:
 
 
 def sampled_minutes(data: dict[str, pd.DataFrame], threshold: int) -> float:
-    """Return the minutes actually sampled at a threshold (whole matches overshoot T)."""
+    """Return the minutes actually sampled at a threshold (whole matches overshoot T).
+
+    Arguments: data is the result of reliability_data and threshold a computed threshold.
+    """
     sampled = data["sampled"].set_index("threshold")["sampled_minutes"]
     return float(sampled.loc[threshold])
 
@@ -392,7 +428,10 @@ def reliability_bars_fig(data: dict[str, pd.DataFrame], threshold: int = DEFAULT
 
 def reliability_rule(data: dict[str, pd.DataFrame]) -> dict[str, float | bool]:
     """Return the rule set in advance and its outcome: mean reliability at 600 and the gain from 600 to 900
-    (nominal thresholds, from stability_mean_range)."""
+    (nominal thresholds, from stability_mean_range).
+
+    Arguments: data is the result of reliability_data.
+    """
     means = data["means"].set_index("threshold")["mean_r_full"]
     at_600, gain = float(means.loc[600]), float(means.loc[900] - means.loc[600])
     return {"at_600": at_600, "gain": gain,
@@ -402,7 +441,10 @@ def reliability_rule(data: dict[str, pd.DataFrame]) -> dict[str, float | bool]:
 # --- Correlations ---------------------------------------------------------------------------
 def correlation_matrices(conn: sqlite3.Connection) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Return the pooled and the within-group (n-weighted) Spearman matrices of the 14 metrics, in the
-    app's metric order (src/eda.metric_correlation and the matrix behind eda's within-group r)."""
+    app's metric order (src/eda.metric_correlation and the matrix behind eda's within-group r).
+
+    Arguments: conn is an open connection to data/scouting.db.
+    """
     pooled = eda.metric_correlation(conn, None, DEFAULT_MIN_MINUTES)
     within = eda._within_group_correlation(eda._season_rates(conn, DEFAULT_MIN_MINUTES))
     if set(pooled.columns) != set(METRIC_ORDER):
@@ -421,7 +463,10 @@ def correlation_summary(pooled: pd.DataFrame, within: pd.DataFrame) -> dict[str,
 
 
 def pair_table(pooled: pd.DataFrame, within: pd.DataFrame) -> pd.DataFrame:
-    """Return the four pairs the findings discuss, with both r values and what they mean."""
+    """Return the four pairs the findings discuss, with both r values and what they mean.
+
+    Arguments: pooled and within are the two matrices from correlation_matrices.
+    """
     return pd.DataFrame([{
         "Pair": f"{SHORT_METRIC_NAMES[a]} · {SHORT_METRIC_NAMES[b]}",
         POOLED: signed(pooled.loc[a, b]), WITHIN: signed(within.loc[a, b]), "What it means": reading,
@@ -429,7 +474,11 @@ def pair_table(pooled: pd.DataFrame, within: pd.DataFrame) -> pd.DataFrame:
 
 
 def correlation_fig(pooled: pd.DataFrame, within: pd.DataFrame, scope: str) -> go.Figure:
-    """Return the heatmap of one scope (amber negative, white 0, teal positive); the hover shows both r values."""
+    """Return the heatmap of one scope (amber negative, white 0, teal positive); the hover shows both r values.
+
+    Arguments: pooled and within are the two matrices from correlation_matrices, and scope says
+    which one to draw (POOLED or WITHIN).
+    """
     shown = pooled if scope == POOLED else within
     labels = [SHORT_METRIC_NAMES[m] for m in METRIC_ORDER]
     z = shown.to_numpy(copy=True)
@@ -458,7 +507,10 @@ def correlation_fig(pooled: pd.DataFrame, within: pd.DataFrame, scope: str) -> g
 def team_fit(conn: sqlite3.Connection) -> pd.DataFrame:
     """Return the team table sorted by npxG difference with the points expected from npxG difference and the
     gap between them. The line is the chart's drawn one: team_level_correlations' least-squares fit for points
-    (the same slope and intercept src/eda.team_npxg_vs_points_fig draws)."""
+    (the same slope and intercept src/eda.team_npxg_vs_points_fig draws).
+
+    Arguments: conn is an open connection to data/scouting.db.
+    """
     table = eda.team_season_table(conn).sort_values("npxg_difference", ignore_index=True)
     line = eda.team_level_correlations(conn).set_index("relationship").loc["npxg_difference vs points"]
     table["expected_points"] = line["slope"] * table["npxg_difference"] + line["intercept"]
@@ -468,7 +520,10 @@ def team_fit(conn: sqlite3.Connection) -> pd.DataFrame:
 
 def team_fig(conn: sqlite3.Connection) -> go.Figure:
     """Return src/eda.team_npxg_vs_points_fig in the theme: teal dots labelled with the clubs' display
-    names, a dashed deep teal least-squares line."""
+    names, a dashed deep teal least-squares line.
+
+    Arguments: conn is an open connection to data/scouting.db.
+    """
     fig = eda.team_npxg_vs_points_fig(conn)
     table = eda.team_season_table(conn).sort_values("npxg_difference", ignore_index=True)
     line, teams = fig.data
@@ -497,7 +552,10 @@ def team_fig(conn: sqlite3.Connection) -> go.Figure:
 # --- Data quality ---------------------------------------------------------------------------
 def data_quality_table(conn: sqlite3.Connection) -> pd.DataFrame:
     """Return src/eda.data_quality_summary as the table in docs/eda_findings.md: the location rows with a
-    non-zero count (administrative event types) in one row, passes and carries (count 0) in another."""
+    non-zero count (administrative event types) in one row, passes and carries (count 0) in another.
+
+    Arguments: conn is an open connection to data/scouting.db.
+    """
     summary = eda.data_quality_summary(conn)
     location = summary["check"].str.startswith(LOCATION_PREFIX)
     kinds = summary.loc[location, "check"].str.removeprefix(LOCATION_PREFIX)
@@ -521,20 +579,29 @@ def data_quality_table(conn: sqlite3.Connection) -> pd.DataFrame:
 
 def plain_treatment(text: str) -> str:
     """Return a treatment without database table or view names (PLAIN_TREATMENT). Anything left over is
-    shown as it is; scripts/run_app_check.py catches it."""
+    shown as it is; scripts/run_app_check.py catches it.
+
+    Arguments: text is a treatment from the data-quality table.
+    """
     for technical, plain in PLAIN_TREATMENT:
         text = text.replace(technical, plain)
     return text
 
 
 def data_quality_html(table: pd.DataFrame) -> str:
-    """Return the data-quality table as HTML, counts with a thousands comma (4,187)."""
+    """Return the data-quality table as HTML, counts with a thousands comma (4,187).
+
+    Arguments: table is the result of data_quality_table.
+    """
     shown = table.assign(Count=[f"{int(count):,}" for count in table["Count"]])
     return table_html(shown, numeric=("Count",), secondary=("Treatment",))
 
 
 def pair_table_html(pooled: pd.DataFrame, within: pd.DataFrame) -> str:
-    """Return the four pairs as HTML: the pair with what it means on a second line, then both r values."""
+    """Return the four pairs as HTML: the pair with what it means on a second line, then both r values.
+
+    Arguments: pooled and within are the two matrices from correlation_matrices.
+    """
     rows = "".join(
         f'<tr><td>{escape(row["Pair"])}<span class="tf-sub tf-block">{escape(row["What it means"])}</span></td>'
         f'<td class="tf-num">{row[POOLED]}</td><td class="tf-num">{row[WITHIN]}</td></tr>'
@@ -544,7 +611,10 @@ def pair_table_html(pooled: pd.DataFrame, within: pd.DataFrame) -> str:
 
 
 def caveats(conn: sqlite3.Connection) -> list[str]:
-    """Return the three short caveats: transfers, Pajor as a winger, xG and penalties."""
+    """Return the three short caveats: transfers, Pajor as a winger, xG and penalties.
+
+    Arguments: conn is an open connection to data/scouting.db.
+    """
     transfers = eda._transfer_check_row(conn)
     return [
         f"{transfers['count']} players moved clubs during the season. Each has one season row, with minutes and "
@@ -560,7 +630,11 @@ CORRELATIONS_TAKEAWAY = ("Mixing positions can make two metrics look linked when
 
 def takeaways(conn: sqlite3.Connection, data: dict[str, pd.DataFrame] | None = None) -> dict[str, str]:
     """Return each section's one-sentence takeaway (and the reliability section's "why 600" line), worded
-    from docs/eda_findings.md and eda_insights, with every number computed by the src/eda.py functions."""
+    from docs/eda_findings.md and eda_insights, with every number computed by the src/eda.py functions.
+
+    Arguments: conn is an open connection to data/scouting.db; data is the result of
+    reliability_data, if already computed (None computes it here).
+    """
     data = data or reliability_data(conn)
     at_600 = eda.reliability_at_minutes(conn, DEFAULT_MIN_MINUTES)["mean_r_full"].iloc[0]
     at_900 = eda.reliability_at_minutes(conn, eda.COMPARISON_CUTOFF)["mean_r_full"].iloc[0]

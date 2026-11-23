@@ -567,7 +567,11 @@ def _badge_html(text: str, style: dict, prefix: str = "", title: str | None = No
 
 
 def fit_badge(label: str, score: float | None = None) -> str:
-    """Badge for a fit label, e.g. fit_badge("Strong", 75.3) -> 'Strong fit · 75.3'."""
+    """Badge for a fit label, e.g. fit_badge("Strong", 75.3) -> 'Strong fit · 75.3'.
+
+    Arguments: label is the fit label ("Excellent", "Strong", "Moderate" or "Limited") and score the
+    fit score to add, if any. Returns the badge as HTML.
+    """
     style = FIT_LABEL_STYLES.get(label, STATUS_STYLES["neutral"])
     text = f"{label} fit" if score is None else f"{label} fit · {score:.1f}"
     return _badge_html(text, style)
@@ -584,7 +588,11 @@ def level_badge(level: str, text: str, icon: str | None = None) -> str:
 
 
 def status_badge(text: str, kind: str = "neutral", title: str | None = None) -> str:
-    """Badge for statuses: 'neutral', 'verified' (adds a check mark) or 'error'; title is a hover tooltip."""
+    """Badge for statuses: 'neutral', 'verified' (adds a check mark) or 'error'; title is a hover tooltip.
+
+    Arguments: text is the badge text, kind one of the three styles, and title the optional tooltip.
+    Returns the badge as HTML.
+    """
     prefix = "✓ " if kind == "verified" else ""
     return _badge_html(text, STATUS_STYLES.get(kind, STATUS_STYLES["neutral"]), prefix, title)
 
@@ -597,7 +605,11 @@ def note_html(text: str, panel: bool = False) -> str:
 
 
 def note(text: str, panel: bool = False) -> None:
-    """Show an inline note in place of st.info (hints, empty states). Keep st.error/st.warning for real errors."""
+    """Show an inline note in place of st.info (hints, empty states). Keep st.error/st.warning for real errors.
+
+    Arguments: text is the note (plain text; it is escaped); panel set to True shows it in a sage
+    panel with a teal left border instead of as a plain line. Returns nothing.
+    """
     st.html(note_html(text, panel))
 
 
@@ -608,7 +620,10 @@ def rank_pill(text: str, strong: bool = False) -> str:
 
 
 def section_label(text: str) -> str:
-    """Small uppercase label for a section or panel; render with st.html(...)."""
+    """Small uppercase label for a section or panel; render with st.html(...).
+
+    Arguments: text is the label text. Returns it as HTML.
+    """
     return f'<div class="tf-label">{escape(text)}</div>'
 
 

@@ -174,7 +174,10 @@ def _is_progressive(start_x: pd.Series, end_x: pd.Series) -> pd.Series:
 
 
 def player_match_stats(events: pd.DataFrame) -> pd.DataFrame:
-    """Return one row of metric counts per player per match."""
+    """Return one row of metric counts per player per match.
+
+    Arguments: events is the season's raw StatsBomb events (data/raw/events.parquet).
+    """
     player_events = events[events["player_id"].notna()]
     event_type = player_events["type"]
 
@@ -234,7 +237,11 @@ def player_match_stats(events: pd.DataFrame) -> pd.DataFrame:
 
 
 def build_player_match(minutes: pd.DataFrame, events: pd.DataFrame) -> pd.DataFrame:
-    """Return one row per player per match with minutes and every metric."""
+    """Return one row per player per match with minutes and every metric.
+
+    Arguments: minutes is one row per player per match from src.minutes.compute_minutes, and events
+    the season's raw StatsBomb events.
+    """
     stats = player_match_stats(events)
     stats["player_id"] = stats["player_id"].astype(int)
 

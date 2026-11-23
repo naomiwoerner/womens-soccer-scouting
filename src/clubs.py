@@ -25,7 +25,10 @@ CLUB_NAMES = {
 
 
 def club_name(team: str) -> str:
-    """Return a club's display name (the StatsBomb name if it is not in the mapping)."""
+    """Return a club's display name (the StatsBomb name if it is not in the mapping).
+
+    Arguments: team is a StatsBomb team name; spaces around it are ignored.
+    """
     return CLUB_NAMES.get(team.strip(), team.strip())
 
 

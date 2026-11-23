@@ -214,6 +214,8 @@ def data_quality_summary(conn: sqlite3.Connection) -> pd.DataFrame:
     it, before trusting any ranking. Checks that need the raw events come from
     the data_quality table written by scripts/build_db.py. The rest are computed
     here from the database, so they always describe the current data.
+
+    Arguments: conn is an open connection to data/scouting.db.
     """
     stored = pd.read_sql_query(
         'SELECT check_name AS "check", count, treatment FROM data_quality ORDER BY check_name',
@@ -252,6 +254,9 @@ def minutes_threshold_table(
     Each row has the threshold, the total, and one count per position group.
     This shows the trade-off behind a minimum: a higher one gives steadier
     per-90 numbers but leaves fewer players to compare within each group.
+
+    Arguments: conn is an open connection to data/scouting.db; thresholds are the season-minutes
+    thresholds to compute (whole minutes).
     """
     groups = _position_groups(conn)
     minutes = _outfield_season_minutes(conn)
@@ -277,6 +282,8 @@ def season_split(conn: sqlite3.Connection) -> pd.DataFrame:
     The stability analysis compares a player's first and second halves, so the
     split is reported to show that it is even and where it falls in the calendar.
     Match week is used because every match has one.
+
+    Arguments: conn is an open connection to data/scouting.db.
     """
     query = """
         SELECT
@@ -346,6 +353,8 @@ def stability_pool_sizes(conn: sqlite3.Connection) -> pd.DataFrame:
     Every threshold uses these same players, so differences between thresholds
     come from minutes rather than from who is in the sample. A group below
     MIN_GROUP_PLAYERS is marked as not included.
+
+    Arguments: conn is an open connection to data/scouting.db.
     """
     sizes = _pool_match_rows(conn).groupby("position_group")["player_id"].nunique()
     table = sizes.rename("n_players").reset_index()
@@ -361,6 +370,8 @@ def stability_skipped_groups(conn: sqlite3.Connection) -> pd.DataFrame:
 
     A rank correlation on so few players is mostly noise. Recording what was
     dropped shows which position groups the stability averages do not cover.
+
+    Arguments: conn is an open connection to data/scouting.db.
     """
     sizes = stability_pool_sizes(conn)
     return sizes.loc[~sizes["included"], ["position_group", "n_players"]].reset_index(drop=True)
@@ -526,6 +537,10 @@ def stability_by_threshold(
     Returns threshold, metric, n_players, r_split (reliability at about T/2),
     r_full (Spearman-Brown estimate at about T, averaged over draws) and
     r_full_p10 and r_full_p90 (its 10th and 90th percentiles across draws).
+
+    Arguments: conn is an open connection to data/scouting.db; thresholds are the season-minutes
+    thresholds to compute (whole minutes); n_draws is how many random draws of matches to average
+    over and seed fixes the random choice, so a run can be repeated exactly.
     """
     draws, _ = _stability_draws(conn, thresholds, n_draws, seed)
     return _metric_summary(draws)
@@ -541,6 +556,10 @@ def stability_mean_range(
 
     This single summary is what a minimum-minutes decision rests on. The range
     shows how much it moves with the random choice of matches.
+
+    Arguments: conn is an open connection to data/scouting.db; thresholds are the season-minutes
+    thresholds to compute (whole minutes); n_draws is how many random draws of matches to average
+    over and seed fixes the random choice, so a run can be repeated exactly.
     """
     draws, _ = _stability_draws(conn, thresholds, n_draws, seed)
     return _mean_summary(draws)
@@ -556,6 +575,10 @@ def median_minutes_per_half(
 
     Whole matches overshoot the T/2 target, so this shows how much data each
     capped sample really contains, pooled over all players and draws.
+
+    Arguments: conn is an open connection to data/scouting.db; thresholds are the season-minutes
+    thresholds to compute (whole minutes); n_draws is how many random draws of matches to average
+    over and seed fixes the random choice, so a run can be repeated exactly.
     """
     _, actual = _stability_draws(conn, thresholds, n_draws, seed)
     return _median_minutes_table(actual, thresholds)
@@ -595,6 +618,9 @@ def metric_reliability(conn: sqlite3.Connection, threshold: int = 600) -> pd.Dat
     metrics can be trusted at that sample size. Returns metric, r_full, p10, p90,
     tier and note. Tiers come from the computed r_full, so they follow the data.
     The threshold cannot exceed what the fixed pool guarantees in each half.
+
+    Arguments: conn is an open connection to data/scouting.db; threshold is the season-minutes
+    threshold to report.
     """
     if not 0 < threshold <= 2 * POOL_HALF_MINUTES:
         raise ValueError(f"threshold must be above 0 and at most {2 * POOL_HALF_MINUTES}")
@@ -616,6 +642,9 @@ def reliability_at_minutes(conn: sqlite3.Connection, minutes: float) -> pd.DataF
     per half), not the nominal thresholds, because whole matches overshoot each
     target and nominal labels would make the slider value optimistic. Returns one
     row with minutes and mean_r_full.
+
+    Arguments: conn is an open connection to data/scouting.db; minutes is the number of minutes to
+    look up.
     """
     thresholds = STABILITY_THRESHOLDS
     draws, actual = _stability_draws(conn, thresholds, STABILITY_DRAWS, STABILITY_SEED)
@@ -671,6 +700,9 @@ def minutes_histogram_figure(
 
     It shows where each candidate minimum cuts the player pool. Bins are 100
     minutes wide, so every threshold falls on a bin edge.
+
+    Arguments: conn is an open connection to data/scouting.db; thresholds are the minutes at which
+    to draw a line.
     """
     minutes = _outfield_season_minutes(conn)["minutes"]
     figure = go.Figure(
@@ -707,6 +739,10 @@ def reliability_figure(
     hues could not be told apart. The band is the 10-90% range of the mean across
     random draws of matches, so it does not cover uncertainty from having a
     limited number of players.
+
+    Arguments: conn is an open connection to data/scouting.db; thresholds are the season-minutes
+    thresholds to compute (whole minutes); n_draws is how many random draws of matches to average
+    over and seed fixes the random choice, so a run can be repeated exactly.
     """
     draws, _ = _stability_draws(conn, thresholds, n_draws, seed)
     stability = _metric_summary(draws)
@@ -792,6 +828,9 @@ def qualifying_players_figure(
 
     It shows which positions run short of comparison players first as the
     minimum rises. Each group keeps the same color at every threshold.
+
+    Arguments: conn is an open connection to data/scouting.db; thresholds are the season-minutes
+    thresholds to compute (whole minutes).
     """
     table = minutes_threshold_table(conn, thresholds)
     figure = go.Figure()
@@ -873,6 +912,9 @@ def descriptive_stats(
 
     Each group is summarised on its own because positions differ so much that a
     league-wide average would describe nobody. Pass group to get just one.
+
+    Arguments: conn is an open connection to data/scouting.db; group is one position group, or None
+    for all; min_minutes is the least season minutes a player needs to be included.
     """
     rows = []
     for position_group, players in _season_rates(conn, min_minutes, group).groupby("position_group"):
@@ -903,6 +945,9 @@ def metric_distribution_fig(
     Showing the points reveals how many players sit behind each box and who the
     extremes are. Hovering a point gives the player, team and minutes. Boxes share
     one color because the axis already names each group.
+
+    Arguments: conn is an open connection to data/scouting.db; metric is the metric to plot;
+    min_minutes is the least season minutes a player needs to be included.
     """
     column = _season_column(metric)
     rates = _season_rates(conn, min_minutes)
@@ -951,6 +996,8 @@ def outlier_table(conn: sqlite3.Connection) -> tuple[pd.DataFrame, pd.DataFrame]
     direction. The second has, per metric and overall, the number of flags, the
     share from players with 600-900 minutes and over 900 minutes, and the share of
     the 600+ pool in the 600-900 band, which is the baseline for judging concentration.
+
+    Arguments: conn is an open connection to data/scouting.db.
     """
     season = pd.read_sql_query("SELECT * FROM player_season_p90", conn)
     flags = []
@@ -1020,6 +1067,9 @@ def metric_correlation(
     shots stand in for xG and shots, which are left out as near-duplicates. A
     pooled matrix also reflects differences between positions, which is why a
     group can be selected.
+
+    Arguments: conn is an open connection to data/scouting.db; group is one position group, or None
+    to pool all players; min_minutes is the least season minutes a player needs to be included.
     """
     return _spearman_matrix(_season_rates(conn, min_minutes, group))
 
@@ -1031,6 +1081,9 @@ def metric_correlation_fig(
 
     Blue and red are opposite poles around a neutral midpoint at zero, so the
     sign of a relationship reads at a glance. Exact values appear on hover.
+
+    Arguments: conn is an open connection to data/scouting.db; group is one position group, or None
+    to pool all players; min_minutes is the least season minutes a player needs to be included.
     """
     matrix = metric_correlation(conn, group, min_minutes)
     figure = go.Figure(
@@ -1080,6 +1133,9 @@ def top_correlated_pairs(
     really about position: strikers shoot more and defend less than center
     backs. Each pair therefore shows its pooled r, its n-weighted average r within
     groups, and the difference. Scope "pooled" or "within_group" sets the ranking.
+
+    Arguments: conn is an open connection to data/scouting.db; scope is "pooled" or "within_group";
+    min_minutes is the least season minutes a player needs to be included.
     """
     if scope not in SCOPE_COLUMNS:
         raise ValueError(f"scope must be one of {sorted(SCOPE_COLUMNS)}")
@@ -1192,6 +1248,8 @@ def team_season_checks(conn: sqlite3.Connection) -> pd.DataFrame:
     plays the same number of matches, each match awards 2 or 3 points, and goals
     and npxG balance between for and against. The order check tests that points
     broadly follow goal difference.
+
+    Arguments: conn is an open connection to data/scouting.db.
     """
     rows = _team_match_rows(conn)
     table = team_season_table(conn)
@@ -1248,6 +1306,8 @@ def team_level_correlations(conn: sqlite3.Connection) -> pd.DataFrame:
 
     They test whether chance quality tracks results. With only 12 teams these
     correlations are approximate, and a few teams can move them.
+
+    Arguments: conn is an open connection to data/scouting.db.
     """
     table = team_season_table(conn)
     return pd.DataFrame(
@@ -1286,6 +1346,8 @@ def team_npxg_vs_points_fig(conn: sqlite3.Connection) -> go.Figure:
     """Return a scatter of npxG difference against points, with a least-squares line.
 
     A team above the line earned more points than its chance difference suggests.
+
+    Arguments: conn is an open connection to data/scouting.db.
     """
     table = team_season_table(conn).sort_values("npxg_difference", ignore_index=True)
     fit = _correlation_row("fit", table["npxg_difference"], table["points"])
@@ -1560,6 +1622,9 @@ def eda_insights(conn: sqlite3.Connection, min_minutes: float = DEFAULT_MIN_MINU
     from the database when this runs, so the text stays correct if the data or
     the minutes setting changes. Team results and outliers do not depend on the
     minutes setting: the outlier analysis always uses the 600-minute view.
+
+    Arguments: conn is an open connection to data/scouting.db; min_minutes is the least season
+    minutes a player needs to be included.
     """
     return [
         _threshold_insight(conn, min_minutes),

@@ -22,6 +22,9 @@ def level(percentile: float, pool_size: int) -> str:
     Below the group: she ranks above fewer than a third of the other players;
     above the group: more than two thirds; otherwise around the middle.
     Compared in whole numbers, so exact thirds are never misread.
+
+    Arguments: percentile is her PERCENT_RANK in the group (0-1) and pool_size the number of players
+    in the group's pool.
     """
     others = pool_size - 1
     below = players_ranked_below(percentile, pool_size)
@@ -39,7 +42,10 @@ PERCENT_METRICS = ("pass_completion_pct",)
 
 
 def format_value(metric: str, value: float) -> tuple[str, str]:
-    """Return (value, unit) as display strings for a metric's season value."""
+    """Return (value, unit) as display strings for a metric's season value.
+
+    Arguments: metric is a metric name and value her season value for it.
+    """
     if metric in PERCENT_METRICS:
         return f"{value:.{PERCENT_DECIMALS}f}%", "of passes completed"
     return f"{value:.{PER_90_DECIMALS}f}", "per 90 minutes"
@@ -47,7 +53,11 @@ def format_value(metric: str, value: float) -> tuple[str, str]:
 
 # --- Plain-language limitations -------------------------------------------------
 def small_group_caveat(pool_size: int, group_label: str) -> str:
-    """Return the limitation for a small comparison group."""
+    """Return the limitation for a small comparison group.
+
+    Arguments: pool_size is the number of players in the group and group_label the group's plural
+    noun, such as "strikers".
+    """
     return (
         f"Small comparison group: she is compared with only {pool_size} {group_label}, "
         "so moving up or down one place makes a big difference."
@@ -55,7 +65,10 @@ def small_group_caveat(pool_size: int, group_label: str) -> str:
 
 
 def two_clubs_caveat(teams: list[str]) -> str:
-    """Return the limitation for figures combined across two clubs after a mid-season move."""
+    """Return the limitation for figures combined across two clubs after a mid-season move.
+
+    Arguments: teams are the display names of her two clubs, in season order.
+    """
     return (
         f"Two clubs in one season: her figures combine her matches for {' and '.join(teams)} "
         "after a mid-season move, so they mix her time in two different teams."

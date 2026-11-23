@@ -35,5 +35,8 @@ def colored(text: str, color: str) -> str:
 
 
 def dot(color: str) -> str:
-    """Return a small dot in a metric group's colour, for the start of a metric's name."""
+    """Return a small dot in a metric group's colour, for the start of a metric's name.
+
+    Arguments: color is a hex colour such as "#12808A".
+    """
     return colored(DOT, color)

@@ -209,6 +209,9 @@ def players_ranked_below(percentile: float, pool_size: int) -> int:
 
     PERCENT_RANK = (rank - 1) / (n - 1), and rank - 1 is the number of players
     with a strictly lower value, so percentile x (n - 1) is that count.
+
+    Arguments: percentile is her PERCENT_RANK in the group (0-1) and pool_size the number of players
+    in the group's pool.
     """
     if isinstance(pool_size, bool) or not isinstance(pool_size, int) or pool_size < 1:
         raise ValueError("pool_size must be a positive whole number")
@@ -231,6 +234,9 @@ def rank_phrase(
     is level or above. When no one ranks below her, PERCENT_RANK alone cannot
     tell an outright lowest from a tie, so the caller passes tied_for_lowest
     (another player shares her value) to get "tied for lowest of 23".
+
+    Arguments: percentile is her PERCENT_RANK (0-1), pool_size the number of players in the pool and
+    group_label the group's plural noun, such as "strikers".
     """
     below = players_ranked_below(percentile, pool_size)
     others = pool_size - 1
@@ -249,6 +255,9 @@ def rank_text(better: int, tied: bool, pool_size: int, group_label: str) -> str:
 
     better is how many players in the pool have a strictly better value, so
     k = better + 1; tied means at least one other player shares her value.
+
+    Arguments: pool_size is the number of players in the pool and group_label the group's plural
+    noun, such as "center backs".
     """
     if isinstance(better, bool) or not isinstance(better, int) or not 0 <= better < pool_size:
         raise ValueError("better must be a whole number from 0 to pool_size - 1")
@@ -260,13 +269,18 @@ def strongest_first(percentile_of: dict[str, float]) -> list[str]:
 
     Ties keep ALLOWED_METRICS order. The reports take the first three as her
     strongest areas, and the Player Profile cards take the first one.
+
+    Arguments: percentile_of maps each allowed metric to her percentile (0-1).
     """
     order = {metric: index for index, metric in enumerate(ALLOWED_METRICS)}
     return sorted(ALLOWED_METRICS, key=lambda metric: (-percentile_of[metric], order[metric]))
 
 
 def weakest_first(percentile_of: dict[str, float]) -> list[str]:
-    """Return the allowed metrics from her lowest percentile to her highest (ties in ALLOWED_METRICS order)."""
+    """Return the allowed metrics from her lowest percentile to her highest (ties in ALLOWED_METRICS order).
+
+    Arguments: percentile_of maps each allowed metric to her percentile (0-1).
+    """
     order = {metric: index for index, metric in enumerate(ALLOWED_METRICS)}
     return sorted(ALLOWED_METRICS, key=lambda metric: (percentile_of[metric], order[metric]))
 
@@ -302,6 +316,10 @@ def fit_scores(conn: sqlite3.Connection, req: dict, top_n: int = 10) -> FitResul
     view); min_minutes only filters who appears on the shortlist, so a player's
     percentile does not change with the minutes setting. Ties are broken by
     minutes (more first), then player name.
+
+    Arguments: conn is an open connection to data/scouting.db; req is a requirement (see
+    validate_requirement); top_n is how many players to keep on the shortlist. Raises
+    RequirementError if the requirement is invalid.
     """
     if isinstance(top_n, bool) or not isinstance(top_n, int) or top_n < 1:
         raise ValueError("top_n must be a positive whole number")

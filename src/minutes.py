@@ -52,14 +52,22 @@ def clock_to_seconds(clock: str) -> int:
 
 
 def match_time(clock_seconds: int, period: int, lengths: dict[int, int]) -> int:
-    """Convert a match-clock time in a period to seconds since kick-off."""
+    """Convert a match-clock time in a period to seconds since kick-off.
+
+    Arguments: clock_seconds is the match clock in seconds, period the period number (1 or 2) and
+    lengths the length of each period in that match, in seconds.
+    """
     in_period = clock_seconds - PERIOD_START_SECONDS[period]
     in_period = min(max(in_period, 0), lengths[period])
     return sum(length for p, length in lengths.items() if p < period) + in_period
 
 
 def stint_interval(stint: dict, lengths: dict[int, int]) -> tuple[int, int]:
-    """Return one stint's (start, end) in seconds since kick-off."""
+    """Return one stint's (start, end) in seconds since kick-off.
+
+    Arguments: stint is one entry of a lineup's positions list (from, to, from_period, to_period,
+    position), and lengths the length of each period in that match, in seconds.
+    """
     from_period = int(stint["from_period"])
     start = match_time(clock_to_seconds(stint["from"]), from_period, lengths)
     if pd.isna(stint["to"]):
@@ -70,7 +78,11 @@ def stint_interval(stint: dict, lengths: dict[int, int]) -> tuple[int, int]:
 
 
 def sending_off_time(cards, lengths: dict[int, int]) -> int | None:
-    """Return when a player was sent off, in seconds since kick-off, if they were."""
+    """Return when a player was sent off, in seconds since kick-off, if they were.
+
+    Arguments: cards is the player's list of cards from the lineup, and lengths the length of each
+    period in that match, in seconds. Returns None if she was not sent off.
+    """
     times = [
         match_time(clock_to_seconds(card["time"]), int(card["period"]), lengths)
         for card in cards
@@ -82,7 +94,11 @@ def sending_off_time(cards, lengths: dict[int, int]) -> int | None:
 def substitution_times(
     events: pd.DataFrame, lengths_by_match: dict[int, dict[int, int]]
 ) -> dict[tuple[int, int], int]:
-    """Return {(match_id, player_id): seconds since kick-off} for players taken off."""
+    """Return {(match_id, player_id): seconds since kick-off} for players taken off.
+
+    Arguments: events is the season's raw StatsBomb events, and lengths_by_match the period lengths
+    per match (from period_lengths).
+    """
     substitutions = events.loc[events["type"] == "Substitution"]
     return {
         (int(event.match_id), int(event.player_id)): match_time(
@@ -112,6 +128,9 @@ def played_stints(
 
     Each stint is cut at the player's sending-off or substitution, and stints
     left with no length are dropped.
+
+    Arguments: squad_row is one player's row in a match lineup, lengths the length of each period in
+    that match in seconds, and subbed_off_times the substitution times from substitution_times.
     """
     stints = [
         (*stint_interval(stint, lengths), stint["position"]) for stint in squad_row.positions
@@ -126,7 +145,11 @@ def played_stints(
 
 
 def compute_minutes(lineups: pd.DataFrame, events: pd.DataFrame) -> pd.DataFrame:
-    """Return one row per player who was on the pitch in a match."""
+    """Return one row per player who was on the pitch in a match.
+
+    Arguments: lineups and events are the season's raw StatsBomb lineups and events
+    (data/raw/*.parquet). Returns a DataFrame with match, player, team and minutes.
+    """
     lengths_by_match = period_lengths(events)
     subbed_off_times = substitution_times(events, lengths_by_match)
     rows = []
@@ -194,7 +217,10 @@ def team_match_totals(minutes: pd.DataFrame) -> pd.DataFrame:
 
 
 def print_sanity_checks(minutes: pd.DataFrame) -> None:
-    """Print the two sanity checks: full-match starters and team totals."""
+    """Print the two sanity checks: full-match starters and team totals.
+
+    Arguments: minutes is the table from compute_minutes. Returns nothing.
+    """
     match_lengths = minutes.groupby("match_id")["match_minutes"].first()
     print(f"Player-match rows: {len(minutes):,} across {len(match_lengths)} matches")
     print(

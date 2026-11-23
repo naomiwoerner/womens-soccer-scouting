@@ -264,6 +264,8 @@ def rank_texts(conn: sqlite3.Connection, group: str) -> dict[int, dict[str, str]
     players with a strictly better (higher) value and "tied " in front when
     another player shares her value. Computed from the same season values
     the percentiles come from (player_season_p90, at least 600 minutes).
+
+    Arguments: conn is an open connection to data/scouting.db; group is the position group.
     """
     columns = ", ".join(SEASON_COLUMNS[metric] for metric in ALLOWED_METRICS)
     rows = conn.execute(
@@ -295,6 +297,10 @@ def standing(better: int, tied: bool, below: int, level_text: str) -> str:
     Best in group: nobody is better and nobody shares her value. Top three:
     at most two players are better (top third only). Bottom three: at most
     two players are below her (bottom third only). Otherwise the level's third.
+
+    Arguments: better is the number of players with a better value, tied whether another player
+    shares her value, below the number with a lower value, and level_text her level
+    (src.wording.level).
     """
     if better == 0 and not tied:
         return BEST
@@ -317,7 +323,10 @@ def _team_standing(values: dict[str, float], team: str) -> str:
 
 
 def team_passing(conn: sqlite3.Connection) -> dict[str, float]:
-    """Return each club's completed passes per match (all its players), keyed by StatsBomb name."""
+    """Return each club's completed passes per match (all its players), keyed by StatsBomb name.
+
+    Arguments: conn is an open connection to data/scouting.db.
+    """
     rows = conn.execute(
         """
         SELECT t.team_name, SUM(pm.passes_completed) * 1.0 / COUNT(DISTINCT pm.match_id)
@@ -356,6 +365,9 @@ def positions_played(conn: sqlite3.Connection, player_id: int, teams: list[str])
 
     Each club: {"club", "positions": [{"position", "group", "share" ("63%"), "frequency"}]}, most minutes first.
     After a mid-season move the shares are within each club.
+
+    Arguments: conn is an open connection to data/scouting.db; player_id is her id; teams are her
+    clubs' StatsBomb names.
     """
     from src.positions import POSITION_GROUPS
 
@@ -531,6 +543,9 @@ def build_fact_sheet(conn: sqlite3.Connection, fit_result: FitResult, player_id:
     club's passing among the clubs (left out after a mid-season move) and
     "key_numbers" the block of exact values shown above the report.
     Reliability tiers are those at 600 minutes. Club names are display names.
+
+    Arguments: conn is an open connection to data/scouting.db; fit_result is the shortlist from
+    src.fit.fit_scores; player_id is the shortlisted player.
     """
     season_rows = _fetch(conn, "player_season_p90", fit_result.position_group)
     percentile_rows = _fetch(conn, "player_percentiles", fit_result.position_group)
@@ -670,7 +685,10 @@ def _by_weight(fact_sheet: dict) -> list[dict]:
 
 
 def real_weaknesses(fact_sheet: dict) -> list[dict]:
-    """Return her weakest areas that are real weaknesses: in the bottom third (the profile's rule)."""
+    """Return her weakest areas that are real weaknesses: in the bottom third (the profile's rule).
+
+    Arguments: fact_sheet is a fact sheet from build_fact_sheet.
+    """
     return [entry for entry in fact_sheet["weaknesses"] if entry["level"] == LEVEL_BELOW]
 
 
@@ -680,6 +698,8 @@ def key_numbers(fact_sheet: dict) -> list[dict]:
     The only place a report shows exact values and ranks; identical for the
     model's and the offline report. Each item: metric, name, value, unit,
     rank_pill ("#3 / 37"), reliability and kind ("requested" or "weakness").
+
+    Arguments: fact_sheet is a fact sheet from build_fact_sheet.
     """
     fields = ("metric", "name", "value", "unit", "rank_pill", "reliability")
     requested = [{**{k: e[k] for k in fields}, "kind": "requested"} for e in _by_weight(fact_sheet)]
@@ -696,6 +716,8 @@ def model_fact_sheet(fact_sheet: dict) -> dict:
     score and label, the verdict sentence and the weight percentages. Each
     metric has its value, unit, standing and reliability; requested metrics
     come in weight order with their weight in words and their match.
+
+    Arguments: fact_sheet is a fact sheet from build_fact_sheet.
     """
     player = fact_sheet["player"]
     requested_ids = [entry["metric"] for entry in _by_weight(fact_sheet)]
@@ -767,6 +789,8 @@ def describe_requirement(fact_sheet: dict) -> str:
 
     For example: "Striker; weights: pressures 31%, npxG 25%, non-penalty shots
     25%, ball recoveries 19%; at least 600 minutes".
+
+    Arguments: fact_sheet is a fact sheet from build_fact_sheet.
     """
     weights = ", ".join(
         f"{REQUEST_METRIC_NAMES[entry['metric']]} {entry['weight']}"
@@ -870,6 +894,10 @@ def generate_report(
     (src.llm.deadline_in) is an overall time budget: the JSON retry and the
     regeneration are skipped when too little time is left, and the fallback
     note says the time budget was reached.
+
+    Arguments: conn is an open connection to data/scouting.db; request_text is the scout's request
+    (None without one); fit_result is the shortlist from src.fit.fit_scores; player_id is the
+    shortlisted player; timeout and deadline are passed on to src.llm.call_llm.
     """
     fact_sheet = build_fact_sheet(conn, fit_result, player_id)
     notes = []
@@ -999,6 +1027,8 @@ def build_limitations(sections: dict, fact_sheet: dict) -> list[str]:
     her strengths cited in the text (top-third metrics) vary a lot over one
     season, followed by any other cited low-reliability metric not already
     named in the caveats.
+
+    Arguments: sections are the report's sections; fact_sheet is a fact sheet from build_fact_sheet.
     """
     caveats = list(fact_sheet["caveats"])
     mentioned = metrics_named(" ".join(_text(value) for name, value in sections.items() if name != "caveats"))
@@ -1021,7 +1051,10 @@ def build_limitations(sections: dict, fact_sheet: dict) -> list[str]:
 
 
 def with_limitations(sections: dict, fact_sheet: dict) -> dict:
-    """Return the sections with Limitations (caveats) built in code, replacing any written one."""
+    """Return the sections with Limitations (caveats) built in code, replacing any written one.
+
+    Arguments: sections are the report's sections; fact_sheet is a fact sheet from build_fact_sheet.
+    """
     body = {name: value for name, value in sections.items() if name != "caveats"}
     return {**body, "caveats": build_limitations(body, fact_sheet)}
 
@@ -1053,7 +1086,10 @@ def _rank_of(entry: dict) -> int:
 
 
 def weakness_entries(fact_sheet: dict) -> list[dict]:
-    """Return every metric code marks as a weakness, clear weaknesses (bottom three) first."""
+    """Return every metric code marks as a weakness, clear weaknesses (bottom three) first.
+
+    Arguments: fact_sheet is a fact sheet from build_fact_sheet.
+    """
     marked = [e for e in fact_sheet["metrics"] if e.get("weakness")]
     return sorted(marked, key=_rank_of, reverse=True)
 
@@ -1219,6 +1255,8 @@ def offline_report(fact_sheet: dict) -> ScoutingReport:
     Uses the template's fixed wording for each standing (STANDING_TEXT), no
     values, ranks or percentiles (those are in the key numbers), so it
     follows the same fact rules as the model.
+
+    Arguments: fact_sheet is a fact sheet from build_fact_sheet.
     """
     sections = {
         "verdict": _offline_verdict(fact_sheet),
