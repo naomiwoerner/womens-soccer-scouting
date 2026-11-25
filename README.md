@@ -150,7 +150,7 @@ Thirdly, since a free tier of the Gemini AI is used, the number of prompts and r
 Lastly, since I am looking at players statistics over a single season, not all metrics have the same reliability, as npxG for example varies a lot more over a single season than pass accuracy %. This is also mentioned inside the app when metrics with low reliability are used for reasoning.
 
 ## AI Use and own contributions
-Code written with Claude Code is shown as Co-Authored commits in GitHub.
+Code for this project was written with Claude Code and is therefore shown as Co-Authored commits in GitHub. However, there are several commits early on that do not hold the co-authored line even though they were written by Claude Code. This affects mainly data pipeline commits on November 8th and Player Profile commits between November 14-16. 
 My project folder also holds a document called CLAUDE.md, which holds set instructions for Claude Code when it is writing code for the project.
 
 For the process of creating this project, I had Claude also help me create an outline of the steps that needed to be completed and had it fact check any claims I made. I made final decisions and conducted the final browser tests to verify my work.
